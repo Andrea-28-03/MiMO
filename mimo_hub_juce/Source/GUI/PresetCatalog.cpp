@@ -9,18 +9,50 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
                                  std::vector<CatalogItem>& utilityCatalog)
 {
     instrumentCatalog = {
-        { "ins-drum-analog",   "Percussion & Transients", "Dynamic Analog Drums",     "Faust", "4-Voice Discrete Analog Percussion with Transient Shaping", MiMOLookAndFeel::crayonCherry, false, {} },
-        { "ins-theremin-3d",   "Expressive Synthesis",    "Spatial Theremin 3D",     "Faust", "Continuous 3D Spatial Vector & Portamento Synth",          MiMOLookAndFeel::crayonCyan,   false, {} },
-        { "ins-karplus-pluck", "Physical Modeling",       "Waveguide Acoustic Pluck","Faust", "Karplus-Strong Resonator & Kalimba String Model",        MiMOLookAndFeel::crayonMint,   false, {} },
-        { "ins-felt-piano",    "Acoustic Keys",           "Warm Felt Piano",         "Faust", "Intimate Upright Piano with Natural Felt Damping",        MiMOLookAndFeel::crayonLilac, false, {} },
-        { "ins-synth-va",      "Subtractive VA",          "PolyBLEP Analog Synth",   "Faust", "Bandlimited Dual-Oscillator Lead & Sub-Bass Synth",        MiMOLookAndFeel::crayonPeach,  false, {} }
+        { "ins-drum-analog",   "Percussioni & Batteria",  "Kit Percussioni Analogico", "Faust", "4 Voci Discrete + Tendina Voci Singole (808, Snare, Hat...)", MiMOLookAndFeel::crayonCherry, false, false,
+          { { "b0", "Sintesi Percussiva", "process = drum_kit(pitch, decay);", MiMOLookAndFeel::crayonCherry, false, { 300.0f, 150.0f },
+              { { "pitch", "Pitch", -12.0f, 12.0f, 0.0f, 0.0f, " st", true },
+                { "decay", "Decay", 0.25f, 2.5f, 1.0f, 1.0f, " x", true } } },
+            { "b1", "Drive & Uscita", "process = ef.cubicnl(drive,0) * vol;", MiMOLookAndFeel::crayonOchre, false, { 600.0f, 150.0f },
+              { { "drive", "Drive", 0.0f, 100.0f, 20.0f, 20.0f, " %", false },
+                { "vol",   "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } } } },
+        { "ins-felt-piano",    "Tastiere & Corde",        "Warm Felt Piano",           "Faust", "Pianoforte Verticale Intimo con Smorzamento in Feltro",      MiMOLookAndFeel::crayonLilac,  false, false,
+          { { "b0", "Corde & Martelletti", "process = felt_piano(cutoff, decay);", MiMOLookAndFeel::crayonLilac, false, { 300.0f, 150.0f },
+              { { "cutoff", "Cutoff", 200.0f, 12000.0f, 3600.0f, 3600.0f, " Hz", true },
+                { "decay",  "Decay",  0.08f, 4.2f, 1.35f, 1.35f, " s", true } } },
+            { "b1", "Stadio Uscita", "process = _ * vol;", MiMOLookAndFeel::crayonSage, false, { 600.0f, 150.0f },
+              { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } } } },
+        { "ins-synth-va",      "Sintetizzatori & VA",     "PolyBLEP Analog Synth",     "Faust", "Sintetizzatore Sottrattivo Dual-Oscillator Lead & Bass",     MiMOLookAndFeel::crayonPeach,  false, false,
+          { { "b0", "Oscillatore PolyBLEP", "process = os.polyblep_saw(freq);", MiMOLookAndFeel::crayonPeach, false, { 280.0f, 150.0f },
+              { { "cutoff", "Cutoff", 40.0f, 14000.0f, 3200.0f, 3200.0f, " Hz", true },
+                { "res",    "Risonanza", 0.1f, 10.0f, 1.4f, 1.4f, "", true } } },
+            { "b1", "Inviluppo & VCA", "process = en.adsr * vol;", MiMOLookAndFeel::crayonOchre, false, { 590.0f, 150.0f },
+              { { "decay", "Decay",  0.05f, 3.0f, 0.65f, 0.65f, " s", true },
+                { "vol",   "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } } } },
+        { "ins-theremin-3d",   "Sintetizzatori & VA",     "Spatial Theremin 3D",       "Faust", "Sintetizzatore Espressivo Vettoriale 3D con Glide",          MiMOLookAndFeel::crayonCyan,   false, false,
+          { { "b0", "Antenna Pitch & Glide", "process = os.osc(freq_glide);", MiMOLookAndFeel::crayonCyan, false, { 300.0f, 150.0f },
+              { { "scale", "Scala", 0.0f, 5.0f, 1.0f, 1.0f, "", true },
+                { "decay", "Glide", 0.01f, 0.2f, 0.045f, 0.045f, " s", true } } },
+            { "b1", "Antenna Volume", "process = _ * vol;", MiMOLookAndFeel::crayonSage, false, { 600.0f, 150.0f },
+              { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } } } },
+        { "ins-karplus-pluck", "Modellazione Fisica",     "Kalimba & Acoustic Pluck",  "Faust", "Risuonatore a Guida d'Onda Karplus-Strong & Corde Pizzicate", MiMOLookAndFeel::crayonMint,   false, false,
+          { { "b0", "Guida d'Onda Corda", "process = pm.ks(damping, brightness);", MiMOLookAndFeel::crayonMint, false, { 300.0f, 150.0f },
+              { { "decay",  "Damping",    0.1f, 4.0f, 1.5f, 1.5f, " s", true },
+                { "cutoff", "Brilliance", 200.0f, 12000.0f, 4500.0f, 4500.0f, " Hz", true } } },
+            { "b1", "Cassa Armonica", "process = _ * vol;", MiMOLookAndFeel::crayonSage, false, { 600.0f, 150.0f },
+              { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } } } }
     };
 
     utilityCatalog = {
-        { "ut-scale-lock",    "Harmony & Pitch", "Smart Scale Lock",          "Faust", "Real-time Modal Pitch & Scale Quantizer",          MiMOLookAndFeel::crayonMint,   false, {} },
-        { "ut-looper-tape",   "Performance",     "Analog Tape Looper",        "Faust", "Sound-on-Sound Seamless Magnetic Loop Station",     MiMOLookAndFeel::crayonCherry, false, {} },
-        { "mod-env-follower", "Modulation & CV", "Dynamic Envelope Follower", "Faust", "Fast Transient Peak & RMS Audio-to-CV Tracker",   MiMOLookAndFeel::crayonOchre,  false, {} },
-        { "mod-lfo-poly",     "Modulation & CV", "Multi-Wave CV LFO",         "Faust", "Multi-waveform Continuous CV Oscillator & Clock",    MiMOLookAndFeel::crayonPeach,  false, {} }
+        { "track-node",           "Composizione & Tracce", "Traccia Canzone / Pattern", "Faust", "Hub Strumenti Rinominabile con Sequencer 8-Step Integrato",   MiMOLookAndFeel::crayonOchre,  false, false, {} },
+        { "ut-looper-tape",       "Looper & Performance",  "Analog Tape Looper",        "Faust", "Registratore Magnetico a Bobine Rotanti (Rec/Play/Dub/Rev)", MiMOLookAndFeel::crayonCherry, false, false, {} },
+        { "util-step-sequencer",  "Sequencer & Ritmo",     "Step Sequencer 8/16",       "Faust", "Sequencer Melodico e Ritmico a 8/16 Step con Swing & Gate",  MiMOLookAndFeel::crayonCyan,   false, false, {} },
+        { "util-arpeggiator",     "Sequencer & Ritmo",     "Arpeggiatore Espressivo",   "Faust", "Arpeggiatore Sincronizzato (Up, Down, Up/Down, Random)",     MiMOLookAndFeel::crayonPeach,  false, false, {} },
+        { "util-chord-generator", "Armonia & Accordi",     "Chord Machine Polifonica",  "Faust", "Generatore di Accordi a 4 Voci (Maj7, Min7, Dom7, Sus4)",    MiMOLookAndFeel::crayonLilac,  false, false, {} },
+        { "util-master-clock",    "Clock & Trasporto",     "Master Clock & Tap Tempo",  "Faust", "Generatore BPM Globale con Divisioni 1x, 2x, 4x e Sync",     MiMOLookAndFeel::crayonSage,   false, false, {} },
+        { "ut-scale-lock",        "Armonia & Accordi",     "Smart Scale Quantizer",     "Faust", "Quantizzatore Intonazione CV in Tempo Reale su Scale Modali",MiMOLookAndFeel::crayonMint,   false, false, {} },
+        { "mod-env-follower",     "Modulatori CV",         "Dynamic Envelope Follower", "Faust", "Estrattore d'Inviluppo Dinamico Audio-to-CV (Peak & RMS)",   MiMOLookAndFeel::crayonOchre,  false, false, {} },
+        { "mod-lfo-poly",         "Modulatori CV",         "Multi-Wave CV LFO",         "Faust", "Oscillatore LFO Multi-Forma d'Onda (Sin, Tri, Saw, S&H)",    MiMOLookAndFeel::crayonPeach,  false, false, {} }
     };
 
     effectCatalog.clear();
@@ -146,6 +178,56 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         };
         effectCatalog.push_back(chorus);
     }
+}
+
+std::vector<CatalogItem> PresetCatalog::getDrumSingleVoices()
+{
+    auto makeDrumBlocks = [](const juce::String& name, juce::Colour col) -> std::vector<InnerFaustBlock> {
+        return {
+            { "b0", name + " Core", "process = drum_voice(pitch, decay);", col, false, { 300.0f, 150.0f },
+              { { "pitch", "Pitch", -12.0f, 12.0f, 0.0f, 0.0f, " st", true },
+                { "decay", "Decay", 0.25f, 2.5f, 1.0f, 1.0f, " x", true } } },
+            { "b1", "Transient & Drive", "process = ef.cubicnl(drive, 0) * vol;", MiMOLookAndFeel::crayonSage, false, { 600.0f, 150.0f },
+              { { "drive", "Drive", 0.0f, 100.0f, 20.0f, 20.0f, " %", true },
+                { "vol",   "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } }
+        };
+    };
+
+    return {
+        { "drum-voice-kick808",       "Voce Percussione", "Cassa 808 Sub (Kick)",       "Faust", "Boom analogico 808 con Pitch Sweep & Punch",          MiMOLookAndFeel::crayonCherry, false, false, makeDrumBlocks("Kick 808", MiMOLookAndFeel::crayonCherry) },
+        { "drum-voice-kick-acoustic", "Voce Percussione", "Cassa Acustica Studio",      "Faust", "Grancassa calda da studio con attacco naturale",      MiMOLookAndFeel::crayonOchre,  false, false, makeDrumBlocks("Kick Studio", MiMOLookAndFeel::crayonOchre) },
+        { "drum-voice-snare",         "Voce Percussione", "Rullante Crispy (Snare)",    "Faust", "Corpo membranofonico + cordiera metallica ZDF",       MiMOLookAndFeel::crayonPeach,  false, false, makeDrumBlocks("Snare", MiMOLookAndFeel::crayonPeach) },
+        { "drum-voice-clap",          "Voce Percussione", "Handclap Analogico 808",     "Faust", "Battito di mani multi-burst con riverbero corto",     MiMOLookAndFeel::crayonLilac,  false, false, makeDrumBlocks("Clap 808", MiMOLookAndFeel::crayonLilac) },
+        { "drum-voice-hihat",         "Voce Percussione", "Charleston Metallico (Hat)", "Faust", "Matrice a 6 oscillatori inarmonici + filtro HPF",     MiMOLookAndFeel::crayonCyan,   false, false, makeDrumBlocks("Hi-Hat", MiMOLookAndFeel::crayonCyan) },
+        { "drum-voice-tom",           "Voce Percussione", "Tom Risonante (Floor/Hi)",   "Faust", "Percussione intonata con inviluppo dinamico",         MiMOLookAndFeel::crayonSage,   false, false, makeDrumBlocks("Tom", MiMOLookAndFeel::crayonSage) },
+        { "drum-voice-cymbal",        "Voce Percussione", "Piatto Crash / Ride",        "Faust", "Risonatore bronzeo a lunga coda cristallina",         MiMOLookAndFeel::crayonMint,   false, false, makeDrumBlocks("Cymbal", MiMOLookAndFeel::crayonMint) },
+        { "drum-voice-woodshaker",    "Voce Percussione", "Woodblock & Shaker",         "Faust", "Legnetti risonanti organici + shaker granulare",      MiMOLookAndFeel::crayonOchre,  false, false, makeDrumBlocks("Wood/Shaker", MiMOLookAndFeel::crayonOchre) }
+    };
+}
+
+std::vector<InnerFaustBlock> PresetCatalog::getMicroDspPaletteBlocks()
+{
+    return {
+        { "pal-osc", "Oscillatore PolyBLEP", "process = os.polyblep_saw(freq);", MiMOLookAndFeel::crayonPeach, false, { 340.0f, 160.0f },
+          { { "pitch", "Freq / Pitch", -12.0f, 12.0f, 0.0f, 0.0f, " st", true },
+            { "wave",  "Forma Onda",   0.0f, 3.0f, 0.0f, 0.0f, "", false } } },
+        { "pal-noise", "Generatore Noise / Crackle", "process = no.pink_noise;", MiMOLookAndFeel::crayonOchre, false, { 360.0f, 160.0f },
+          { { "tone", "Colore", 200.0f, 12000.0f, 4000.0f, 4000.0f, " Hz", false } } },
+        { "pal-svf", "Filtro Risonante SVF ZDF", "process = fi.svf_lp(cutoff, res);", MiMOLookAndFeel::crayonCyan, false, { 380.0f, 160.0f },
+          { { "cutoff", "Cutoff",    40.0f, 16000.0f, 2400.0f, 2400.0f, " Hz", true },
+            { "res",    "Risonanza", 0.1f, 10.0f, 1.5f, 1.5f, "", true } } },
+        { "pal-env", "Inviluppo ADSR & VCA", "process = en.adsr(a,d,s,r);", MiMOLookAndFeel::crayonSage, false, { 420.0f, 160.0f },
+          { { "attack", "Attacco", 1.0f, 500.0f, 12.0f, 12.0f, " ms", false },
+            { "decay",  "Decay",   0.05f, 4.0f, 0.8f, 0.8f, " s", true } } },
+        { "pal-sat", "Saturatore Tape Tanh", "process = ma.tanh(_ * drive);", MiMOLookAndFeel::crayonCherry, false, { 460.0f, 160.0f },
+          { { "drive", "Drive", 0.0f, 36.0f, 9.0f, 9.0f, " dB", true } } },
+        { "pal-dly", "Micro Delay / Comb", "process = +~(de.fdelay(24000, time)*fb);", MiMOLookAndFeel::crayonMint, false, { 500.0f, 160.0f },
+          { { "time", "Delay",    5.0f, 600.0f, 120.0f, 120.0f, " ms", false },
+            { "fb",   "Feedback", 0.0f, 95.0f, 40.0f, 40.0f, " %", false } } },
+        { "pal-lfo", "Micro LFO & Slew Limiter", "process = os.osc(rate) * depth;", MiMOLookAndFeel::crayonLilac, true, { 540.0f, 160.0f },
+          { { "rate",  "Rate LFO", 0.1f, 15.0f, 2.0f, 2.0f, " Hz", false },
+            { "depth", "Depth CV", 0.0f, 100.0f, 50.0f, 50.0f, " %", false } } }
+    };
 }
 
 void PresetCatalog::initDefaultStudioGraph(std::vector<CanvasNode>& nodes,

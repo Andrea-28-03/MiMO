@@ -129,71 +129,40 @@ public:
         }
     }
 
-    // ========================================================================
     // Sincronizzazione Dinamica del Grafo Audio (Thread-Safe)
-    // ========================================================================
     void syncGraph(const std::vector<NodeGraphDescriptor>& descriptors, const std::vector<NodeAudioRoute>& routes)
     {
         std::vector<std::shared_ptr<GraphNode>> newNodes;
-
         for (const auto& d : descriptors)
         {
-            // Cerca se esiste già un nodo attivo con lo stesso ID
             std::shared_ptr<GraphNode> existingNode;
             {
                 const std::lock_guard<std::mutex> lock(graphMutex);
-                for (const auto& n : graphNodes)
-                {
-                    if (n->id == d.id)
-                    {
-                        existingNode = n;
-                        break;
-                    }
-                }
+                for (const auto& n : graphNodes) if (n->id == d.id) { existingNode = n; break; }
             }
-
             if (existingNode != nullptr)
             {
-                // Riutilizza il nodo esistente per preservare lo stato dei buffer/code
-                existingNode->isInstrument = d.isInstrument;
-                existingNode->isHardware = d.isHardware;
-                existingNode->isEffect = d.isEffect;
-                existingNode->isUtility = d.isUtility;
+                existingNode->isInstrument = d.isInstrument; existingNode->isHardware = d.isHardware;
+                existingNode->isEffect = d.isEffect; existingNode->isUtility = d.isUtility;
                 existingNode->isBypassed.store(d.isBypassed);
-                if (existingNode->processor != nullptr)
-                    existingNode->processor->setBypass(d.isBypassed);
+                if (existingNode->processor != nullptr) existingNode->processor->setBypass(d.isBypassed);
                 newNodes.push_back(existingNode);
             }
             else
             {
-                // Crea nuovo nodo con il relativo processore DSP
                 auto node = std::make_shared<GraphNode>();
-                node->id = d.id;
-                node->label = d.label;
-                node->category = d.category;
-                node->engine = d.engine;
-                node->isInstrument = d.isInstrument;
-                node->isHardware = d.isHardware;
-                node->isEffect = d.isEffect;
-                node->isUtility = d.isUtility;
+                node->id = d.id; node->label = d.label; node->category = d.category; node->engine = d.engine;
+                node->isInstrument = d.isInstrument; node->isHardware = d.isHardware;
+                node->isEffect = d.isEffect; node->isUtility = d.isUtility;
                 node->isBypassed.store(d.isBypassed);
-
                 node->processor = createProcessorForNode(d.id, d.label, d.category, d.engine);
-                if (node->processor != nullptr)
-                {
-                    node->processor->reset(currentSampleRate);
-                    node->processor->setBypass(d.isBypassed);
-                }
-                node->bufferL.assign(2048, 0.0f);
-                node->bufferR.assign(2048, 0.0f);
-
+                if (node->processor != nullptr) { node->processor->reset(currentSampleRate); node->processor->setBypass(d.isBypassed); }
+                node->bufferL.assign(2048, 0.0f); node->bufferR.assign(2048, 0.0f);
                 newNodes.push_back(node);
             }
         }
-
         const std::lock_guard<std::mutex> lock(graphMutex);
-        graphNodes = std::move(newNodes);
-        activeRoutes = routes;
+        graphNodes = std::move(newNodes); activeRoutes = routes;
     }
 
     void syncGraphRoutes(const std::vector<NodeAudioRoute>& routes)
@@ -208,46 +177,19 @@ public:
     void setNodeVolume(const juce::String& nodeId, float gainLinear)
     {
         const std::lock_guard<std::mutex> lock(graphMutex);
-        for (auto& node : graphNodes)
-        {
-            if (node->id == nodeId)
-            {
-                node->outputGain.store(gainLinear);
-                if (node->processor != nullptr)
-                    node->processor->setOutputGain(gainLinear);
-                break;
-            }
-        }
+        for (auto& n : graphNodes) if (n->id == nodeId) { n->outputGain.store(gainLinear); if (n->processor) n->processor->setOutputGain(gainLinear); break; }
     }
 
     void setNodeDryWet(const juce::String& nodeId, float mixNormalized)
     {
         const std::lock_guard<std::mutex> lock(graphMutex);
-        for (auto& node : graphNodes)
-        {
-            if (node->id == nodeId)
-            {
-                node->dryWet.store(mixNormalized);
-                if (node->processor != nullptr)
-                    node->processor->setDryWet(mixNormalized);
-                break;
-            }
-        }
+        for (auto& n : graphNodes) if (n->id == nodeId) { n->dryWet.store(mixNormalized); if (n->processor) n->processor->setDryWet(mixNormalized); break; }
     }
 
     void setNodeBypass(const juce::String& nodeId, bool isBypassed)
     {
         const std::lock_guard<std::mutex> lock(graphMutex);
-        for (auto& node : graphNodes)
-        {
-            if (node->id == nodeId)
-            {
-                node->isBypassed.store(isBypassed);
-                if (node->processor != nullptr)
-                    node->processor->setBypass(isBypassed);
-                break;
-            }
-        }
+        for (auto& n : graphNodes) if (n->id == nodeId) { n->isBypassed.store(isBypassed); if (n->processor) n->processor->setBypass(isBypassed); break; }
     }
 
     bool getNodeBypass(const juce::String& nodeId) const
@@ -267,9 +209,56 @@ public:
     float getNodeModulationValue(const juce::String& nodeId, const juce::String& pinId = "mod:out") const
     {
         const std::lock_guard<std::mutex> lock(graphMutex);
-        for (const auto& n : graphNodes)
-            if (n->id == nodeId && n->processor != nullptr) return n->processor->getModulationValue(pinId);
+        for (const auto& n : graphNodes) if (n->id == nodeId && n->processor != nullptr) return n->processor->getModulationValue(pinId);
         return -1.0f;
+    }
+
+    int getLooperStateForNode(const juce::String& nodeId) const
+    {
+        const std::lock_guard<std::mutex> lock(graphMutex);
+        for (const auto& n : graphNodes) if (n->id == nodeId) if (auto* lp = dynamic_cast<dsp::TapeLooperProcessor*>(n->processor.get())) return static_cast<int>(lp->getLoopState());
+        return 0;
+    }
+
+    float getLooperPlayheadForNode(const juce::String& nodeId) const
+    {
+        const std::lock_guard<std::mutex> lock(graphMutex);
+        for (const auto& n : graphNodes) if (n->id == nodeId) if (auto* lp = dynamic_cast<dsp::TapeLooperProcessor*>(n->processor.get())) return lp->getPlayheadNormalized();
+        return 0.0f;
+    }
+
+    bool getLooperReverseForNode(const juce::String& nodeId) const
+    {
+        const std::lock_guard<std::mutex> lock(graphMutex);
+        for (const auto& n : graphNodes) if (n->id == nodeId) if (auto* lp = dynamic_cast<dsp::TapeLooperProcessor*>(n->processor.get())) return lp->isReverse();
+        return false;
+    }
+
+    bool getLooperHalfSpeedForNode(const juce::String& nodeId) const
+    {
+        const std::lock_guard<std::mutex> lock(graphMutex);
+        for (const auto& n : graphNodes) if (n->id == nodeId) if (auto* lp = dynamic_cast<dsp::TapeLooperProcessor*>(n->processor.get())) return lp->isHalfSpeed();
+        return false;
+    }
+
+    int getSequencerStepForNode(const juce::String& nodeId) const
+    {
+        const std::lock_guard<std::mutex> lock(graphMutex);
+        for (const auto& n : graphNodes) if (n->id == nodeId) if (auto* seq = dynamic_cast<dsp::StepSequencerNode*>(n->processor.get())) return seq->getCurrentStep();
+        return 0;
+    }
+
+    void setSequencerStepValue(const juce::String& nodeId, int stepIdx, float normVal)
+    {
+        const std::lock_guard<std::mutex> lock(graphMutex);
+        for (auto& n : graphNodes) if (n->id == nodeId) if (auto* seq = dynamic_cast<dsp::StepSequencerNode*>(n->processor.get())) seq->setStepValue(stepIdx, normVal, true);
+    }
+
+    float getSequencerStepValue(const juce::String& nodeId, int stepIdx) const
+    {
+        const std::lock_guard<std::mutex> lock(graphMutex);
+        for (const auto& n : graphNodes) if (n->id == nodeId) if (auto* seq = dynamic_cast<dsp::StepSequencerNode*>(n->processor.get())) return seq->getStepValue(stepIdx);
+        return 0.5f;
     }
 
     // ========================================================================
@@ -277,61 +266,30 @@ public:
     // ========================================================================
     void triggerInstrument(const juce::String& targetNodeId, int subVoice, float velocity)
     {
-        TriggerEvent ev;
-        ev.targetNodeId = targetNodeId;
-        ev.subVoice = subVoice;
-        ev.velocity = juce::jlimit(0.1f, 1.0f, velocity);
-
         const std::lock_guard<std::mutex> lock(triggerMutex);
-        pendingTriggers.push_back(ev);
+        pendingTriggers.push_back({ targetNodeId, subVoice, juce::jlimit(0.1f, 1.0f, velocity) });
     }
 
-    struct TargetAction
-    {
-        juce::String nodeId;
-        int voiceIdx = 0;
-    };
+    struct TargetAction { juce::String nodeId; int voiceIdx = 0; };
 
     void triggerFromSource(const juce::String& sourceId, int subVoice, float velocity, bool isSecondary = false)
     {
         std::vector<TargetAction> targets;
         {
             const std::lock_guard<std::mutex> lock(graphMutex);
-
-            // 1. Cerca connessioni trigger dirette verso nodi o prese specifiche di voce
             for (const auto& r : activeRoutes)
             {
                 const bool matchSource = (r.sourceNodeId == sourceId ||
                                          (sourceId == "hw-eye" && r.sourceNodeId == "hw-webcam") ||
                                          (sourceId == "hw-webcam" && r.sourceNodeId == "hw-eye"));
-
                 bool pinMatches = false;
                 int specificVoice = subVoice;
 
-                if (r.targetPinId == "trigger:kick")
-                {
-                    specificVoice = 0;
-                    pinMatches = true;
-                }
-                else if (r.targetPinId == "trigger:snare")
-                {
-                    specificVoice = 1;
-                    pinMatches = true;
-                }
-                else if (r.targetPinId == "trigger:hat")
-                {
-                    specificVoice = 2;
-                    pinMatches = true;
-                }
-                else if (r.targetPinId == "trigger:tom")
-                {
-                    specificVoice = 3;
-                    pinMatches = true;
-                }
-                else if (r.sourcePinId == "trigger:out" || r.sourcePinId == "inst:out")
-                {
-                    pinMatches = true;
-                }
+                if (r.targetPinId == "trigger:kick")       { specificVoice = 0; pinMatches = true; }
+                else if (r.targetPinId == "trigger:snare") { specificVoice = 1; pinMatches = true; }
+                else if (r.targetPinId == "trigger:hat")   { specificVoice = 2; pinMatches = true; }
+                else if (r.targetPinId == "trigger:tom")   { specificVoice = 3; pinMatches = true; }
+                else if (r.sourcePinId == "trigger:out" || r.sourcePinId == "inst:out") pinMatches = true;
                 else if (sourceId == "hw-drum")
                 {
                     if (r.sourcePinId == ("trigger:piezo" + juce::String(subVoice + 1)) || r.sourcePinId == "trigger:out" || r.sourcePinId == "inst:out")
@@ -356,10 +314,7 @@ public:
                         else if (subVoice == 3 && r.sourcePinId == "trigger:sx_pinch_pky") pinMatches = true;
                     }
                 }
-                else if (r.sourcePinId.startsWith("trigger:") || r.targetPinId == "trigger:in")
-                {
-                    pinMatches = true;
-                }
+                else if (r.sourcePinId.startsWith("trigger:") || r.targetPinId == "trigger:in") pinMatches = true;
 
                 if (matchSource && pinMatches)
                 {
@@ -371,8 +326,7 @@ public:
                             for (const auto& r2 : activeRoutes)
                                 if (r2.sourceNodeId == targetInstId)
                                     for (const auto& other : graphNodes)
-                                        if (other->id == r2.targetNodeId && other->isInstrument)
-                                            targetInstId = other->id;
+                                        if (other->id == r2.targetNodeId && other->isInstrument) targetInstId = other->id;
                             break;
                         }
                     }
@@ -380,7 +334,6 @@ public:
                 }
             }
 
-            // 2. Connessioni convenzionali da base rockpi o cavo audio diretto
             if (targets.empty())
             {
                 for (const auto& r : activeRoutes)
@@ -388,7 +341,6 @@ public:
                     const bool matchSource = (r.sourceNodeId == sourceId ||
                                              (sourceId == "hw-eye" && r.sourceNodeId == "hw-webcam") ||
                                              (sourceId == "hw-webcam" && r.sourceNodeId == "hw-eye"));
-
                     if (matchSource)
                     {
                         if (r.targetNodeId == "rockpi")
@@ -397,33 +349,22 @@ public:
                                 if (r2.sourceNodeId == "rockpi" && !r2.isModulation)
                                     targets.push_back({ r2.targetNodeId, subVoice });
                         }
-                        else if (!r.isModulation)
-                        {
-                            targets.push_back({ r.targetNodeId, subVoice });
-                        }
+                        else if (!r.isModulation) targets.push_back({ r.targetNodeId, subVoice });
                     }
                 }
             }
         }
 
-        // Se non ci sono cavi espliciti verso strumenti
         if (targets.empty())
         {
             if (sourceId == "hw-eye" || sourceId == "hw-webcam")
-            {
-                const int globalIdx = isSecondary ? (subVoice + 4) : subVoice;
-                const int sndId = getEyeFingerSound(globalIdx);
-                triggerSoundById(sndId, velocity);
-            }
+                triggerSoundById(getEyeFingerSound(isSecondary ? (subVoice + 4) : subVoice), velocity);
             else
-            {
                 triggerInstrument("default-instrument", subVoice, velocity);
-            }
         }
         else
         {
-            for (const auto& target : targets)
-                triggerInstrument(target.nodeId, target.voiceIdx, velocity);
+            for (const auto& target : targets) triggerInstrument(target.nodeId, target.voiceIdx, velocity);
         }
     }
 
@@ -433,7 +374,6 @@ public:
     void setModulation(const juce::String& nodeId, const juce::String& paramKey, float valueNorm)
     {
         const float v = juce::jlimit(0.0f, 1.0f, valueNorm);
-
         const std::lock_guard<std::mutex> lock(graphMutex);
         for (auto& node : graphNodes)
         {
@@ -442,49 +382,35 @@ public:
                 if (paramKey == "vol" || paramKey == "volume")
                 {
                     node->outputGain.store(v * 1.5f);
-                    if (node->processor != nullptr)
-                        node->processor->setOutputGain(v * 1.5f);
+                    if (node->processor != nullptr) node->processor->setOutputGain(v * 1.5f);
                 }
                 else if (paramKey == "mix" || paramKey == "drywet")
                 {
                     node->dryWet.store(v);
-                    if (node->processor != nullptr)
-                        node->processor->setDryWet(v);
+                    if (node->processor != nullptr) node->processor->setDryWet(v);
                 }
+                if (node->processor != nullptr) node->processor->setParameter(paramKey, v);
 
-                if (node->processor != nullptr)
-                    node->processor->setParameter(paramKey, v);
-
-                // Sincronizza anche le voci integrate dedicate se il nodo corrisponde a percussioni o synth
                 const juce::String fullTag = (node->id + " " + node->label + " " + node->category).toLowerCase();
                 if (fullTag.contains("drum") || fullTag.contains("percuss") || fullTag.contains("kit"))
                 {
                     drumKit.setParameter(paramKey, v);
-                    if (paramKey == "vol" || paramKey == "volume")
-                        drumKit.setOutputGain(v * 1.5f);
+                    if (paramKey == "vol" || paramKey == "volume") drumKit.setOutputGain(v * 1.5f);
                 }
                 else if (fullTag.contains("synth") || fullTag.contains("va") || fullTag.contains("lead"))
-                {
                     synthVoice.setParameter(paramKey, v);
-                }
                 return;
             }
         }
 
-        // Se il nodo non è presente in graphNodes ma il suo ID richiama percussioni o synth
         const juce::String targetLower = nodeId.toLowerCase();
         if (targetLower.contains("drum") || targetLower.contains("percuss") || targetLower == "hw-drum")
         {
             drumKit.setParameter(paramKey, v);
-            if (paramKey == "vol" || paramKey == "volume")
-                drumKit.setOutputGain(v * 1.5f);
+            if (paramKey == "vol" || paramKey == "volume") drumKit.setOutputGain(v * 1.5f);
         }
-        else if (targetLower.contains("synth"))
-        {
-            synthVoice.setParameter(paramKey, v);
-        }
+        else if (targetLower.contains("synth")) synthVoice.setParameter(paramKey, v);
 
-        // Fallback su parametri globali
         setModulation(paramKey, v);
     }
 
@@ -499,41 +425,21 @@ public:
         else if (paramKey == "reverb_mix" || paramKey == "mix") reverbWetMix.store(juce::jlimit(0.0f, 100.0f, v * 100.0f));
     }
 
-    // Trasmissione continua delle coordinate gestuali 3D (Theremin & Sensoristica)
     void setHand3D(float x, float y, float z, bool isPresent)
     {
         const std::lock_guard<std::mutex> lock(graphMutex);
         for (auto& node : graphNodes)
-        {
             if (auto* theremin = dynamic_cast<dsp::Theremin3DVoice*>(node->processor.get()))
-            {
                 theremin->setHand3D(x, y, z, isPresent);
-            }
-        }
     }
 
-    void setMasterVolume(float gain)
-    {
-        masterGain.store(juce::jlimit(0.0f, 2.0f, gain));
-    }
-
-    float getMasterPeak() const noexcept
-    {
-        return masterPeak.load();
-    }
-
+    void setMasterVolume(float gain) { masterGain.store(juce::jlimit(0.0f, 2.0f, gain)); }
+    float getMasterPeak() const noexcept { return masterPeak.load(); }
     bool isRunning() const noexcept { return isAudioRunning; }
 
-    // ========================================================================
-    // AudioIODeviceCallback Implementation (Real-Time Audio Thread - 0 Allocazioni)
-    // ========================================================================
     void audioDeviceAboutToStart(juce::AudioIODevice* device) override
     {
-        if (device != nullptr)
-        {
-            currentSampleRate = device->getCurrentSampleRate();
-            resetDSP(currentSampleRate);
-        }
+        if (device != nullptr) { currentSampleRate = device->getCurrentSampleRate(); resetDSP(currentSampleRate); }
     }
 
     void audioDeviceStopped() override {}
@@ -545,20 +451,14 @@ public:
                                           int numSamples,
                                           const juce::AudioIODeviceCallbackContext& /*context*/) override
     {
-        if (outputChannelData == nullptr || numOutputChannels <= 0 || numSamples <= 0)
-            return;
+        if (outputChannelData == nullptr || numOutputChannels <= 0 || numSamples <= 0) return;
 
         float* outL = outputChannelData[0];
         float* outR = (numOutputChannels > 1) ? outputChannelData[1] : nullptr;
-
-        if (outL != nullptr)
-            juce::FloatVectorOperations::clear(outL, numSamples);
-        if (outR != nullptr)
-            juce::FloatVectorOperations::clear(outR, numSamples);
+        if (outL != nullptr) juce::FloatVectorOperations::clear(outL, numSamples);
+        if (outR != nullptr) juce::FloatVectorOperations::clear(outR, numSamples);
 
         const int safeSamples = std::min(numSamples, 2048);
-
-        // 1. Processa eventi di trigger in coda
         std::vector<TriggerEvent> triggersToProcess;
         {
             const std::lock_guard<std::mutex> lock(triggerMutex);
@@ -566,7 +466,6 @@ public:
         }
 
         const std::lock_guard<std::mutex> lock(graphMutex);
-
         for (const auto& ev : triggersToProcess)
         {
             bool triggered = false;
@@ -575,12 +474,9 @@ public:
                 if (node->id == ev.targetNodeId && node->processor != nullptr)
                 {
                     node->processor->trigger(ev.subVoice, ev.velocity);
-                    triggered = true;
-                    break;
+                    triggered = true; break;
                 }
             }
-
-            // Fallback se il nodo target non è trovato o è generico
             if (!triggered)
             {
                 for (auto& node : graphNodes)
@@ -588,25 +484,20 @@ public:
                     if (node->isInstrument && node->processor != nullptr)
                     {
                         node->processor->trigger(ev.subVoice, ev.velocity);
-                        triggered = true;
-                        break;
+                        triggered = true; break;
                     }
                 }
-                if (!triggered)
-                {
-                    triggerSoundById(ev.subVoice, ev.velocity);
-                }
+                if (!triggered) triggerSoundById(ev.subVoice, ev.velocity);
             }
         }
 
-        // 2. Rendering degli Strumenti (Generazione suono indipendente per ciascun nodo)
+        // 2. Rendering degli Strumenti
         for (auto& node : graphNodes)
         {
             if (node->isInstrument && node->processor != nullptr)
             {
                 juce::FloatVectorOperations::clear(node->bufferL.data(), safeSamples);
                 juce::FloatVectorOperations::clear(node->bufferR.data(), safeSamples);
-
                 node->processor->processNode(node->bufferL.data(), node->bufferR.data(), safeSamples, false);
                 node->realtimePeak.store(node->processor->getPeakLevel());
             }
@@ -639,25 +530,74 @@ public:
                 node->processor->processNode(node->bufferL.data(), node->bufferR.data(), safeSamples, true);
                 node->realtimePeak.store(node->processor->getPeakLevel());
 
-                // Controllo Trigger di fine ciclo LFO (Clock Trigger Out)
+                // Controllo Trigger di fine ciclo LFO, Step Sequencer, Arpeggiator, Chord & Master Clock
+                bool firedTrig = false;
+                float trigPitchCv = -1.0f;
                 if (auto* lfo = dynamic_cast<dsp::MultiWaveLFONode*>(node->processor.get()))
+                    firedTrig = lfo->pullCycleTrigger();
+                else if (auto* seq = dynamic_cast<dsp::StepSequencerNode*>(node->processor.get()))
                 {
-                    if (lfo->pullCycleTrigger())
-                    {
-                        for (const auto& r : activeRoutes)
-                        {
-                            if (r.sourceNodeId == node->id && (r.sourcePinId == "trigger:out" || r.sourcePinId.startsWith("trigger:")))
-                            {
-                                int voiceIdx = 0;
-                                if (r.targetPinId == "trigger:snare") voiceIdx = 1;
-                                else if (r.targetPinId == "trigger:hat") voiceIdx = 2;
-                                else if (r.targetPinId == "trigger:tom") voiceIdx = 3;
+                    firedTrig = seq->pullStepTrigger();
+                    if (firedTrig) trigPitchCv = seq->getModulationValue("mod:out");
+                }
+                else if (auto* arp = dynamic_cast<dsp::ArpeggiatorNode*>(node->processor.get()))
+                {
+                    firedTrig = arp->pullArpTrigger();
+                    if (firedTrig) trigPitchCv = arp->getModulationValue("mod:out");
+                }
+                else if (auto* chd = dynamic_cast<dsp::ChordGeneratorNode*>(node->processor.get()))
+                {
+                    firedTrig = chd->pullChordTrigger();
+                    if (firedTrig) trigPitchCv = chd->getModulationValue("mod:out");
+                }
+                else if (auto* clk = dynamic_cast<dsp::MasterClockNode*>(node->processor.get()))
+                {
+                    const bool p1 = clk->pullPulse1x();
+                    const bool p2 = clk->pullPulse2x();
+                    const bool p4 = clk->pullPulse4x();
+                    firedTrig = p1 || p2 || p4;
+                }
 
-                                for (auto& target : graphNodes)
+                if (firedTrig)
+                {
+                    for (const auto& r : activeRoutes)
+                    {
+                        if (r.sourceNodeId == node->id && (r.sourcePinId == "trigger:out" || r.sourcePinId.startsWith("trigger:") || r.sourcePinId.startsWith("clock:")))
+                        {
+                            int voiceIdx = 0;
+                            if (r.targetPinId == "trigger:snare") voiceIdx = 1;
+                            else if (r.targetPinId == "trigger:hat") voiceIdx = 2;
+                            else if (r.targetPinId == "trigger:tom") voiceIdx = 3;
+
+                            for (auto& target : graphNodes)
+                            {
+                                if (target->id == r.targetNodeId)
                                 {
-                                    if (target->id == r.targetNodeId && target->processor != nullptr)
+                                    if (target->processor != nullptr)
                                     {
+                                        if (trigPitchCv >= 0.0f)
+                                            target->processor->setParameter("pitch", trigPitchCv);
                                         target->processor->trigger(voiceIdx, 0.9f);
+                                    }
+                                    // Se il target è un nodo Hardware o una Traccia Canzone/Pattern, propaga agli strumenti collegati
+                                    if (target->isHardware && !target->isBypassed.load())
+                                    {
+                                        for (const auto& rHw : activeRoutes)
+                                        {
+                                            if (rHw.sourceNodeId == target->id || rHw.targetNodeId == target->id)
+                                            {
+                                                const auto instId = (rHw.sourceNodeId == target->id) ? rHw.targetNodeId : rHw.sourceNodeId;
+                                                for (auto& instNode : graphNodes)
+                                                {
+                                                    if (instNode->id == instId && instNode->isInstrument && instNode->processor != nullptr)
+                                                    {
+                                                        if (trigPitchCv >= 0.0f)
+                                                            instNode->processor->setParameter("pitch", trigPitchCv);
+                                                        instNode->processor->trigger(voiceIdx, 0.9f);
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -667,13 +607,38 @@ public:
             }
         }
 
-        // 2c. Raggruppamento Audio per Moduli Hardware & Effetti di Singolo Strumento
+        // 2c. Raggruppamento Audio per Moduli Hardware / Tracce Canzone & Effetti di Singolo Strumento
         std::vector<juce::String> perInstFxIds;
         for (auto& hw : graphNodes)
         {
             if (!hw->isHardware) continue;
             juce::FloatVectorOperations::clear(hw->bufferL.data(), safeSamples);
             juce::FloatVectorOperations::clear(hw->bufferR.data(), safeSamples);
+            if (hw->isBypassed.load()) continue; // Mute attivo su Traccia / Modulo Hardware
+
+            // Se la Traccia ha un StepSequencer interno attivo, fallo avanzare e triggerare gli strumenti collegati
+            if (auto* trkSeq = dynamic_cast<dsp::StepSequencerNode*>(hw->processor.get()))
+            {
+                trkSeq->processBlock(nullptr, nullptr, safeSamples);
+                if (trkSeq->pullStepTrigger())
+                {
+                    const float pitchCv = trkSeq->getModulationValue("mod:out");
+                    for (auto& inst : graphNodes)
+                    {
+                        if (!inst->isInstrument || inst->processor == nullptr) continue;
+                        for (const auto& r : activeRoutes)
+                        {
+                            if ((r.sourceNodeId == hw->id && r.targetNodeId == inst->id) ||
+                                (r.sourceNodeId == inst->id && r.targetNodeId == hw->id))
+                            {
+                                inst->processor->setParameter("pitch", pitchCv);
+                                inst->processor->trigger(0, 0.88f);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
 
             for (auto& inst : graphNodes)
             {
@@ -828,11 +793,20 @@ public:
                 continue;
             }
 
-            if (node->isUtility && dynamic_cast<dsp::MultiWaveLFONode*>(node->processor.get()) == nullptr)
+            if (node->isUtility && (dynamic_cast<dsp::TapeLooperProcessor*>(node->processor.get()) != nullptr ||
+                                    dynamic_cast<dsp::ChordGeneratorNode*>(node->processor.get()) != nullptr))
             {
-                if (outL != nullptr) juce::FloatVectorOperations::add(outL, node->bufferL.data(), safeSamples);
-                if (outR != nullptr) juce::FloatVectorOperations::add(outR, node->bufferR.data(), safeSamples);
-                nodesSummedToMaster++;
+                bool hasDownstreamEffect = false;
+                for (const auto& r : activeRoutes)
+                    if (r.sourceNodeId == node->id && !r.isModulation)
+                        for (const auto& other : graphNodes)
+                            if (other->id == r.targetNodeId && other->isEffect) hasDownstreamEffect = true;
+                if (!hasDownstreamEffect)
+                {
+                    if (outL != nullptr) juce::FloatVectorOperations::add(outL, node->bufferL.data(), safeSamples);
+                    if (outR != nullptr) juce::FloatVectorOperations::add(outR, node->bufferR.data(), safeSamples);
+                    nodesSummedToMaster++;
+                }
             }
         }
 
@@ -909,6 +883,32 @@ private:
         const juce::String& id, const juce::String& label, const juce::String& category, const juce::String& engine)
     {
         const juce::String full = (id + " " + label + " " + category + " " + engine).toLowerCase();
+
+        // 1. Voci Singole Percussioni Pre-Configurate (Fase 7.2)
+        if (id.startsWithIgnoreCase("drum-voice-"))
+        {
+            auto drm = std::make_unique<dsp::AnalogDrumKit>();
+            if (id.containsIgnoreCase("kick808"))          drm->setSingleVoiceMode(dsp::AnalogDrumKit::SingleVoiceMode::Kick808);
+            else if (id.containsIgnoreCase("kick-acoustic")) drm->setSingleVoiceMode(dsp::AnalogDrumKit::SingleVoiceMode::KickAcoustic);
+            else if (id.containsIgnoreCase("snare"))       drm->setSingleVoiceMode(dsp::AnalogDrumKit::SingleVoiceMode::Snare);
+            else if (id.containsIgnoreCase("clap"))        drm->setSingleVoiceMode(dsp::AnalogDrumKit::SingleVoiceMode::Clap);
+            else if (id.containsIgnoreCase("hihat") || id.containsIgnoreCase("hat")) drm->setSingleVoiceMode(dsp::AnalogDrumKit::SingleVoiceMode::HiHat);
+            else if (id.containsIgnoreCase("tom"))         drm->setSingleVoiceMode(dsp::AnalogDrumKit::SingleVoiceMode::Tom);
+            else if (id.containsIgnoreCase("cymbal"))      drm->setSingleVoiceMode(dsp::AnalogDrumKit::SingleVoiceMode::Cymbal);
+            else if (id.containsIgnoreCase("wood"))        drm->setSingleVoiceMode(dsp::AnalogDrumKit::SingleVoiceMode::WoodShaker);
+            return drm;
+        }
+
+        // 2. Moduli Traccia Canzone / Sequencer / Arpeggiatore / Accordi / Master Clock (Fase 7.3 & Fase 8)
+        if (id.startsWithIgnoreCase("track-node") || id.startsWithIgnoreCase("util-step-sequencer") || full.contains("sequencer"))
+            return std::make_unique<dsp::StepSequencerNode>();
+        if (id.startsWithIgnoreCase("util-arpeggiator") || full.contains("arpeggiat"))
+            return std::make_unique<dsp::ArpeggiatorNode>();
+        if (id.startsWithIgnoreCase("util-chord") || full.contains("chord"))
+            return std::make_unique<dsp::ChordGeneratorNode>();
+        if (id.startsWithIgnoreCase("util-master-clock") || full.contains("master clock"))
+            return std::make_unique<dsp::MasterClockNode>();
+
         if (full.contains("theremin")) return std::make_unique<dsp::Theremin3DVoice>();
         if (full.contains("karplus") || full.contains("pluck") || full.contains("kalimba") || full.contains("box") || full.contains("carillon"))
             return std::make_unique<dsp::KarplusPluckVoice>();

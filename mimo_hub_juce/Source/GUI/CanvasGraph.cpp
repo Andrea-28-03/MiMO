@@ -132,15 +132,32 @@ std::vector<KnobHit> CanvasGeometry::collectCanvasKnobs(const std::vector<Canvas
                                  { kx, ky, slotW, 88.0f } });
             }
         }
+        else if (node.type == NodeType::HardwareModule && node.id.startsWithIgnoreCase("track-node") && !node.directParams.empty())
+        {
+            const int count = static_cast<int>(node.directParams.size());
+            const float availW = node.size.x - 44.0f;
+            const float slotW = availW / static_cast<float>(count);
+            for (int i = 0; i < count; ++i)
+            {
+                const float kx = node.pos.x + 22.0f + static_cast<float>(i) * slotW;
+                list.push_back({ node.id, "direct",
+                                 node.directParams[static_cast<size_t>(i)].key,
+                                 { kx, node.pos.y + 124.0f, slotW, 84.0f } });
+            }
+        }
         else if (node.type == NodeType::InstrumentNode && !node.directParams.empty())
         {
             const int count = static_cast<int>(node.directParams.size());
-            const bool isPerc = (node.id.containsIgnoreCase("drum") || node.id.containsIgnoreCase("percuss"));
-            const float marginL = isPerc ? 56.0f : 38.0f;
+            const bool isFullDrumKit = (node.id.startsWithIgnoreCase("ins-drum") || (node.id.containsIgnoreCase("drum") && !node.id.startsWithIgnoreCase("drum-voice-")));
+            const bool isLooper = node.id.containsIgnoreCase("looper");
+            const bool isSeq = node.id.containsIgnoreCase("sequencer");
+            const float marginL = isFullDrumKit ? 56.0f : 32.0f;
             const float marginR = 18.0f;
             const float availW = node.size.x - marginL - marginR;
             const float slotW = availW / static_cast<float>(count);
-            const float ky = isPerc ? (node.isDrumAdvanced ? (node.pos.y + 94.0f) : (node.pos.y + 80.0f)) : (node.pos.y + 68.0f);
+            const float ky = isFullDrumKit
+                ? (node.isDrumAdvanced ? (node.pos.y + 94.0f) : (node.pos.y + 80.0f))
+                : (isLooper ? (node.pos.y + 150.0f) : (isSeq ? (node.pos.y + 124.0f) : (node.pos.y + 68.0f)));
             for (int i = 0; i < count; ++i)
             {
                 const float kx = node.pos.x + marginL + static_cast<float>(i) * slotW;
@@ -190,6 +207,17 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
             pins.push_back({ node.id, "inst:out", true, false,
                              MiMOLookAndFeel::crayonCherry, { node.pos.x + node.size.x, node.pos.y + 17.0f },
                              { 1.0f, 0.0f }, MiMOLookAndFeel::PinShapeType::AudioCircle });
+
+            // Fase 7.3: Traccia Canzone / Pattern ha anche Trigger/Clock In a sinistra e Pitch CV Out a destra
+            if (node.id.startsWithIgnoreCase("track-node"))
+            {
+                pins.push_back({ node.id, "trigger:in", false, false, juce::Colour(0xFFFF7A18),
+                                 { node.pos.x, node.pos.y + 28.0f }, { -1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                pins.push_back({ node.id, "mod:out", true, true, MiMOLookAndFeel::crayonCyan,
+                                 { node.pos.x + node.size.x, node.pos.y + 44.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
+            }
 
             if (!node.outputGroups.empty())
             {
@@ -397,59 +425,88 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
             const bool isFollower = (node.id.containsIgnoreCase("follower") || node.id.containsIgnoreCase("env"));
             const bool isLooper = (node.id.containsIgnoreCase("looper") || node.id.containsIgnoreCase("tape_loop"));
             const bool isLfo = (node.id.containsIgnoreCase("lfo") || node.id.containsIgnoreCase("mod_lfo"));
+            const bool isSeq = node.id.containsIgnoreCase("sequencer");
+            const bool isArp = node.id.containsIgnoreCase("arpeggiat");
+            const bool isChord = node.id.containsIgnoreCase("chord");
+            const bool isClock = node.id.containsIgnoreCase("clock");
 
             if (isScale)
             {
-                // Modulazione In (CV da mano / LFO) -> Triangolo
                 pins.push_back({ node.id, "mod:in", false, true, MiMOLookAndFeel::crayonMint,
                                  { node.pos.x, node.pos.y + 36.0f }, { -1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::ModulationTri });
-                // Modulazione Out (CV quantizzato per intonazione) -> Triangolo
                 pins.push_back({ node.id, "mod:out", true, true, MiMOLookAndFeel::crayonMint,
                                  { node.pos.x + node.size.x, node.pos.y + 36.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::ModulationTri });
             }
             else if (isFollower)
             {
-                // Audio In -> Cerchio
                 pins.push_back({ node.id, "audio:in", false, false, MiMOLookAndFeel::fountainInk,
                                  { node.pos.x, node.pos.y + 28.0f }, { -1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::AudioCircle });
-                // Modulazione Out (Inviluppo CV dinamico) -> Triangolo
                 pins.push_back({ node.id, "mod:out", true, true, MiMOLookAndFeel::crayonOchre,
                                  { node.pos.x + node.size.x, node.pos.y + 36.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::ModulationTri });
             }
             else if (isLooper)
             {
-                // Audio In -> Cerchio
                 pins.push_back({ node.id, "audio:in", false, false, MiMOLookAndFeel::fountainInk,
                                  { node.pos.x, node.pos.y + 28.0f }, { -1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::AudioCircle });
-                // Trigger In (Rec / Play / Overdub) -> Rombo
                 pins.push_back({ node.id, "trigger:in", false, false, juce::Colour(0xFFFF7A18),
                                  { node.pos.x, node.pos.y + 58.0f }, { -1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::TriggerDiamond });
-                // Audio Out -> Cerchio
                 pins.push_back({ node.id, "audio:out", true, false, MiMOLookAndFeel::fountainInk,
                                  { node.pos.x + node.size.x, node.pos.y + 28.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::AudioCircle });
             }
+            else if (isSeq || isArp)
+            {
+                pins.push_back({ node.id, "trigger:in", false, false, juce::Colour(0xFFFF7A18),
+                                 { node.pos.x, node.pos.y + 28.0f }, { -1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                pins.push_back({ node.id, "trigger:out", true, false, juce::Colour(0xFFFF7A18),
+                                 { node.pos.x + node.size.x, node.pos.y + 28.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                pins.push_back({ node.id, "mod:out", true, true, node.crayonColour,
+                                 { node.pos.x + node.size.x, node.pos.y + 58.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
+            }
+            else if (isChord)
+            {
+                pins.push_back({ node.id, "trigger:in", false, false, juce::Colour(0xFFFF7A18),
+                                 { node.pos.x, node.pos.y + 28.0f }, { -1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                pins.push_back({ node.id, "audio:out", true, false, MiMOLookAndFeel::fountainInk,
+                                 { node.pos.x + node.size.x, node.pos.y + 28.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::AudioCircle });
+                pins.push_back({ node.id, "mod:out", true, true, MiMOLookAndFeel::crayonLilac,
+                                 { node.pos.x + node.size.x, node.pos.y + 58.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
+            }
+            else if (isClock)
+            {
+                pins.push_back({ node.id, "trigger:in", false, false, juce::Colour(0xFFFF7A18),
+                                 { node.pos.x, node.pos.y + 28.0f }, { -1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                pins.push_back({ node.id, "trigger:out", true, false, juce::Colour(0xFFFF7A18),
+                                 { node.pos.x + node.size.x, node.pos.y + 28.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                pins.push_back({ node.id, "mod:out", true, true, MiMOLookAndFeel::crayonSage,
+                                 { node.pos.x + node.size.x, node.pos.y + 58.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
+            }
             else if (isLfo)
             {
-                // Modulazione Out (LFO CV oscillante continuo) -> Triangolo a destra
                 pins.push_back({ node.id, "mod:out", true, true, MiMOLookAndFeel::crayonPeach,
                                  { node.pos.x + node.size.x, node.pos.y + 36.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::ModulationTri });
-
-                // Clock Trigger Out (impulso ad ogni ciclo completato) -> Rombo Arancio Fiamma
                 pins.push_back({ node.id, "trigger:out", true, false, juce::Colour(0xFFFF7A18),
                                  { node.pos.x + node.size.x, node.pos.y + 68.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::TriggerDiamond });
             }
             else
             {
-                // Unico pallino rosso a sinistra per tutti gli strumenti
                 pins.push_back({ node.id, "trigger:in", false, false, MiMOLookAndFeel::crayonCherry,
                                  { node.pos.x, node.pos.y + 28.0f }, { -1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::AudioCircle });
@@ -563,6 +620,7 @@ CanvasNode CanvasGraphHelper::createFxNodeFromCatalog(const CatalogItem& fx, juc
     node.size = isVertical ? juce::Point<float>{ 245.0f, 195.0f } : juce::Point<float>{ 265.0f, 195.0f };
     node.crayonColour = fx.colour;
     node.innerBlocks = fx.templateBlocks;
+    node.originalBlocks = fx.templateBlocks;
     node.isBypassed = false;
     node.peakLevel = 0.0f;
     return node;
@@ -572,6 +630,29 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
 {
     CanvasNode node;
     node.id = item.id + "-" + juce::String(uniqueSeed);
+
+    // Fase 7.3: Traccia Canzone / Pattern è un Modulo Hardware virtuale rinominabile e collegabile al Master / RockPi
+    if (item.id.startsWithIgnoreCase("track-node"))
+    {
+        node.type = NodeType::HardwareModule;
+        node.portBadge = "TRK";
+        node.label = "Traccia Pattern " + juce::String(uniqueSeed);
+        node.subtitle = "Sequencer 8-Step & Hub Strumenti";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 285.0f, 215.0f };
+        node.crayonColour = item.colour;
+        node.hasInstrument = true;
+        node.instrumentName = item.name;
+        node.instrumentEngine = item.engine;
+        node.directParams = {
+            { "vol",   "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "",     true },
+            { "bpm",   "BPM",    40.0f, 240.0f, 120.0f, 120.0f, "", true },
+            { "swing", "Swing",  0.0f, 100.0f, 15.0f, 15.0f, " %", true }
+        };
+        return node;
+    }
+
     node.type = NodeType::InstrumentNode;
     node.label = item.name;
     node.subtitle = item.category + " (" + item.engine + ")";
@@ -584,13 +665,25 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
     node.hasInstrument = true;
     node.instrumentName = item.name;
     node.instrumentEngine = item.engine;
+    node.innerBlocks = item.templateBlocks;
+    node.originalBlocks = item.templateBlocks;
     node.isBypassed = false;
     node.peakLevel = 0.0f;
 
-    // Macro Flat Pastello dedicate per strumento V2
-    if (item.category.containsIgnoreCase("Percussion") || item.id.containsIgnoreCase("kit") || item.id.containsIgnoreCase("drum") || item.id.containsIgnoreCase("percuss"))
+    // Fase 7.2: Voce Singola Pre-Configurata di Percussione
+    if (item.id.startsWithIgnoreCase("drum-voice-"))
     {
-        node.label = "Percussioni";
+        node.size = { 285.0f, 195.0f };
+        node.directParams = {
+            { "vol",   "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "",     true },
+            { "pitch", "Pitch", -12.0f, 12.0f, 0.0f, 0.0f, " st", true },
+            { "decay", "Decay",  0.25f, 2.5f, 1.0f, 1.0f, " x",  true },
+            { "drive", "Drive",  0.0f, 100.0f, 20.0f, 20.0f, " %", true }
+        };
+    }
+    else if (item.category.containsIgnoreCase("Percuss") || item.id.containsIgnoreCase("kit") || item.id.containsIgnoreCase("drum"))
+    {
+        node.label = item.name;
         node.subtitle = "4 Voci discrete con trigger dedicati";
         node.size = { 340.0f, 205.0f };
         node.isDrumAdvanced = false;
@@ -636,9 +729,43 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
     }
     else if (item.id.containsIgnoreCase("looper") || item.id.containsIgnoreCase("tape_loop"))
     {
+        node.size = { 315.0f, 238.0f };
         node.directParams = {
             { "vol",      "Volume",  0.0f, 1.5f, 1.0f, 1.0f, "",   true },
-            { "feedback", "Overdub", 0.0f, 1.0f, 0.85f, 0.85f, " %", true }
+            { "feedback", "Overdub", 0.0f, 100.0f, 85.0f, 85.0f, " %", true }
+        };
+    }
+    else if (item.id.containsIgnoreCase("sequencer"))
+    {
+        node.size = { 305.0f, 215.0f };
+        node.directParams = {
+            { "bpm",   "BPM",   40.0f, 240.0f, 120.0f, 120.0f, "",  true },
+            { "swing", "Swing", 0.0f, 100.0f, 15.0f, 15.0f, " %",   true },
+            { "gate",  "Gate",  10.0f, 95.0f, 55.0f, 55.0f, " %",   true }
+        };
+    }
+    else if (item.id.containsIgnoreCase("arpeggiat"))
+    {
+        node.directParams = {
+            { "bpm",     "Rate BPM", 40.0f, 240.0f, 120.0f, 120.0f, "", true },
+            { "mode",    "Modo Arp", 0.0f, 3.0f, 0.0f, 0.0f, "",        true },
+            { "octaves", "Ottave",   1.0f, 3.0f, 2.0f, 2.0f, "",        true }
+        };
+    }
+    else if (item.id.containsIgnoreCase("chord"))
+    {
+        node.directParams = {
+            { "root",   "Tonica",  0.0f, 11.0f, 0.0f, 0.0f, "",     true },
+            { "type",   "Accordo", 0.0f, 5.0f, 2.0f, 2.0f, "",      true },
+            { "spread", "Spread",  0.0f, 100.0f, 35.0f, 35.0f, " %", true },
+            { "vol",    "Volume",  0.0f, 1.5f, 1.0f, 1.0f, "",      true }
+        };
+    }
+    else if (item.id.containsIgnoreCase("clock"))
+    {
+        node.directParams = {
+            { "bpm",   "BPM",   40.0f, 240.0f, 120.0f, 120.0f, "", true },
+            { "swing", "Swing", 0.0f, 100.0f, 0.0f, 0.0f, " %",    true }
         };
     }
     else if (item.id.containsIgnoreCase("follower") || item.id.containsIgnoreCase("env"))
@@ -667,6 +794,20 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
             { "decay",  "Decay",     0.05f, 3.0f, 0.65f, 0.65f, " s",  true }
         };
     }
+
+    if (node.innerBlocks.empty())
+    {
+        InnerFaustBlock blk;
+        blk.id = "b0";
+        blk.label = node.label + " DSP";
+        blk.faustCode = "process = mimo_core;";
+        blk.colour = node.crayonColour;
+        blk.pos = { 320.0f, 150.0f };
+        blk.params = node.directParams;
+        node.innerBlocks.push_back(blk);
+        node.originalBlocks = node.innerBlocks;
+    }
+
     return node;
 }
 

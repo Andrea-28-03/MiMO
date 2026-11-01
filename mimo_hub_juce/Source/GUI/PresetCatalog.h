@@ -13,6 +13,9 @@ public:
                              std::vector<CatalogItem>& effectCatalog,
                              std::vector<CatalogItem>& utilityCatalog);
 
+    static std::vector<CatalogItem> getDrumSingleVoices();
+    static std::vector<InnerFaustBlock> getMicroDspPaletteBlocks();
+
     static void initDefaultStudioGraph(std::vector<CanvasNode>& nodes,
                                        std::vector<CanvasCable>& cables,
                                        const std::vector<CatalogItem>& effectCatalog);

@@ -10,7 +10,12 @@ namespace
 {
     void addAction(juce::PopupMenu& menu, const juce::String& text, bool isEnabled, std::function<void()> action)
     {
+        static int nextMenuActionId = 1000;
+        if (nextMenuActionId > 900000)
+            nextMenuActionId = 1000;
+
         juce::PopupMenu::Item item;
+        item.itemID = ++nextMenuActionId;
         item.text = text;
         item.isEnabled = isEnabled;
         item.action = std::move(action);
@@ -295,7 +300,7 @@ void CanvasContextMenu::showContextMenu(MainComponent& comp, juce::Point<float> 
                     }
                 });
 
-                if (nodeType == NodeType::NestedEffect && hasInnerBlocks)
+                if (nodeType == NodeType::NestedEffect || nodeType == NodeType::InstrumentNode)
                 {
                     addAction(m, "Ispeziona Sub-Canvas (Doppio Click / TAB)", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), clickedNodeId]() {
                         if (auto* c = safeComp.getComponent())

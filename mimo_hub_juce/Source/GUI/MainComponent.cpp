@@ -347,10 +347,11 @@ void MainComponent::initCatalogs()
 
 void MainComponent::syncAudioRoutes()
 {
-    // Rimuovi qualsiasi cavo audio:out residuo dagli strumenti (o cavi verso master/rockpi)
+    // Rimuovi qualsiasi cavo audio:out residuo dagli strumenti puri (escludendo utility audio come looper e chord)
     cables.erase(std::remove_if(cables.begin(), cables.end(), [&](const CanvasCable& c) {
         for (const auto& n : nodes)
-            if (n.id == c.sourceNodeId && n.type == NodeType::InstrumentNode)
+            if (n.id == c.sourceNodeId && n.type == NodeType::InstrumentNode &&
+                !n.id.containsIgnoreCase("looper") && !n.id.containsIgnoreCase("chord"))
                 if (c.sourcePinId == "audio:out" || c.targetNodeId == "master" || c.targetNodeId == "rockpi")
                     return true;
         return false;
@@ -360,7 +361,10 @@ void MainComponent::syncAudioRoutes()
     for (auto& c : cables)
         for (const auto& n : nodes)
             if (n.id == c.targetNodeId && n.type == NodeType::InstrumentNode &&
-                !n.id.containsIgnoreCase("looper") && !n.id.containsIgnoreCase("follower") && !n.id.containsIgnoreCase("scale"))
+                !n.id.containsIgnoreCase("looper") && !n.id.containsIgnoreCase("follower") &&
+                !n.id.containsIgnoreCase("scale") && !n.id.containsIgnoreCase("sequencer") &&
+                !n.id.containsIgnoreCase("arpeggiat") && !n.id.containsIgnoreCase("chord") &&
+                !n.id.containsIgnoreCase("clock"))
                 if (c.targetPinId == "audio:in" || c.targetPinId.startsWith("trigger:") || c.targetPinId.startsWith("inst:"))
                     c.targetPinId = "trigger:in";
 
@@ -378,12 +382,15 @@ void MainComponent::syncAudioRoutes()
         d.label = n.label;
         d.category = n.subtitle;
         d.engine = n.instrumentEngine;
-        d.isUtility = n.id.startsWithIgnoreCase("ut-") || n.id.startsWithIgnoreCase("mod-") ||
-                      n.id.containsIgnoreCase("lfo") || n.id.containsIgnoreCase("follower") ||
-                      n.id.containsIgnoreCase("scale") || n.id.containsIgnoreCase("looper");
+        d.isUtility = n.id.startsWithIgnoreCase("ut-") || n.id.startsWithIgnoreCase("util-") ||
+                      n.id.startsWithIgnoreCase("mod-") || n.id.containsIgnoreCase("lfo") ||
+                      n.id.containsIgnoreCase("follower") || n.id.containsIgnoreCase("scale") ||
+                      n.id.containsIgnoreCase("looper") || n.id.containsIgnoreCase("sequencer") ||
+                      n.id.containsIgnoreCase("arpeggiat") || n.id.containsIgnoreCase("chord") ||
+                      n.id.containsIgnoreCase("clock");
         d.isEffect = (n.type == NodeType::NestedEffect);
         d.isHardware = (n.type == NodeType::HardwareModule);
-        d.isInstrument = (n.type == NodeType::InstrumentNode);
+        d.isInstrument = (n.type == NodeType::InstrumentNode && !d.isUtility);
         d.isBypassed = n.isBypassed;
         descriptors.push_back(d);
     }
@@ -640,6 +647,12 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
             return;
     }
 
+    if (expandedNodeId.isNotEmpty())
+    {
+        if (CanvasRenderer::handleNestedModalMouseDown(*this, e.position))
+            return;
+    }
+
     if (editingSlotIndex >= 0)
     {
         juce::Rectangle<float> saveBtn(static_cast<float>(getWidth()) * 0.5f - 195.0f, 16.0f, 390.0f, 44.0f);
@@ -743,11 +756,8 @@ void MainComponent::undo()
 {
     if (undoManager.undo(nodes, cables))
     {
-        selectedNodeIds.clear();
-        selectedNodeId.clear();
-        syncAudioRoutes();
-        updateHardwareDeviceStates();
-        repaint();
+        selectedNodeIds.clear(); selectedNodeId.clear();
+        syncAudioRoutes(); updateHardwareDeviceStates(); repaint();
     }
 }
 
@@ -755,18 +765,12 @@ void MainComponent::redo()
 {
     if (undoManager.redo(nodes, cables))
     {
-        selectedNodeIds.clear();
-        selectedNodeId.clear();
-        syncAudioRoutes();
-        updateHardwareDeviceStates();
-        repaint();
+        selectedNodeIds.clear(); selectedNodeId.clear();
+        syncAudioRoutes(); updateHardwareDeviceStates(); repaint();
     }
 }
 
-void MainComponent::copySelectedNodes()
-{
-    undoManager.copy(nodes, cables, selectedNodeIds);
-}
+void MainComponent::copySelectedNodes() { undoManager.copy(nodes, cables, selectedNodeIds); }
 
 void MainComponent::pasteNodes()
 {
@@ -778,9 +782,7 @@ void MainComponent::pasteNodes()
         {
             selectedNodeIds = newIds;
             selectedNodeId = newIds.empty() ? juce::String() : newIds.back();
-            syncAudioRoutes();
-            updateHardwareDeviceStates();
-            repaint();
+            syncAudioRoutes(); updateHardwareDeviceStates(); repaint();
         }
     }
 }

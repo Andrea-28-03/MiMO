@@ -131,6 +131,7 @@ private:
     bool sidebarOpen = true;
     bool integratedSectionOpen = true;
     bool instrumentsSectionOpen = true;
+    bool drumVoicesDropdownOpen = false;
     bool effectsSectionOpen = false;
     bool utilitiesSectionOpen = false;
     bool settingsOpen = false;

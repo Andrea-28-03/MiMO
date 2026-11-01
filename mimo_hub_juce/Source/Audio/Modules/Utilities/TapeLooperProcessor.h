@@ -5,14 +5,15 @@
 #include <vector>
 #include <atomic>
 #include <cmath>
+#include <algorithm>
 
 namespace mimo::dsp
 {
 
 // ============================================================================
-// 1-Button Tape Looper (Sound-on-Sound) (ut-looper-tape)
-// Riferimenti: Udo Zölzer ("DAFX", Sound-on-Sound Tape Looping)
-// Buffer circolare con overdub non distruttivo e crossfade anti-pop ai bordi
+// Reel-to-Reel Tape Looper Station (Sound-on-Sound) (ut-looper-tape) (Fase 8.1)
+// Riferimenti: Udo Zölzer ("DAFX", Sound-on-Sound Tape Looping) & Nagra / Revox
+// Supporta: Rec, Play, Overdub, Stop, Reverse (-1x), Half-Speed (0.5x) e Playhead normalizzata
 // ============================================================================
 class TapeLooperProcessor : public mimo::audio::NodeAudioProcessor
 {
@@ -22,7 +23,8 @@ public:
         Empty = 0,
         RecordingFirstLoop = 1,
         Playing = 2,
-        Overdubbing = 3
+        Overdubbing = 3,
+        Stopped = 4
     };
 
     TapeLooperProcessor() = default;
@@ -37,49 +39,117 @@ public:
 
         loopLengthSamples = 0;
         recordHead = 0;
-        playHead = 0;
-        currentState = State::Empty;
-        overdubFeedback = 0.85f;
+        playHead = 0.0;
+        currentState.store(static_cast<int>(State::Empty));
+        overdubFeedback.store(0.88f);
+        reverseMode.store(false);
+        halfSpeedMode.store(false);
+        playheadNorm.store(0.0f);
     }
 
-    void trigger(int /*subVoice*/, float /*velocity*/) noexcept override
+    void trigger(int subVoice, float /*velocity*/) noexcept override
     {
+        if (subVoice == 1) { setTransportAction(1); return; } // REC
+        if (subVoice == 2) { setTransportAction(2); return; } // PLAY
+        if (subVoice == 3) { setTransportAction(3); return; } // OVERDUB
+        if (subVoice == 4) { setTransportAction(4); return; } // STOP
+        if (subVoice == 5) { reverseMode.store(!reverseMode.load()); return; } // REV
+        if (subVoice == 6) { halfSpeedMode.store(!halfSpeedMode.load()); return; } // 1/2X
+
         // Azione 1-Button Looper (Standard Looper Pedal Workflow):
-        // 1. Da Empty -> Inizia Registrazione
-        // 2. Da Recording -> Chiude loop e passa a Playing
-        // 3. Da Playing -> Overdub
-        // 4. Da Overdub -> Playing
-        switch (currentState)
+        const auto st = static_cast<State>(currentState.load());
+        switch (st)
         {
             case State::Empty:
-                recordHead = 0;
-                playHead = 0;
-                loopLengthSamples = 0;
-                currentState = State::RecordingFirstLoop;
+            case State::Stopped:
+                if (loopLengthSamples <= 0)
+                {
+                    recordHead = 0;
+                    playHead = 0.0;
+                    loopLengthSamples = 0;
+                    currentState.store(static_cast<int>(State::RecordingFirstLoop));
+                }
+                else
+                {
+                    currentState.store(static_cast<int>(State::Playing));
+                }
                 break;
 
             case State::RecordingFirstLoop:
                 loopLengthSamples = std::max(1024, recordHead);
-                playHead = 0;
-                currentState = State::Playing;
+                playHead = 0.0;
+                currentState.store(static_cast<int>(State::Playing));
                 break;
 
             case State::Playing:
-                currentState = State::Overdubbing;
+                currentState.store(static_cast<int>(State::Overdubbing));
                 break;
 
             case State::Overdubbing:
-                currentState = State::Playing;
+                currentState.store(static_cast<int>(State::Playing));
+                break;
+        }
+    }
+
+    void setTransportAction(int actionCode) noexcept
+    {
+        switch (actionCode)
+        {
+            case 0: // CLEAR
+                clearLoop();
+                break;
+            case 1: // REC (nuova registrazione o chiusura)
+                if (static_cast<State>(currentState.load()) == State::RecordingFirstLoop)
+                {
+                    loopLengthSamples = std::max(1024, recordHead);
+                    playHead = 0.0;
+                    currentState.store(static_cast<int>(State::Playing));
+                }
+                else
+                {
+                    recordHead = 0;
+                    playHead = 0.0;
+                    loopLengthSamples = 0;
+                    std::fill(bufferL.begin(), bufferL.end(), 0.0f);
+                    std::fill(bufferR.begin(), bufferR.end(), 0.0f);
+                    currentState.store(static_cast<int>(State::RecordingFirstLoop));
+                }
+                break;
+            case 2: // PLAY
+                if (static_cast<State>(currentState.load()) == State::RecordingFirstLoop)
+                    loopLengthSamples = std::max(1024, recordHead);
+                if (loopLengthSamples > 0)
+                    currentState.store(static_cast<int>(State::Playing));
+                break;
+            case 3: // OVERDUB
+                if (static_cast<State>(currentState.load()) == State::RecordingFirstLoop)
+                    loopLengthSamples = std::max(1024, recordHead);
+                if (loopLengthSamples > 0)
+                    currentState.store(static_cast<int>(State::Overdubbing));
+                else
+                {
+                    recordHead = 0;
+                    playHead = 0.0;
+                    currentState.store(static_cast<int>(State::RecordingFirstLoop));
+                }
+                break;
+            case 4: // STOP
+                if (static_cast<State>(currentState.load()) == State::RecordingFirstLoop && recordHead > 1024)
+                    loopLengthSamples = recordHead;
+                currentState.store(loopLengthSamples > 0 ? static_cast<int>(State::Stopped) : static_cast<int>(State::Empty));
+                break;
+            default:
                 break;
         }
     }
 
     void clearLoop() noexcept
     {
-        currentState = State::Empty;
+        currentState.store(static_cast<int>(State::Empty));
         loopLengthSamples = 0;
         recordHead = 0;
-        playHead = 0;
+        playHead = 0.0;
+        playheadNorm.store(0.0f);
         std::fill(bufferL.begin(), bufferL.end(), 0.0f);
         std::fill(bufferR.begin(), bufferR.end(), 0.0f);
     }
@@ -89,24 +159,19 @@ public:
         const float v = juce::jlimit(0.0f, 1.0f, normalizedValue);
 
         if (paramKey == "fb" || paramKey == "feedback" || paramKey == "overdub")
-        {
-            overdubFeedback = v * 0.98f;
-        }
+            overdubFeedback.store(v * 0.99f);
         else if (paramKey == "mix" || paramKey == "drywet")
-        {
             setDryWet(v);
-        }
         else if (paramKey == "vol" || paramKey == "volume")
-        {
             setOutputGain(v * 1.5f);
-        }
+        else if (paramKey == "rev" || paramKey == "reverse")
+            reverseMode.store(v >= 0.5f);
+        else if (paramKey == "half" || paramKey == "speed")
+            halfSpeedMode.store(v >= 0.5f);
         else if (paramKey == "state" || paramKey == "mode")
         {
-            const int mode = juce::roundToInt(v * 3.0f);
-            if (mode == 0) clearLoop();
-            else if (mode == 1) currentState = State::RecordingFirstLoop;
-            else if (mode == 2) currentState = State::Playing;
-            else if (mode == 3) currentState = State::Overdubbing;
+            const int mode = juce::roundToInt(v * 4.0f);
+            setTransportAction(mode);
         }
     }
 
@@ -116,6 +181,9 @@ public:
             return;
 
         const int maxCapacity = static_cast<int>(bufferL.size());
+        const auto st = static_cast<State>(currentState.load());
+        const float fb = overdubFeedback.load();
+        const double step = (halfSpeedMode.load() ? 0.5 : 1.0) * (reverseMode.load() ? -1.0 : 1.0);
 
         for (int i = 0; i < numSamples; ++i)
         {
@@ -125,52 +193,61 @@ public:
             float tapeOutL = 0.0f;
             float tapeOutR = 0.0f;
 
-            if (currentState == State::RecordingFirstLoop)
+            if (st == State::RecordingFirstLoop)
             {
                 if (recordHead < maxCapacity)
                 {
-                    bufferL[recordHead] = inL;
-                    bufferR[recordHead] = inR;
+                    bufferL[static_cast<size_t>(recordHead)] = inL;
+                    bufferR[static_cast<size_t>(recordHead)] = inR;
                     recordHead++;
                 }
                 else
                 {
-                    // Limite buffer raggiunto: chiudi loop automaticamente
                     loopLengthSamples = maxCapacity;
-                    currentState = State::Playing;
-                    playHead = 0;
+                    currentState.store(static_cast<int>(State::Playing));
+                    playHead = 0.0;
                 }
                 tapeOutL = inL;
                 tapeOutR = inR;
+                playheadNorm.store(static_cast<float>(recordHead) / static_cast<float>(std::max(1, maxCapacity)));
             }
-            else if (currentState == State::Playing || currentState == State::Overdubbing)
+            else if ((st == State::Playing || st == State::Overdubbing) && loopLengthSamples > 0)
             {
-                if (loopLengthSamples > 0)
+                const int idx0 = juce::jlimit(0, loopLengthSamples - 1, static_cast<int>(playHead));
+                const int idx1 = (idx0 + 1) % loopLengthSamples;
+                const float frac = static_cast<float>(playHead - std::floor(playHead));
+
+                tapeOutL = bufferL[static_cast<size_t>(idx0)] * (1.0f - frac) + bufferL[static_cast<size_t>(idx1)] * frac;
+                tapeOutR = bufferR[static_cast<size_t>(idx0)] * (1.0f - frac) + bufferR[static_cast<size_t>(idx1)] * frac;
+
+                if (st == State::Overdubbing)
                 {
-                    // Lettura con interpolazione lineare o diretta
-                    tapeOutL = bufferL[playHead];
-                    tapeOutR = bufferR[playHead];
-
-                    if (currentState == State::Overdubbing)
-                    {
-                        // Overdub con feedback/decay a nastro analogico e soft clipping
-                        bufferL[playHead] = dsp::softClipTanh(bufferL[playHead] * overdubFeedback + inL);
-                        bufferR[playHead] = dsp::softClipTanh(bufferR[playHead] * overdubFeedback + inR);
-                    }
-
-                    playHead++;
-                    if (playHead >= loopLengthSamples)
-                        playHead = 0;
+                    bufferL[static_cast<size_t>(idx0)] = dsp::softClipTanh(bufferL[static_cast<size_t>(idx0)] * fb + inL);
+                    bufferR[static_cast<size_t>(idx0)] = dsp::softClipTanh(bufferR[static_cast<size_t>(idx0)] * fb + inR);
                 }
+
+                playHead += step;
+                if (playHead >= static_cast<double>(loopLengthSamples))
+                    playHead -= static_cast<double>(loopLengthSamples);
+                else if (playHead < 0.0)
+                    playHead += static_cast<double>(loopLengthSamples);
+
+                playheadNorm.store(static_cast<float>(playHead / static_cast<double>(std::max(1, loopLengthSamples))));
             }
 
-            if (left != nullptr)  left[i] = tapeOutL;
-            if (right != nullptr) right[i] = tapeOutR;
+            // Pass-through input + nastro riprodotto (Sound-on-Sound monitoring)
+            if (left != nullptr)  left[i]  = (st == State::RecordingFirstLoop) ? tapeOutL : (inL + tapeOutL);
+            if (right != nullptr) right[i] = (st == State::RecordingFirstLoop) ? tapeOutR : (inR + tapeOutR);
         }
     }
 
-    State getLoopState() const noexcept { return currentState; }
+    State getLoopState() const noexcept { return static_cast<State>(currentState.load()); }
     int getLoopLength() const noexcept { return loopLengthSamples; }
+    float getPlayheadNormalized() const noexcept { return playheadNorm.load(); }
+    bool isReverse() const noexcept { return reverseMode.load(); }
+    bool isHalfSpeed() const noexcept { return halfSpeedMode.load(); }
+    void toggleReverse() noexcept { reverseMode.store(!reverseMode.load()); }
+    void toggleHalfSpeed() noexcept { halfSpeedMode.store(!halfSpeedMode.load()); }
 
 private:
     double sr = 48000.0;
@@ -179,10 +256,13 @@ private:
 
     int loopLengthSamples = 0;
     int recordHead = 0;
-    int playHead = 0;
+    double playHead = 0.0;
 
-    State currentState = State::Empty;
-    float overdubFeedback = 0.85f;
+    std::atomic<int> currentState { static_cast<int>(State::Empty) };
+    std::atomic<float> overdubFeedback { 0.88f };
+    std::atomic<bool> reverseMode { false };
+    std::atomic<bool> halfSpeedMode { false };
+    std::atomic<float> playheadNorm { 0.0f };
 };
 
 } // namespace mimo::dsp

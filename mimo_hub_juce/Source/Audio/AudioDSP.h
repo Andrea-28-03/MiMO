@@ -27,3 +27,4 @@
 #include "Modules/Utilities/EnvelopeFollower.h"
 #include "Modules/Utilities/TapeLooperProcessor.h"
 #include "Modules/Utilities/MultiWaveLFO.h"
+#include "Modules/Utilities/SequencerUnits.h"

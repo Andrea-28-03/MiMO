@@ -77,14 +77,14 @@
 ## 🚀 FASE 6: Panning Naturale 360°, Touchpad Gestures & Menu Contestuale Operativo
 *Obiettivo: Eliminare la sensazione di "binari rigidi" nel touchpad consentendo il movimento diagonale continuo a 360°, separare nettamente pan da zoom, e rendere funzionanti tutti i tasti del menu contestuale destro.*
 
-- [ ] **6.1. Panning Fluido Continuo 360° senza Binari Ortogonali** `[@HUB @STANDARDS]`
+- [x] **6.1. Panning Fluido Continuo 360° senza Binari Ortogonali** `[@HUB @STANDARDS]`
   - *Problema Risolto:* Su Windows i touchpad inviano pacchetti X e Y alternati. Il codice precedente scambiava i pacchetti con Y puro per scroll di rotella, attivando lo zoom indesiderato e bloccando il movimento diagonale.
   - *Implementazione:* Vettore continuo `(deltaX, deltaY)` bidirezionale in `CanvasInteraction.cpp` senza alcuna soglia o blocco su assi separati, con inerzia fisica pastello e attrito viscoso naturale.
-- [ ] **6.2. Separazione Netta Touchpad Pan vs Zoom vs Rotella Mouse** `[@HUB]`
+- [x] **6.2. Separazione Netta Touchpad Pan vs Zoom vs Rotella Mouse** `[@HUB]`
   - *Touchpad a due dita:* 100% Panning 2D libero a 360° su tutto il canvas.
   - *Gesture Zoom Touchpad:* Lo zoom si attiva esclusivamente tramite gesture pinch-to-zoom nativa (`mouseMagnify`) oppure tenendo premuto `Ctrl + scorrimento due dita`.
   - *Rotella Mouse Fisico:* La rotella a scatti del mouse mantiene lo zoom immediato e naturale centrato sulla posizione del puntatore.
-- [ ] **6.3. Ripristino e Attivazione Azioni Menu Contestuale Tasto Destro (`CanvasContextMenu.cpp`)** `[@HUB @LOGIC]`
+- [x] **6.3. Ripristino e Attivazione Azioni Menu Contestuale Tasto Destro (`CanvasContextMenu.cpp`)** `[@HUB @LOGIC]`
   - *Problema Risolto:* In JUCE, gli elementi di `juce::PopupMenu` creati con `itemID = 0` (valore di default) vengono considerati come "menu annullato", impedendo l'esecuzione della lambda callback `item.action`.
   - *Implementazione:* Assegnazione di un ID positivo incrementale univoco (`item.itemID = ++nextActionId`) a ciascun elemento del menu e verifica operativa di tutti i comandi:
     - *Aggiungi Nodo...* (Strumenti, Effetti, Hardware, Utility).
@@ -101,7 +101,7 @@
 ## 🥁 FASE 7: Categorie Strumenti, Voci Percussive Singole & Modulo Canzone/Traccia
 *Obiettivo: Riorganizzare la libreria strumenti in categorie intuitive eliminando i doppioni, consentire la selezione di singole voci percussive oltre al kit intero, e creare un modulo dedicato alla composizione musicale.*
 
-- [ ] **7.1. Riorganizzazione Gerarchica Strumenti, Nomenclatura Standard & Correzione Contatore Sidebar** `[@HUB @DATA]`
+- [x] **7.1. Riorganizzazione Gerarchica Strumenti, Nomenclatura Standard & Correzione Contatore Sidebar** `[@HUB @DATA]`
   - **Nomenclatura Professionale Standardizzata & Intuitiva:** ciascun modulo, voce ed effetto adotta un nome principale uniforme agli standard dell'industria musicale (Ableton, Logic, Eurorack, Roland, Moog, Bitwig), affiancato da un sottotitolo simpatico, chiaro e immediato per il sound design pastello:
     - *Nome Ufficiale Standard:* immediatamente riconoscibile per produttori e musicisti professionisti (es. *808 Sub Kick*, *Analog Snare*, *Hi-Hat*, *Stereo Clap*, *PolyBLEP VA Synth*, *Tape Looper*, *Step Sequencer*, *Chord Machine*, *Moog Ladder Filter*, *ZDF SVF*, *Tape Echo*, *FDN Reverb*).
     - *Sottotitolo Intuitivo & Tag di Ricerca:* descrizione amichevole (es. *"Grancassa profonda da club"*, *"Rullante vintage cordiera"*, *"Registratore a bobine continuo"*), con supporto per la ricerca rapida per sinonimi.
@@ -111,7 +111,7 @@
     - 🎛️ **Sintetizzatori & Elettronica** (Virtual Analog PolyBLEP, Spatial Theremin 3D, Wavetable Lead)
     - 🌿 **Modellazione Fisica & Etnica** (Kalimba & Acoustic Pluck Karplus-Strong, Resonant Woodblocks)
   - Correzione del contatore visualizzato nell'header (eliminazione del disallineamento `STRUMENTI (6)` con 8 elementi visibili e rimozione definitiva di doppioni).
-- [ ] **7.2. Tendina Voci Percussive Singole Pre-configurate** `[@AUDIO @DATA @HUB]`
+- [x] **7.2. Tendina Voci Percussive Singole Pre-configurate** `[@AUDIO @DATA @HUB]`
   - Possibilità di inserire il **Kit Percussioni Completo** (`ins-drum-analog`) con un solo drag (ideale per la videocamera o per il modulo piezo P1 a 5 ingressi).
   - Nuova **tendina espandibile** nella Sidebar per selezionare e trascinare sul canvas i **singoli moduli percussivi autonomi**, con sound design e controlli macro dedicati:
     - *Analog Sub Kick 808:* Pitch drop esponenziale (160 Hz -> 42 Hz) con saturazione morbida $\tanh$.
@@ -122,7 +122,7 @@
     - *Analog Toms (Floor, Mid, Hi):* Modello risonante a membrana con pitch decay e controllo smorzamento.
     - *Metallic Cymbal & Crash:* Resonator metallico a pettine con coda scintillante.
     - *Percussioni Etniche / Shaker & Woodblock:* Modello stocastico a granelli e barra legnosa risonante.
-- [ ] **7.3. Nuovo Modulo Core: "Traccia / Canzone / Pattern" (`NodeType::TrackNode`)** `[@AUDIO @LOGIC @HUB @STANDARDS]`
+- [x] **7.3. Nuovo Modulo Core: "Traccia / Canzone / Pattern" (`NodeType::TrackNode`)** `[@AUDIO @LOGIC @HUB @STANDARDS]`
   - Modulo dedicato alla composizione e all'arrangiamento di parti di brani:
     - *Nome Personalizzabile:* Doppio click sul titolo per rinominarlo (es. *"Intro Beat"*, *"Basso Funk"*, *"Melodia Strofa"*, *"Traccia 1"*).
     - *Connessione Master:* Uscita audio stereo diretta verso la base centrale MiMO con controllo di volume (0 - 150%), Mute (M) e Solo (S).
@@ -134,7 +134,7 @@
 ## 🎛️ FASE 8: Suite Utility & Controllo, Tape Looper Animato Reel-to-Reel & Sync
 *Obiettivo: Arricchire MiMO di strumenti creativi per comporre canzoni complete, implementare un Tape Looper a nastro realistico e animato, e fornire generatori ritmico-melodici sincronizzati.*
 
-- [ ] **8.1. Tape Looper Fisico & Animato a Bobine (Reel-to-Reel)** `[@AUDIO @HUB @STANDARDS]`
+- [x] **8.1. Tape Looper Fisico & Animato a Bobine (Reel-to-Reel)** `[@AUDIO @HUB @STANDARDS]`
   - *Estetica Scheuomorfa Flat Pastello:* Due bobine aperte (reels) animate con fori stilizzati che ruotano a velocità proporzionale alla riproduzione; il nastro si trasferisce visivamente dalla bobina sinistra a quella destra.
   - *Pulsanti Vintage Operativi:*
     - `REC` (Registra audio dal vivo con LED rosso luminoso).
@@ -144,16 +144,16 @@
     - `HALF-SPEED / 1/2X` (Dimezza la velocità e abbassa il pitch di un'ottava stile registratore analogico).
     - `STOP` (Frena dolcemente le bobine con inerzia).
   - *Interazione Tattile:* Possibilità di toccare o frenare la bobina con il mouse per modulare il pitch (effetto nastro frenato a mano).
-- [ ] **8.2. Step Sequencer 8/16 a Passi (`util-step-sequencer`)** `[@AUDIO @LOGIC @HUB]`
+- [x] **8.2. Step Sequencer 8/16 a Passi (`util-step-sequencer`)** `[@AUDIO @LOGIC @HUB]`
   - Griglia ritmica a 8 o 16 passi con slider verticali pastello per Pitch (quantizzato alla scala) e Velocity, controllo Swing/Shuffle, Gate Length e Clock Divider.
   - Uscite Jack: `clock:in`, `reset:in`, `cv:pitch`, `gate:out`, `accent:out`.
-- [ ] **8.3. Arpeggiatore Espressivo (`util-arpeggiator`)** `[@AUDIO @LOGIC @HUB]`
+- [x] **8.3. Arpeggiatore Espressivo (`util-arpeggiator`)** `[@AUDIO @LOGIC @HUB]`
   - Modalità Up, Down, Up/Down, Random Walk, Chord Repeat su 1-3 ottave, con divisioni metriche da 1/4 a 1/32 e terzine, e controllo di Latch/Hold.
-- [ ] **8.4. Chord Machine / Generatore di Accordi (`util-chord-generator`)** `[@AUDIO @LOGIC @HUB]`
+- [x] **8.4. Chord Machine / Generatore di Accordi (`util-chord-generator`)** `[@AUDIO @LOGIC @HUB]`
   - Riceve note singole (da voce microfono, theremin o step sequencer) e produce istantaneamente triadi maggiori/minori, settime (Maj7, Min7, Dom7), accordi sospesi (Sus2, Sus4) e voicing jazzistici aperti (Drop-2).
-- [ ] **8.5. Master Clock Centralizzato con Tap Tempo (`util-master-clock`)** `[@AUDIO @LOGIC @HUB]`
+- [x] **8.5. Master Clock Centralizzato con Tap Tempo (`util-master-clock`)** `[@AUDIO @LOGIC @HUB]`
   - Metronomo centrale BPM (40-240) con display LCD retroilluminato, pulsante Tap Tempo ad alta precisione e uscite pulse sincronizzate (1x, 2x, 4x, Reset).
-- [ ] **8.6. LFO Multi-Forma con Uscita Trigger Fine Ciclo (`util-lfo-multi`)** `[@AUDIO @LOGIC @HUB]`
+- [x] **8.6. LFO Multi-Forma con Uscita Trigger Fine Ciclo (`util-lfo-multi`)** `[@AUDIO @LOGIC @HUB]`
   - Forme d'onda: Sinusoide, Triangolare, Rampa ascendente, Rampa discendente, Quadra, Sample & Hold (Random Walk).
   - Uscita modulazione continua `mod:out` e **nuova uscita jack `trig:eoc` (End-of-Cycle Pulse)** che emette un impulso trigger a ogni giro completo a 360°.
 
@@ -162,18 +162,18 @@
 ## 🧩 FASE 9: Sub-Canvas Editor (TAB / Doppio Click), Palette Micro-DSP & Gestione Preset
 *Obiettivo: Permettere all'utente di entrare dentro a strumenti ed effetti, ispezionare il circuito, aggiungere componenti elementari dalla palette destra e salvare nuovi preset personalizzati.*
 
-- [ ] **9.1. Sub-Canvas Split View & Navigazione Interna** `[@HUB @STANDARDS]`
+- [x] **9.1. Sub-Canvas Split View & Navigazione Interna** `[@HUB @STANDARDS]`
   - Premendo TAB o facendo doppio click su uno strumento o effetto selezionato, il canvas principale scorre fluidamente nella vista interna Sub-Canvas.
   - Visualizzazione dei micro-nodi DSP interni collegati da sottili fili di segnale e modulazione.
   - Tasto Esc o pressione di TAB per tornare al Canvas Principale.
-- [ ] **9.2. Palette Laterale Componenti Elementari Micro-DSP** `[@HUB @AUDIO @DATA]`
+- [x] **9.2. Palette Laterale Componenti Elementari Micro-DSP** `[@HUB @AUDIO @DATA]`
   - Allineamento alla Sezione 7 di `01_CATALOGO_MODULI_DSP.md`: cassetto destro dedicato contenente i blocchi elementari drag-and-drop:
     - *Oscillatori:* Sine, PolyBLEP Saw, PolyBLEP Square/PWM, Triangle, White/Pink Noise.
     - *Filtri (ZDF/TPT):* SVF 12dB (LP/BP/HP/Notch), Moog Ladder 24dB con transistor $\tanh$, Formant Vowel, Comb Resonator.
     - *Inviluppi & Dinamica:* Analog ADSR, Exponential Decay, Soft Clipper, VCA lineare/logaritmico.
     - *Tempo & Modulazione:* Fractional Delay Line, Allpass Diffuser, Micro LFO, One-pole Smoother.
     - *Matematica & CV:* Sommatore 2/4 canali, Attenuverter, S&H, Comparator.
-- [ ] **9.3. Barra Superiore di Gestione Preset (Header Sub-Canvas)** `[@HUB @DATA]`
+- [x] **9.3. Barra Superiore di Gestione Preset (Header Sub-Canvas)** `[@HUB @DATA]`
   - Tre pulsanti operativi in alto a destra:
     - `[💾 SALVA PRESET]`: Sovrascrive e aggiorna la configurazione del nodo selezionato.
     - `[📄 SALVA COPIA]`: Apre un prompt rapido per salvare una nuova versione personalizzata nella libreria globale dell'utente (`User Presets`), rendendola subito disponibile nella Sidebar destra.

@@ -9,9 +9,17 @@ namespace mimo::dsp
 {
 
 // ============================================================================
-// Generatore Percussivo "Percussioni" (ex Analog Drum Kit) (ins-drum-analog)
+// Generatore Percussivo "Percussioni" (ins-drum-analog) + 8 Voci Singole (Fase 7)
 // Riferimenti: Émilie Gillet (Mutable Plaits/Anushri) & Roland TR-808/909
-// 4 voci discrete (Cassa, Rullante, Charleston, Tom) con sound design granulare
+// Supporta sia il Kit Completo a 4 voci che 8 Voci Singole pre-configurate:
+//   - Kick808 (TR-808 Sub Kick)
+//   - KickAcoustic (Punchy Studio Kick)
+//   - Snare (Analog Snare 909)
+//   - Clap (808/909 Multi-Burst Handclap)
+//   - HiHat (Metallic 6-Osc Cymbal/Hi-Hat)
+//   - Tom (Analog Melodic Tom / Conga)
+//   - Cymbal (Crash / Ride Shimmer Cymbal)
+//   - WoodShaker (Organic Woodblock & Maraca Shaker)
 // ============================================================================
 class AnalogDrumKit : public mimo::audio::NodeAudioProcessor
 {
@@ -25,6 +33,73 @@ public:
         Custom = 4
     };
 
+    enum class SingleVoiceMode
+    {
+        FullKit = 0,
+        Kick808,
+        KickAcoustic,
+        Snare,
+        Clap,
+        HiHat,
+        Tom,
+        Cymbal,
+        WoodShaker
+    };
+
+    void setSingleVoiceMode(SingleVoiceMode mode) noexcept
+    {
+        voiceMode = mode;
+        switch (mode)
+        {
+            case SingleVoiceMode::Kick808:
+                loadPreset(Preset::Roland808);
+                kickPitchBase = 45.0f;
+                kickPunchAmount = 0.90f;
+                kickDecayTime = 0.85f;
+                break;
+            case SingleVoiceMode::KickAcoustic:
+                loadPreset(Preset::AcousticWarm);
+                kickPitchBase = 58.0f;
+                kickPunchAmount = 1.45f;
+                kickDecayTime = 0.28f;
+                break;
+            case SingleVoiceMode::Snare:
+                loadPreset(Preset::Roland808);
+                snareToneHz = 185.0f;
+                snareSnappyAmount = 1.25f;
+                snareDecayTime = 0.22f;
+                break;
+            case SingleVoiceMode::Clap:
+                clapSpreadMs = 11.5f;
+                clapDecayTime = 0.28f;
+                clapCutoffHz = 1350.0f;
+                break;
+            case SingleVoiceMode::HiHat:
+                hatCutoffHz = 8200.0f;
+                hatSizzleQ = 1.45f;
+                hatDecayTime = 0.065f;
+                break;
+            case SingleVoiceMode::Tom:
+                tomPitchHz = 105.0f;
+                tomDecayTime = 0.42f;
+                break;
+            case SingleVoiceMode::Cymbal:
+                cymbalCutoffHz = 5400.0f;
+                cymbalDecayTime = 1.35f;
+                break;
+            case SingleVoiceMode::WoodShaker:
+                woodPitchHz = 680.0f;
+                woodDecayTime = 0.095f;
+                break;
+            case SingleVoiceMode::FullKit:
+            default:
+                break;
+        }
+        updateCoefficients();
+    }
+
+    SingleVoiceMode getSingleVoiceMode() const noexcept { return voiceMode; }
+
     void reset(double sampleRate) noexcept override
     {
         sr = std::max(8000.0, sampleRate);
@@ -33,6 +108,8 @@ public:
         filterKick.reset(sr);
         filterSnare.reset(sr);
         filterHat.reset(sr);
+        filterClap.reset(sr);
+        filterWood.reset(sr);
         rng = 123456789u;
 
         kickEnv = 0.0f;
@@ -48,7 +125,19 @@ public:
         tomEnv = 0.0f;
         tomPhase = 0.0f;
 
-        loadPreset(currentPreset);
+        clapEnv = 0.0f;
+        clapTimeSec = 10.0f;
+
+        cymbalEnv = 0.0f;
+        cymbalPhase = 0.0f;
+
+        woodEnv = 0.0f;
+        woodPhase = 0.0f;
+
+        if (voiceMode == SingleVoiceMode::FullKit)
+            loadPreset(currentPreset);
+        else
+            setSingleVoiceMode(voiceMode);
     }
 
     void loadPreset(Preset p) noexcept
@@ -59,7 +148,7 @@ public:
             case Preset::Roland808:
                 kickPitchBase = 44.0f;
                 kickPunchAmount = 0.85f;
-                kickDecayTime = 0.85f; // Sub profondo 808
+                kickDecayTime = 0.85f;
                 snareToneHz = 180.0f;
                 snareSnappyAmount = 1.15f;
                 snareDecayTime = 0.18f;
@@ -74,7 +163,7 @@ public:
             case Preset::AcousticWarm:
                 kickPitchBase = 58.0f;
                 kickPunchAmount = 1.35f;
-                kickDecayTime = 0.28f; // Cassa punchy acustica
+                kickDecayTime = 0.28f;
                 snareToneHz = 215.0f;
                 snareSnappyAmount = 0.85f;
                 snareDecayTime = 0.22f;
@@ -89,7 +178,7 @@ public:
             case Preset::ElectroTight:
                 kickPitchBase = 68.0f;
                 kickPunchAmount = 1.70f;
-                kickDecayTime = 0.16f; // Click club stretto
+                kickDecayTime = 0.16f;
                 snareToneHz = 245.0f;
                 snareSnappyAmount = 1.55f;
                 snareDecayTime = 0.12f;
@@ -104,7 +193,7 @@ public:
             case Preset::LofiDust:
                 kickPitchBase = 46.0f;
                 kickPunchAmount = 0.55f;
-                kickDecayTime = 0.38f; // Cassa soffice e ovattata
+                kickDecayTime = 0.38f;
                 snareToneHz = 160.0f;
                 snareSnappyAmount = 0.65f;
                 snareDecayTime = 0.28f;
@@ -126,6 +215,45 @@ public:
     void trigger(int subVoice, float velocity) noexcept override
     {
         const float v = juce::jlimit(0.15f, 1.0f, velocity);
+
+        if (voiceMode != SingleVoiceMode::FullKit)
+        {
+            switch (voiceMode)
+            {
+                case SingleVoiceMode::Kick808:
+                case SingleVoiceMode::KickAcoustic:
+                    kickEnv = v;
+                    kickPitch = 1.0f;
+                    kickPhase = 0.0f;
+                    break;
+                case SingleVoiceMode::Snare:
+                    snareEnv = v;
+                    snarePhase = 0.0f;
+                    break;
+                case SingleVoiceMode::Clap:
+                    clapEnv = v;
+                    clapTimeSec = 0.0f;
+                    break;
+                case SingleVoiceMode::HiHat:
+                    hatEnv = v;
+                    break;
+                case SingleVoiceMode::Tom:
+                    tomEnv = v;
+                    tomPhase = 0.0f;
+                    break;
+                case SingleVoiceMode::Cymbal:
+                    cymbalEnv = v;
+                    break;
+                case SingleVoiceMode::WoodShaker:
+                    woodEnv = v;
+                    woodPhase = 0.0f;
+                    break;
+                default:
+                    break;
+            }
+            return;
+        }
+
         switch (subVoice % 4)
         {
             case 0: // Cassa (Kick)
@@ -152,33 +280,45 @@ public:
     {
         const float v = juce::jlimit(0.0f, 1.0f, normalizedValue);
 
-        // Parametri Macro Generali
         if (paramKey == "vol" || paramKey == "volume")
         {
             masterVol = v * 1.5f;
         }
-        else if (paramKey == "pitch")
+        else if (paramKey == "pitch" || paramKey == "tone" || paramKey == "cutoff")
         {
-            globalPitchMult = std::pow(2.0f, (v - 0.5f) * 2.0f); // -1 ottava .. +1 ottava
+            globalPitchMult = std::pow(2.0f, (v - 0.5f) * 2.0f);
+            if (voiceMode == SingleVoiceMode::Clap)
+                clapCutoffHz = 500.0f + v * 3500.0f;
+            else if (voiceMode == SingleVoiceMode::Cymbal)
+                cymbalCutoffHz = 2500.0f + v * 8500.0f;
+            else if (voiceMode == SingleVoiceMode::WoodShaker)
+                woodPitchHz = 280.0f + v * 1200.0f;
         }
         else if (paramKey == "decay")
         {
-            globalDecayMult = 0.25f + v * 2.25f; // 0.25x .. 2.5x
+            globalDecayMult = 0.25f + v * 2.25f;
             updateCoefficients();
         }
-        else if (paramKey == "drive" || paramKey == "dist")
+        else if (paramKey == "drive" || paramKey == "dist" || paramKey == "punch" || paramKey == "snappy")
         {
             drive = v * 0.90f;
+            if (voiceMode == SingleVoiceMode::Kick808 || voiceMode == SingleVoiceMode::KickAcoustic)
+                kickPunchAmount = 0.3f + v * 1.9f;
+            else if (voiceMode == SingleVoiceMode::Snare)
+                snareSnappyAmount = 0.2f + v * 1.8f;
+            else if (voiceMode == SingleVoiceMode::Clap)
+                clapSpreadMs = 4.0f + v * 22.0f;
+            else if (voiceMode == SingleVoiceMode::HiHat || voiceMode == SingleVoiceMode::Cymbal)
+                hatSizzleQ = 0.7f + v * 3.0f;
         }
         else if (paramKey == "preset")
         {
             const int pIdx = juce::roundToInt(v * 4.0f);
             loadPreset(static_cast<Preset>(juce::jlimit(0, 4, pIdx)));
         }
-        // Parametri Dettagliati di Arrangiamento Cassa
         else if (paramKey == "kick_pitch")
         {
-            kickPitchBase = 35.0f + v * 85.0f; // 35 .. 120 Hz
+            kickPitchBase = 35.0f + v * 85.0f;
         }
         else if (paramKey == "kick_punch")
         {
@@ -186,13 +326,12 @@ public:
         }
         else if (paramKey == "kick_decay")
         {
-            kickDecayTime = 0.05f + v * 1.35f; // 50ms .. 1400ms
+            kickDecayTime = 0.05f + v * 1.35f;
             updateCoefficients();
         }
-        // Parametri Dettagliati Rullante
         else if (paramKey == "snare_tone")
         {
-            snareToneHz = 110.0f + v * 270.0f; // 110 .. 380 Hz
+            snareToneHz = 110.0f + v * 270.0f;
         }
         else if (paramKey == "snare_snappy")
         {
@@ -200,13 +339,12 @@ public:
         }
         else if (paramKey == "snare_decay")
         {
-            snareDecayTime = 0.04f + v * 0.65f; // 40ms .. 690ms
+            snareDecayTime = 0.04f + v * 0.65f;
             updateCoefficients();
         }
-        // Parametri Dettagliati Hi-Hat
         else if (paramKey == "hat_cutoff")
         {
-            hatCutoffHz = 3200.0f + v * 9000.0f; // 3200 .. 12200 Hz
+            hatCutoffHz = 3200.0f + v * 9000.0f;
         }
         else if (paramKey == "hat_sizzle")
         {
@@ -214,17 +352,16 @@ public:
         }
         else if (paramKey == "hat_decay")
         {
-            hatDecayTime = 0.02f + v * 0.45f; // 20ms .. 470ms
+            hatDecayTime = 0.02f + v * 0.45f;
             updateCoefficients();
         }
-        // Parametri Dettagliati Tom
         else if (paramKey == "tom_pitch")
         {
-            tomPitchHz = 60.0f + v * 200.0f; // 60 .. 260 Hz
+            tomPitchHz = 60.0f + v * 200.0f;
         }
         else if (paramKey == "tom_decay")
         {
-            tomDecayTime = 0.08f + v * 1.10f; // 80ms .. 1180ms
+            tomDecayTime = 0.08f + v * 1.10f;
             updateCoefficients();
         }
     }
@@ -236,23 +373,25 @@ public:
 
     void renderNextBlock(float* left, float* right, int numSamples, float gain = 1.0f) noexcept
     {
-        if (kickEnv <= 0.0005f && snareEnv <= 0.0005f && hatEnv <= 0.0005f && tomEnv <= 0.0005f)
+        if (kickEnv <= 0.0005f && snareEnv <= 0.0005f && hatEnv <= 0.0005f && tomEnv <= 0.0005f &&
+            clapEnv <= 0.0005f && cymbalEnv <= 0.0005f && woodEnv <= 0.0005f)
             return;
 
         filterHat.setParameters(hatCutoffHz * globalPitchMult, hatSizzleQ, SVF_ZDF::Mode::HighPass);
+        filterClap.setParameters(clapCutoffHz * globalPitchMult, 1.85f, SVF_ZDF::Mode::BandPass);
+        filterWood.setParameters(woodPitchHz * globalPitchMult, 6.5f, SVF_ZDF::Mode::BandPass);
 
         for (int i = 0; i < numSamples; ++i)
         {
             float smp = 0.0f;
 
-            // --- 1. CASSA (KICK) ---
+            // --- 1. CASSA (KICK 808 / ACUSTICA) ---
             if (kickEnv > 0.0005f)
             {
                 const float instantPitch = (kickPitchBase + kickPitch * 115.0f * kickPunchAmount) * globalPitchMult;
                 kickPhase += instantPitch * invSr;
                 if (kickPhase >= 1.0f) kickPhase -= 1.0f;
 
-                // Click transient iniziale stile 909
                 const float click = (kickPitch > 0.7f) ? (kickPitch * 0.35f * kickPunchAmount) : 0.0f;
                 const float rawKick = std::sin(kickPhase * juce::MathConstants<float>::twoPi) + click;
                 smp += softClipTanh(rawKick * (1.2f + drive * 1.5f)) * kickEnv * 1.15f;
@@ -268,7 +407,6 @@ public:
                 if (snarePhase >= 1.0f) snarePhase -= 1.0f;
                 const float body = std::sin(snarePhase * juce::MathConstants<float>::twoPi) * 0.45f;
 
-                // Cordiera / Noise modellato
                 rng = rng * 1664525u + 1013904223u;
                 const float white = (static_cast<float>(rng & 0xFFFFu) / 32768.0f) - 1.0f;
                 filterSnare.setParameters(snareToneHz * 7.5f * globalPitchMult, 1.6f, SVF_ZDF::Mode::BandPass);
@@ -284,7 +422,6 @@ public:
                 hatPhase += 385.0f * invSr;
                 if (hatPhase >= 1.0f) hatPhase -= 1.0f;
 
-                // 6 Oscillatori ad onda quadra disarmonici per timbro metallico
                 float metal = 0.0f;
                 metal += (std::fmod(hatPhase * 1.00f, 1.0f) > 0.5f ? 1.0f : -1.0f);
                 metal += (std::fmod(hatPhase * 1.34f, 1.0f) > 0.5f ? 1.0f : -1.0f);
@@ -296,15 +433,68 @@ public:
                 hatEnv *= hatEnvCoeff;
             }
 
-            // --- 4. TOM / KALIMBA ---
+            // --- 4. TOM MELODICO / CONGA ---
             if (tomEnv > 0.0005f)
             {
-                tomPhase += (tomPitchHz * globalPitchMult) * invSr;
+                const float pitchBend = 1.0f + tomEnv * 0.42f;
+                tomPhase += (tomPitchHz * pitchBend * globalPitchMult) * invSr;
                 if (tomPhase >= 1.0f) tomPhase -= 1.0f;
                 const float tomWave = std::sin(tomPhase * juce::MathConstants<float>::twoPi)
                                     + 0.22f * std::sin(tomPhase * juce::MathConstants<float>::twoPi * 2.0f);
-                smp += tomWave * tomEnv * 0.85f;
+                smp += tomWave * tomEnv * 0.88f;
                 tomEnv *= tomEnvCoeff;
+            }
+
+            // --- 5. CLAP ANALOGICO MULTI-BURST (TR-808/909) ---
+            if (clapEnv > 0.0005f)
+            {
+                rng = rng * 1664525u + 1013904223u;
+                const float white = (static_cast<float>(rng & 0xFFFFu) / 32768.0f) - 1.0f;
+                const float spreadSec = clapSpreadMs * 0.001f;
+                float burstGain = clapEnv;
+                if (clapTimeSec < spreadSec * 3.0f)
+                {
+                    const float burstPhase = std::fmod(clapTimeSec, spreadSec) / std::max(0.001f, spreadSec);
+                    burstGain = (1.0f - burstPhase * 0.82f) * 1.15f;
+                }
+                const float clapSig = filterClap.process(white) * burstGain;
+                smp += clapSig * 1.05f;
+                clapTimeSec += invSr;
+                clapEnv *= clapEnvCoeff;
+            }
+
+            // --- 6. PIATTO CRASH / RIDE METALLICO (CYMBAL) ---
+            if (cymbalEnv > 0.0005f)
+            {
+                cymbalPhase += (312.0f * globalPitchMult) * invSr;
+                if (cymbalPhase >= 1.0f) cymbalPhase -= 1.0f;
+
+                float shimmer = 0.0f;
+                shimmer += (std::fmod(cymbalPhase * 1.00f, 1.0f) > 0.5f ? 1.0f : -1.0f);
+                shimmer += (std::fmod(cymbalPhase * 1.47f, 1.0f) > 0.5f ? 1.0f : -1.0f);
+                shimmer += (std::fmod(cymbalPhase * 2.11f, 1.0f) > 0.5f ? 1.0f : -1.0f);
+                shimmer += (std::fmod(cymbalPhase * 2.89f, 1.0f) > 0.5f ? 1.0f : -1.0f);
+                shimmer += (std::fmod(cymbalPhase * 3.63f, 1.0f) > 0.5f ? 1.0f : -1.0f);
+
+                rng = rng * 1664525u + 1013904223u;
+                const float air = ((static_cast<float>(rng & 0xFFFFu) / 32768.0f) - 1.0f) * 0.35f;
+                const float cymOut = filterHat.process(shimmer * 0.18f + air);
+                smp += cymOut * cymbalEnv * 0.85f;
+                cymbalEnv *= cymbalEnvCoeff;
+            }
+
+            // --- 7. PERCUSSIONE ORGANICA LEGNO & SHAKER (WOODSHAKER) ---
+            if (woodEnv > 0.0005f)
+            {
+                woodPhase += (woodPitchHz * globalPitchMult) * invSr;
+                if (woodPhase >= 1.0f) woodPhase -= 1.0f;
+
+                rng = rng * 1664525u + 1013904223u;
+                const float grain = (static_cast<float>(rng & 0xFFFFu) / 32768.0f) - 1.0f;
+                const float woodBody = std::sin(woodPhase * juce::MathConstants<float>::twoPi) * 0.65f;
+                const float shaker = filterWood.process(grain) * 0.70f;
+                smp += (woodBody + shaker) * woodEnv * 0.95f;
+                woodEnv *= woodEnvCoeff;
             }
 
             // Saturazione analogica complessiva (Drive)
@@ -326,21 +516,31 @@ private:
         const float effSnareDecay = std::max(0.02f, snareDecayTime * globalDecayMult);
         const float effHatDecay = std::max(0.01f, hatDecayTime * globalDecayMult);
         const float effTomDecay = std::max(0.03f, tomDecayTime * globalDecayMult);
+        const float effClapDecay = std::max(0.04f, clapDecayTime * globalDecayMult);
+        const float effCymbalDecay = std::max(0.08f, cymbalDecayTime * globalDecayMult);
+        const float effWoodDecay = std::max(0.015f, woodDecayTime * globalDecayMult);
 
         kickEnvCoeff = std::exp(-invSr / effKickDecay);
         kickPitchRate = std::exp(-invSr * 28.0f);
         snareEnvCoeff = std::exp(-invSr / effSnareDecay);
         hatEnvCoeff = std::exp(-invSr / effHatDecay);
         tomEnvCoeff = std::exp(-invSr / effTomDecay);
+        clapEnvCoeff = std::exp(-invSr / effClapDecay);
+        cymbalEnvCoeff = std::exp(-invSr / effCymbalDecay);
+        woodEnvCoeff = std::exp(-invSr / effWoodDecay);
     }
 
     double sr = 48000.0;
     float invSr = 1.0f / 48000.0f;
     uint32_t rng = 123456789u;
 
+    SingleVoiceMode voiceMode = SingleVoiceMode::FullKit;
+
     SVF_ZDF filterKick;
     SVF_ZDF filterSnare;
     SVF_ZDF filterHat;
+    SVF_ZDF filterClap;
+    SVF_ZDF filterWood;
 
     // Inviluppi e Fasi
     float kickEnv = 0.0f;
@@ -356,12 +556,24 @@ private:
     float tomEnv = 0.0f;
     float tomPhase = 0.0f;
 
+    float clapEnv = 0.0f;
+    float clapTimeSec = 10.0f;
+
+    float cymbalEnv = 0.0f;
+    float cymbalPhase = 0.0f;
+
+    float woodEnv = 0.0f;
+    float woodPhase = 0.0f;
+
     // Coefficienti calcolati
     float kickEnvCoeff = 0.999f;
     float kickPitchRate = 0.995f;
     float snareEnvCoeff = 0.998f;
     float hatEnvCoeff = 0.995f;
     float tomEnvCoeff = 0.999f;
+    float clapEnvCoeff = 0.9985f;
+    float cymbalEnvCoeff = 0.9995f;
+    float woodEnvCoeff = 0.996f;
 
     // Parametri Specifici Voci
     Preset currentPreset = Preset::Roland808;
@@ -380,6 +592,16 @@ private:
 
     float tomPitchHz = 82.0f;
     float tomDecayTime = 0.45f;
+
+    float clapSpreadMs = 11.5f;
+    float clapDecayTime = 0.28f;
+    float clapCutoffHz = 1350.0f;
+
+    float cymbalCutoffHz = 5400.0f;
+    float cymbalDecayTime = 1.35f;
+
+    float woodPitchHz = 680.0f;
+    float woodDecayTime = 0.095f;
 
     // Macro Globali
     float masterVol = 1.0f;

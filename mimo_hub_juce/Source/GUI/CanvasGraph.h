@@ -127,6 +127,7 @@ struct CanvasNode
     std::vector<ModOutputDef> modOutputs;
     std::vector<NodeOutputGroup> outputGroups; // Gruppi a tendina espandibili / collassabili
     std::vector<InnerFaustBlock> innerBlocks;
+    std::vector<InnerFaustBlock> originalBlocks; // Snapshot di fabbrica per ripristino preset (Fase 9.3)
     std::vector<KnobParam> directParams;       // Usato da MasterOut e nodi strumento
     bool isVerticalFlow = false; // Se true: audio:in dal basso, audio:out dall'alto
     bool isIntegratedMic = false;

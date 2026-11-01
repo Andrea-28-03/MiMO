@@ -248,26 +248,51 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                 {
                     const float bx = selRow.getX() + 72.0f + static_cast<float>(p) * (padBtnW + 4.0f);
                     juce::Rectangle<float> pBtn(bx, selRow.getY() + 1.0f, padBtnW, selRow.getHeight() - 2.0f);
-                    if (pBtn.contains(worldPt))
-                    {
-                        comp.activePiezoCount = p + 1;
-                        comp.repaint();
-                        return;
-                    }
+                    if (pBtn.contains(worldPt)) { comp.activePiezoCount = p + 1; comp.repaint(); return; }
                 }
-
-                // Task 4.4: Tasti TEST dedicati per ciascun pad piezo attivo
                 float py = box.getY() + 70.0f;
                 for (int i = 0; i < comp.activePiezoCount; ++i)
                 {
                     juce::Rectangle<float> padRow(box.getX() + 12.0f, py, box.getWidth() - 24.0f, 26.0f);
                     juce::Rectangle<float> testBtn(padRow.getRight() - 50.0f, padRow.getY() + 3.0f, 44.0f, 20.0f);
-                    if (testBtn.contains(worldPt))
+                    if (testBtn.contains(worldPt)) { comp.triggerPiezoPad(i, 0.88f); return; }
+                    py += 28.0f;
+                }
+            }
+            else if (n.id.startsWithIgnoreCase("track-node"))
+            {
+                // Fase 7.3: Traccia Canzone / Pattern (Play/Stop, Mute, Rinomina, 8-Step Sequencer)
+                const float rowY = box.getY() + 44.0f;
+                juce::Rectangle<float> playBtn(box.getX() + 12.0f, rowY, 72.0f, 20.0f);
+                if (playBtn.contains(worldPt)) { comp.audioEngine.triggerInstrument(n.id, 1, 1.0f); comp.repaint(); return; }
+
+                juce::Rectangle<float> muteBtn(playBtn.getRight() + 6.0f, rowY, 54.0f, 20.0f);
+                if (muteBtn.contains(worldPt)) { n.isBypassed = !n.isBypassed; comp.syncAudioRoutes(); comp.repaint(); return; }
+
+                juce::Rectangle<float> renBtn(muteBtn.getRight() + 6.0f, rowY, box.getRight() - 12.0f - (muteBtn.getRight() + 6.0f), 20.0f);
+                if (renBtn.contains(worldPt))
+                {
+                    static int renameCycle = 1;
+                    static const char* trackPresetNames[] = { "Traccia Melodia", "Traccia Bassline", "Traccia Ritmica", "Traccia Accordi", "Traccia Lead", "Traccia Arpeggio" };
+                    n.label = juce::String(trackPresetNames[renameCycle % 6]) + " " + juce::String((renameCycle / 6) + 1);
+                    ++renameCycle;
+                    comp.repaint();
+                    return;
+                }
+
+                const float stepsX = box.getX() + 12.0f, stepsY = box.getY() + 70.0f, stepsW = box.getWidth() - 24.0f, stepsH = 44.0f;
+                const float barW = (stepsW - 7.0f * 4.0f) / 8.0f;
+                for (int s = 0; s < 8; ++s)
+                {
+                    const float bx = stepsX + static_cast<float>(s) * (barW + 4.0f);
+                    juce::Rectangle<float> barBg(bx, stepsY, barW, stepsH);
+                    if (barBg.contains(worldPt))
                     {
-                        comp.triggerPiezoPad(i, 0.88f);
+                        const float normVal = juce::jlimit(0.05f, 1.0f, 1.0f - (worldPt.y - stepsY) / stepsH);
+                        comp.audioEngine.setSequencerStepValue(n.id, s, normVal);
+                        comp.repaint();
                         return;
                     }
-                    py += 28.0f;
                 }
             }
 
@@ -275,114 +300,57 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
             if (!n.outputGroups.empty())
             {
                 float curY = box.getY() + 168.0f;
-                for (size_t gIdx = 0; gIdx < n.outputGroups.size(); ++gIdx)
+                for (auto& grp : n.outputGroups)
                 {
-                    auto& grp = n.outputGroups[gIdx];
-                    if (!grp.parentGroup.isEmpty())
-                        continue;
-
+                    if (!grp.parentGroup.isEmpty()) continue;
                     const bool hasSubgroups = grp.items.empty();
                     const juce::Rectangle<float> hdrBox(box.getX() + 8.0f, curY, box.getWidth() - 16.0f, 24.0f);
-
                     const juce::Rectangle<float> switchBox(hdrBox.getX() + 5.0f, hdrBox.getCentreY() - 7.0f, 29.0f, 14.0f);
-                    if (switchBox.contains(worldPt))
-                    {
-                        grp.isEnabled = !grp.isEnabled;
-                        comp.updateHardwareDeviceStates();
-                        comp.repaint();
-                        return;
-                    }
+                    if (switchBox.contains(worldPt)) { grp.isEnabled = !grp.isEnabled; comp.updateHardwareDeviceStates(); comp.repaint(); return; }
 
                     const juce::Rectangle<float> chevBox(switchBox.getRight() + 4.0f, hdrBox.getY(), 13.0f, hdrBox.getHeight());
                     if (chevBox.contains(worldPt) || (hdrBox.contains(worldPt) && !switchBox.contains(worldPt)))
-                    {
-                        grp.isExpanded = !grp.isExpanded;
-                        n.size.y = CanvasGeometry::getNodeCalculatedHeight(n);
-                        comp.repaint();
-                        return;
-                    }
-
+                    { grp.isExpanded = !grp.isExpanded; n.size.y = CanvasGeometry::getNodeCalculatedHeight(n); comp.repaint(); return; }
                     curY += 26.0f;
 
-                    if (hasSubgroups)
+                    if (hasSubgroups && grp.isExpanded)
                     {
-                        if (grp.isExpanded)
+                        for (auto& sub : n.outputGroups)
                         {
-                            for (size_t sIdx = 0; sIdx < n.outputGroups.size(); ++sIdx)
+                            if (sub.parentGroup != grp.id) continue;
+                            const juce::Rectangle<float> subHdrBox(box.getX() + 14.0f, curY, box.getWidth() - 28.0f, 22.0f);
+                            const juce::Rectangle<float> subSwitchBox(subHdrBox.getX() + 4.0f, subHdrBox.getCentreY() - 6.0f, 25.0f, 12.0f);
+                            if (subSwitchBox.contains(worldPt)) { sub.isEnabled = !sub.isEnabled; comp.updateHardwareDeviceStates(); comp.repaint(); return; }
+                            if (subHdrBox.contains(worldPt)) { sub.isExpanded = !sub.isExpanded; n.size.y = CanvasGeometry::getNodeCalculatedHeight(n); comp.repaint(); return; }
+                            curY += 23.0f;
+                            if (sub.isExpanded)
                             {
-                                auto& sub = n.outputGroups[sIdx];
-                                if (sub.parentGroup != grp.id)
-                                    continue;
-
-                                const juce::Rectangle<float> subHdrBox(box.getX() + 14.0f, curY, box.getWidth() - 28.0f, 22.0f);
-                                const juce::Rectangle<float> subSwitchBox(subHdrBox.getX() + 4.0f, subHdrBox.getCentreY() - 6.0f, 25.0f, 12.0f);
-
-                                if (subSwitchBox.contains(worldPt))
+                                for (const auto& item : sub.items)
                                 {
-                                    sub.isEnabled = !sub.isEnabled;
-                                    comp.updateHardwareDeviceStates();
-                                    comp.repaint();
-                                    return;
-                                }
-
-                                if (subHdrBox.contains(worldPt))
-                                {
-                                    sub.isExpanded = !sub.isExpanded;
-                                    n.size.y = CanvasGeometry::getNodeCalculatedHeight(n);
-                                    comp.repaint();
-                                    return;
-                                }
-
-                                curY += 23.0f;
-
-                                if (sub.isExpanded)
-                                {
-                                    for (const auto& item : sub.items)
+                                    juce::Rectangle<float> row(box.getX() + 20.0f, curY, box.getWidth() - 36.0f, 22.0f);
+                                    if (juce::Rectangle<float>(row.getRight() - 40.0f, row.getY() + 3.0f, 16.0f, 16.0f).contains(worldPt))
                                     {
-                                        juce::Rectangle<float> row(box.getX() + 20.0f, curY, box.getWidth() - 36.0f, 22.0f);
-                                        juce::Rectangle<float> discBtn(row.getRight() - 40.0f, row.getY() + 3.0f, 16.0f, 16.0f);
-                                        if (discBtn.contains(worldPt))
-                                        {
-                                            comp.cables.erase(
-                                                std::remove_if(comp.cables.begin(), comp.cables.end(),
-                                                    [&](const CanvasCable& c) {
-                                                        return c.sourceNodeId == n.id && c.sourcePinId == item.pinId;
-                                                    }),
-                                                comp.cables.end()
-                                            );
-                                            comp.syncAudioRoutes();
-                                            comp.repaint();
-                                            return;
-                                        }
-                                        curY += 24.0f;
+                                        comp.cables.erase(std::remove_if(comp.cables.begin(), comp.cables.end(),
+                                            [&](const CanvasCable& c) { return c.sourceNodeId == n.id && c.sourcePinId == item.pinId; }), comp.cables.end());
+                                        comp.syncAudioRoutes(); comp.repaint(); return;
                                     }
+                                    curY += 24.0f;
                                 }
                             }
                         }
                     }
-                    else
+                    else if (!hasSubgroups && grp.isExpanded)
                     {
-                        if (grp.isExpanded)
+                        for (const auto& item : grp.items)
                         {
-                            for (const auto& item : grp.items)
+                            juce::Rectangle<float> row(box.getX() + 14.0f, curY, box.getWidth() - 28.0f, 22.0f);
+                            if (juce::Rectangle<float>(row.getRight() - 40.0f, row.getY() + 3.0f, 16.0f, 16.0f).contains(worldPt))
                             {
-                                juce::Rectangle<float> row(box.getX() + 14.0f, curY, box.getWidth() - 28.0f, 22.0f);
-                                juce::Rectangle<float> discBtn(row.getRight() - 40.0f, row.getY() + 3.0f, 16.0f, 16.0f);
-                                if (discBtn.contains(worldPt))
-                                {
-                                    comp.cables.erase(
-                                        std::remove_if(comp.cables.begin(), comp.cables.end(),
-                                            [&](const CanvasCable& c) {
-                                                return c.sourceNodeId == n.id && c.sourcePinId == item.pinId;
-                                            }),
-                                        comp.cables.end()
-                                    );
-                                    comp.syncAudioRoutes();
-                                    comp.repaint();
-                                    return;
-                                }
-                                curY += 24.0f;
+                                comp.cables.erase(std::remove_if(comp.cables.begin(), comp.cables.end(),
+                                    [&](const CanvasCable& c) { return c.sourceNodeId == n.id && c.sourcePinId == item.pinId; }), comp.cables.end());
+                                comp.syncAudioRoutes(); comp.repaint(); return;
                             }
+                            curY += 24.0f;
                         }
                     }
                 }
@@ -393,19 +361,11 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
             for (const auto& m : n.modOutputs)
             {
                 juce::Rectangle<float> row(box.getX() + 12.0f, my, box.getWidth() - 24.0f, 26.0f);
-                juce::Rectangle<float> discBtn(row.getRight() - 40.0f, row.getY() + 4.0f, 18.0f, 18.0f);
-                if (discBtn.contains(worldPt))
+                if (juce::Rectangle<float>(row.getRight() - 40.0f, row.getY() + 4.0f, 18.0f, 18.0f).contains(worldPt))
                 {
-                    comp.cables.erase(
-                        std::remove_if(comp.cables.begin(), comp.cables.end(),
-                            [&](const CanvasCable& c) {
-                                return c.sourceNodeId == n.id && (c.sourcePinId == m.key || c.sourcePinId == "mod:" + m.key);
-                            }),
-                        comp.cables.end()
-                    );
-                    comp.syncAudioRoutes();
-                    comp.repaint();
-                    return;
+                    comp.cables.erase(std::remove_if(comp.cables.begin(), comp.cables.end(),
+                        [&](const CanvasCable& c) { return c.sourceNodeId == n.id && (c.sourcePinId == m.key || c.sourcePinId == "mod:" + m.key); }), comp.cables.end());
+                    comp.syncAudioRoutes(); comp.repaint(); return;
                 }
                 my += 32.0f;
             }
@@ -421,17 +381,12 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
         {
             if (e.mods.isRightButtonDown())
             {
-                comp.cables.erase(
-                    std::remove_if(comp.cables.begin(), comp.cables.end(),
-                        [&](const CanvasCable& c) {
-                            return (c.sourceNodeId == pin.nodeId && c.sourcePinId == pin.pinId) ||
-                                   (c.targetNodeId == pin.nodeId && c.targetPinId == pin.pinId);
-                        }),
-                    comp.cables.end()
-                );
-                comp.syncAudioRoutes();
-                comp.repaint();
-                return;
+                comp.cables.erase(std::remove_if(comp.cables.begin(), comp.cables.end(),
+                    [&](const CanvasCable& c) {
+                        return (c.sourceNodeId == pin.nodeId && c.sourcePinId == pin.pinId) ||
+                               (c.targetNodeId == pin.nodeId && c.targetPinId == pin.pinId);
+                    }), comp.cables.end());
+                comp.syncAudioRoutes(); comp.repaint(); return;
             }
 
             // Cerca se esiste un cavo connesso a questo pin
@@ -442,7 +397,6 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                     comp.isUnhookingExistingCable = true;
                     comp.unhookedOriginalCable = *it;
                     comp.unhookDragStartWorld = worldPt;
-
                     comp.dragMode = MainComponent::DragMode::DrawCable;
                     comp.cableSourceNodeId = it->sourceNodeId;
                     comp.cableSourcePinId = it->sourcePinId;
@@ -453,11 +407,8 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                     comp.cableStartWorld = comp.getPinWorldPos(it->sourceNodeId, it->sourcePinId);
                     comp.cableCurrentWorld = worldPt;
                     comp.cableFreehandWorld.clear();
-
                     comp.cables.erase(it);
-                    comp.syncAudioRoutes();
-                    comp.repaint();
-                    return;
+                    comp.syncAudioRoutes(); comp.repaint(); return;
                 }
             }
 
@@ -486,76 +437,50 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
     {
         if (e.mods.isRightButtonDown())
         {
-            comp.cables.erase(
-                std::remove_if(comp.cables.begin(), comp.cables.end(),
-                    [&](const CanvasCable& c) { return c.id == nearCableId; }),
-                comp.cables.end()
-            );
-            if (comp.selectedCableId == nearCableId)
-                comp.selectedCableId.clear();
-            comp.syncAudioRoutes();
-            comp.repaint();
-            return;
+            comp.cables.erase(std::remove_if(comp.cables.begin(), comp.cables.end(),
+                [&](const CanvasCable& c) { return c.id == nearCableId; }), comp.cables.end());
+            if (comp.selectedCableId == nearCableId) comp.selectedCableId.clear();
+            comp.syncAudioRoutes(); comp.repaint(); return;
         }
-        else
-        {
-            comp.selectedCableId = nearCableId;
-            comp.selectedNodeId.clear();
-            comp.repaint();
-            return;
-        }
+        comp.selectedCableId = nearCableId;
+        comp.selectedNodeId.clear();
+        comp.repaint();
+        return;
     }
 
     // 5. Click su una Manopola Pastello per ruotarla
-    const auto knobs = comp.collectCanvasKnobs();
-    for (const auto& kh : knobs)
+    for (const auto& kh : comp.collectCanvasKnobs())
     {
         if (kh.worldBounds.contains(worldPt))
         {
             for (const auto& n : comp.nodes)
             {
-                if (n.id != kh.nodeId)
-                    continue;
-
+                if (n.id != kh.nodeId) continue;
                 if (n.type == NodeType::NestedEffect)
                 {
                     for (const auto& b : n.innerBlocks)
                     {
-                        if (b.id != kh.blockId)
-                            continue;
-
+                        if (b.id != kh.blockId) continue;
                         for (const auto& p : b.params)
-                        {
                             if (p.key == kh.paramKey)
                             {
                                 comp.dragMode = MainComponent::DragMode::TurnKnob;
-                                comp.draggedNodeId = n.id;
-                                comp.draggedBlockId = b.id;
-                                comp.draggedParamKey = p.key;
-                                comp.dragStartMouse = pt;
-                                comp.dragStartKnobNorm = p.getNormalized();
-                                comp.repaint();
-                                return;
+                                comp.draggedNodeId = n.id; comp.draggedBlockId = b.id; comp.draggedParamKey = p.key;
+                                comp.dragStartMouse = pt; comp.dragStartKnobNorm = p.getNormalized();
+                                comp.repaint(); return;
                             }
-                        }
                     }
                 }
                 else
                 {
                     for (const auto& p : n.directParams)
-                    {
                         if (p.key == kh.paramKey)
                         {
                             comp.dragMode = MainComponent::DragMode::TurnKnob;
-                            comp.draggedNodeId = n.id;
-                            comp.draggedBlockId = "direct";
-                            comp.draggedParamKey = p.key;
-                            comp.dragStartMouse = pt;
-                            comp.dragStartKnobNorm = p.getNormalized();
-                            comp.repaint();
-                            return;
+                            comp.draggedNodeId = n.id; comp.draggedBlockId = "direct"; comp.draggedParamKey = p.key;
+                            comp.dragStartMouse = pt; comp.dragStartKnobNorm = p.getNormalized();
+                            comp.repaint(); return;
                         }
-                    }
                 }
             }
             return;
@@ -576,57 +501,96 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
             }
 
             // Tasto Elimina [X]
-            const juce::Rectangle<float> closeBtn(box.getRight() - 25.0f, box.getY() + 8.0f, 18.0f, 18.0f);
-            if (closeBtn.contains(worldPt))
+            if (juce::Rectangle<float>(box.getRight() - 25.0f, box.getY() + 8.0f, 18.0f, 18.0f).contains(worldPt))
             {
                 comp.deleteNode(it->id);
                 return;
             }
 
-            // Tasto Bypass [PWR]
+            // Tasto Bypass [PWR] e Sub-Canvas [TAB] per Effetti
             if (it->type == NodeType::NestedEffect)
             {
-                const juce::Rectangle<float> pwrBtn(box.getRight() - 48.0f, box.getY() + 8.0f, 18.0f, 18.0f);
-                if (pwrBtn.contains(worldPt))
+                if (juce::Rectangle<float>(box.getRight() - 48.0f, box.getY() + 8.0f, 18.0f, 18.0f).contains(worldPt))
                 {
                     it->isBypassed = !it->isBypassed;
-                    comp.syncAudioRoutes();
-                    comp.repaint();
-                    return;
+                    comp.syncAudioRoutes(); comp.repaint(); return;
+                }
+                if (juce::Rectangle<float>(box.getRight() - 79.0f, box.getY() + 8.0f, 27.0f, 18.0f).contains(worldPt))
+                {
+                    comp.expandedNodeId = it->id; comp.repaint(); return;
                 }
             }
 
-            // Tasto Test Suono Instrument
+            // Tasti e Interazioni per InstrumentNode / Utility / Tape Looper / Sequencer
             if (it->type == NodeType::InstrumentNode)
             {
-                const juce::Rectangle<float> testBtn(box.getX() + 12.0f, box.getY() + 42.0f, box.getWidth() - 24.0f, 20.0f);
-                if (testBtn.contains(worldPt))
+                if (juce::Rectangle<float>(box.getRight() - 56.0f, box.getY() + 8.0f, 27.0f, 18.0f).contains(worldPt))
                 {
-                    comp.selectedNodeId = it->id;
-                    comp.lastTriggerSourceCode.store(4);
-                    comp.triggerPulseAlpha.store(1.0f);
+                    comp.expandedNodeId = it->id; comp.repaint(); return;
+                }
 
-                    int voiceId = 0;
-                    if (it->id.contains("melodic")) voiceId = 4;
-                    else if (it->id.contains("pluck")) voiceId = 6;
-                    else if (it->id.contains("drum")) voiceId = 0;
-                    comp.audioEngine.triggerInstrument(it->id, voiceId, 0.90f);
+                if (it->id.containsIgnoreCase("looper") || it->id.containsIgnoreCase("tape_loop"))
+                {
+                    // Fase 8.1: 6 pulsanti trasporto (REC, PLAY, DUB, STOP, REV, 1/2x)
+                    const float btnY = box.getY() + 120.0f;
+                    const float btnW = (box.getWidth() - 24.0f - 5.0f * 4.0f) / 6.0f;
+                    for (int b = 0; b < 6; ++b)
+                    {
+                        juce::Rectangle<float> br(box.getX() + 12.0f + static_cast<float>(b) * (btnW + 4.0f), btnY, btnW, 20.0f);
+                        if (br.contains(worldPt))
+                        {
+                            comp.audioEngine.triggerInstrument(it->id, b + 1, 1.0f);
+                            comp.repaint();
+                            return;
+                        }
+                    }
+                }
+                else if (it->id.containsIgnoreCase("sequencer"))
+                {
+                    // Fase 8.2: Step Sequencer (PLAY/STOP + 8 barre step cliccabili)
+                    if (juce::Rectangle<float>(box.getX() + 12.0f, box.getY() + 42.0f, 84.0f, 20.0f).contains(worldPt))
+                    {
+                        comp.audioEngine.triggerInstrument(it->id, 1, 1.0f);
+                        comp.repaint();
+                        return;
+                    }
+                    const float stepsX = box.getX() + 12.0f, stepsY = box.getY() + 66.0f, stepsW = box.getWidth() - 24.0f, stepsH = 48.0f;
+                    const float barW = (stepsW - 7.0f * 4.0f) / 8.0f;
+                    for (int s = 0; s < 8; ++s)
+                    {
+                        const float bx = stepsX + static_cast<float>(s) * (barW + 4.0f);
+                        if (juce::Rectangle<float>(bx, stepsY, barW, stepsH).contains(worldPt))
+                        {
+                            const float normVal = juce::jlimit(0.05f, 1.0f, 1.0f - (worldPt.y - stepsY) / stepsH);
+                            comp.audioEngine.setSequencerStepValue(it->id, s, normVal);
+                            comp.repaint();
+                            return;
+                        }
+                    }
+                }
+                else
+                {
+                    // Tasto Test / Tap / Trigger per Strumento o Utility
+                    if (juce::Rectangle<float>(box.getX() + 12.0f, box.getY() + 42.0f, box.getWidth() - 24.0f, 20.0f).contains(worldPt))
+                    {
+                        comp.selectedNodeId = it->id;
+                        comp.lastTriggerSourceCode.store(4);
+                        comp.triggerPulseAlpha.store(1.0f);
 
-                    comp.repaint();
-                    return;
+                        int voiceId = 0;
+                        if (it->id.contains("melodic")) voiceId = 4;
+                        else if (it->id.contains("pluck")) voiceId = 6;
+                        else if (it->id.contains("drum")) voiceId = 0;
+                        comp.audioEngine.triggerInstrument(it->id, voiceId, 0.90f);
+                        comp.repaint();
+                        return;
+                    }
                 }
             }
 
             // Selezione e Spostamento Nodo
-            if (e.mods.isShiftDown())
-            {
-                comp.toggleNodeSelection(it->id);
-            }
-            else
-            {
-                if (!comp.isNodeSelected(it->id))
-                    comp.selectSingleNode(it->id);
-            }
+            if (e.mods.isShiftDown()) comp.toggleNodeSelection(it->id);
+            else if (!comp.isNodeSelected(it->id)) comp.selectSingleNode(it->id);
 
             comp.bringNodeToFront(it->id);
             comp.selectedCableId.clear();
@@ -638,7 +602,6 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                 comp.draggedNodeId = it->id;
                 comp.dragStartMouse = worldPt;
                 comp.dragStartOffset = it->pos;
-
                 comp.dragStartNodeOffsets.clear();
                 for (const auto& n : comp.nodes)
                     if (comp.isNodeSelected(n.id))
@@ -659,22 +622,15 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
         comp.dragStartMouse = pt;
         comp.dragStartOffset = comp.canvasOffset;
         comp.panVelocity = { 0.0f, 0.0f };
-        if (isRightClick)
-        {
-            comp.rightMouseDownPos = pt;
-            comp.isRightClickPan = false;
-        }
+        if (isRightClick) { comp.rightMouseDownPos = pt; comp.isRightClickPan = false; }
         comp.setMouseCursor(juce::MouseCursor::DraggingHandCursor);
         comp.repaint();
     }
     else
     {
-        if (!e.mods.isShiftDown())
-            comp.clearNodeSelection();
-
+        if (!e.mods.isShiftDown()) comp.clearNodeSelection();
         comp.selectedCableId.clear();
         comp.syncAudioRoutes();
-
         comp.dragMode = MainComponent::DragMode::LassoSelection;
         comp.lassoStartWorld = worldPt;
         comp.lassoCurrentWorld = worldPt;
@@ -686,39 +642,130 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
 void CanvasInteraction::handleMouseDoubleClick(MainComponent& comp, const juce::MouseEvent& e)
 {
     const auto worldPt = comp.screenToWorld(e.position);
-
     for (const auto& n : comp.nodes)
     {
         const auto box = juce::Rectangle<float>(n.pos.x, n.pos.y, n.size.x, n.size.y);
-        if (box.contains(worldPt))
+        if (box.contains(worldPt) && (n.type == NodeType::NestedEffect || n.type == NodeType::InstrumentNode) && !n.innerBlocks.empty())
         {
-            if (n.type == NodeType::NestedEffect && !n.innerBlocks.empty())
+            comp.expandedNodeId = n.id;
+            comp.repaint();
+            return;
+        }
+    }
+}
+
+namespace
+{
+    bool isCurrentEventFromTouchpadWin32() noexcept
+    {
+#if JUCE_WINDOWS
+        struct WinInputMessageSource
+        {
+            unsigned int deviceType;
+            unsigned int originId;
+        };
+        using GetCurrentInputMessageSourceFn = int (__stdcall*)(WinInputMessageSource*);
+        static juce::DynamicLibrary user32("user32.dll");
+        static auto fn = reinterpret_cast<GetCurrentInputMessageSourceFn>(user32.getFunction("GetCurrentInputMessageSource"));
+
+        if (fn != nullptr)
+        {
+            WinInputMessageSource src { 0, 0 };
+            if (fn(&src) != 0)
             {
-                comp.expandedNodeId = n.id;
-                comp.repaint();
-                return;
+                // IMDT_TOUCH = 0x04, IMDT_TOUCHPAD = 0x10
+                if ((src.deviceType & 0x14u) != 0)
+                    return true;
             }
         }
+#endif
+        return false;
     }
 }
 
 void CanvasInteraction::handleMouseWheelMove(MainComponent& comp, const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
-    // 1. Panning fluido continuo 360° con Touchpad a due dita o Shift+rotella (Task 1.4)
-    const bool isTouchpadPan = (wheel.isSmooth || std::abs(wheel.deltaX) > 0.001f || e.mods.isAltDown() || e.mods.isShiftDown());
+    const double nowMs = juce::Time::getMillisecondCounterHiRes();
+    static double lastWheelEventMs = 0.0;
+    static double lastTouchpadLatchMs = -10000.0;
+    static int rapidStreamCount = 0;
 
-    if (isTouchpadPan && !e.mods.isCtrlDown() && !e.mods.isCommandDown())
+    const double dtMs = nowMs - lastWheelEventMs;
+    lastWheelEventMs = nowMs;
+
+    if (dtMs < 42.0)
+        ++rapidStreamCount;
+    else
+        rapidStreamCount = 0;
+
+    // 1. Pinch-to-Zoom su Touchpad (Windows invia Ctrl + WM_MOUSEWHEEL durante il pinch) oppure Ctrl + Rotella
+    if (e.mods.isCtrlDown() || e.mods.isCommandDown())
     {
-        const float panFactor = wheel.isSmooth ? 160.0f : 40.0f;
-        comp.canvasOffset.x += wheel.deltaX * panFactor;
-        comp.canvasOffset.y += wheel.deltaY * panFactor;
-        comp.panVelocity = { wheel.deltaX * panFactor * 0.4f, wheel.deltaY * panFactor * 0.4f };
+        const auto pt = e.position;
+        const auto worldBefore = comp.screenToWorld(pt);
+
+        // Scala fluida proporzionale al delta (perfetta sia per pinch continuo su touchpad che per scatti Ctrl+rotella)
+        const float rawDelta = (std::abs(wheel.deltaY) > 0.0001f) ? wheel.deltaY : wheel.deltaX;
+        const float zoomFactor = std::pow(2.0f, juce::jlimit(-0.35f, 0.35f, rawDelta * 0.85f));
+        const float newZoom = juce::jlimit(0.20f, 3.50f, comp.canvasZoom * zoomFactor);
+
+        comp.canvasOffset = pt - worldBefore * newZoom;
+        comp.canvasZoom = newZoom;
+        comp.panVelocity = { 0.0f, 0.0f };
         comp.timeSinceLastWheel = 0.0f;
         comp.repaint();
         return;
     }
 
-    // 2. Zoom diretto centrato sul cursore con rotella del mouse fisico (Task 1.5)
+    // 2. Rilevamento accurato Touchpad 2-dita vs Rotella Mouse Fisico (Task 6.1 & 6.2)
+    // Su Windows JUCE imposta wheel.isSmooth = false e invia X (WM_MOUSEHWHEEL) e Y (WM_MOUSEWHEEL) in eventi separati.
+    const int rawHiwordY = static_cast<int>(std::round(std::abs(wheel.deltaY) * 512.0f));
+    const bool hasHorizontal = std::abs(wheel.deltaX) > 0.0001f;
+    const bool isFractionalVertical = (rawHiwordY > 0 && (rawHiwordY % 120 != 0));
+    const bool isHighFreqTouchpadStream = (rapidStreamCount >= 2 && dtMs < 28.0);
+    bool osTouchpad = false;
+#if JUCE_WINDOWS
+    osTouchpad = isCurrentEventFromTouchpadWin32();
+#endif
+
+    if (wheel.isSmooth || osTouchpad || hasHorizontal || isFractionalVertical || isHighFreqTouchpadStream || e.mods.isAltDown() || e.mods.isShiftDown())
+    {
+        lastTouchpadLatchMs = nowMs;
+    }
+
+    // Mantiene attivo il gesto di panning touchpad per l'intera strisciata continua (450 ms)
+    const bool isTouchpadPan = (nowMs - lastTouchpadLatchMs < 450.0);
+
+    if (isTouchpadPan)
+    {
+        const float panFactor = wheel.isSmooth ? 240.0f : 300.0f;
+        float dx = wheel.deltaX * panFactor;
+        float dy = wheel.deltaY * panFactor;
+
+        // Se l'utente usa Shift + rotella fisica verticale, converte in scorrimento orizzontale
+        if (e.mods.isShiftDown() && std::abs(dx) < 0.001f && !osTouchpad)
+        {
+            dx = dy;
+            dy = 0.0f;
+        }
+
+        comp.canvasOffset.x += dx;
+        comp.canvasOffset.y += dy;
+
+        // Accumulo vettoriale 2D indipendente per ciascun asse:
+        // poiché Windows invia WM_MOUSEHWHEEL (solo X) e WM_MOUSEWHEEL (solo Y) in messaggi alternati,
+        // non azzeriamo mai l'altro asse, garantendo diagonali a 360° perfettamente fluide!
+        if (std::abs(dx) > 0.001f)
+            comp.panVelocity.x = comp.panVelocity.x * 0.45f + dx * 0.40f;
+        if (std::abs(dy) > 0.001f)
+            comp.panVelocity.y = comp.panVelocity.y * 0.45f + dy * 0.40f;
+
+        comp.timeSinceLastWheel = 0.0f;
+        comp.repaint();
+        return;
+    }
+
+    // 3. Zoom diretto centrato sul cursore con rotella a scatti del mouse fisico
     const auto pt = e.position;
     const auto worldBefore = comp.screenToWorld(pt);
 
@@ -753,29 +800,16 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
         }
         if (key == juce::KeyPress::backspaceKey)
         {
-            if (!comp.polaroidHasTyped)
-            {
-                comp.polaroidHasTyped = true;
-                comp.pendingPolaroid.title.clear();
-            }
-            else
-            {
-                comp.pendingPolaroid.title = comp.pendingPolaroid.title.dropLastCharacters(1);
-            }
+            if (!comp.polaroidHasTyped) { comp.polaroidHasTyped = true; comp.pendingPolaroid.title.clear(); }
+            else comp.pendingPolaroid.title = comp.pendingPolaroid.title.dropLastCharacters(1);
             comp.repaint();
             return true;
         }
-
         const juce::juce_wchar ch = key.getTextCharacter();
         if (ch >= 32 && ch < 127)
         {
-            if (!comp.polaroidHasTyped)
-            {
-                comp.polaroidHasTyped = true;
-                comp.pendingPolaroid.title.clear();
-            }
-            if (comp.pendingPolaroid.title.length() < 26)
-                comp.pendingPolaroid.title += ch;
+            if (!comp.polaroidHasTyped) { comp.polaroidHasTyped = true; comp.pendingPolaroid.title.clear(); }
+            if (comp.pendingPolaroid.title.length() < 26) comp.pendingPolaroid.title += ch;
             comp.repaint();
             return true;
         }
@@ -785,39 +819,22 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
     if (key.getModifiers().isCtrlDown() || key.getModifiers().isCommandDown())
     {
         const int code = key.getKeyCode();
-        if (code == 'C' || code == 'c')
-        {
-            comp.copySelectedNodes();
-            return true;
-        }
-        if (code == 'V' || code == 'v')
-        {
-            comp.pasteNodes();
-            return true;
-        }
+        if (code == 'C' || code == 'c') { comp.copySelectedNodes(); return true; }
+        if (code == 'V' || code == 'v') { comp.pasteNodes(); return true; }
         if (code == 'Z' || code == 'z')
         {
-            if (key.getModifiers().isShiftDown())
-                comp.redo();
-            else
-                comp.undo();
+            if (key.getModifiers().isShiftDown()) comp.redo();
+            else comp.undo();
             return true;
         }
-        if (code == 'Y' || code == 'y')
-        {
-            comp.redo();
-            return true;
-        }
+        if (code == 'Y' || code == 'y') { comp.redo(); return true; }
         if (code == 'A' || code == 'a')
         {
             comp.selectedNodeIds.clear();
             for (const auto& n : comp.nodes)
                 if (n.type != NodeType::RockPiCentral)
                     comp.selectedNodeIds.push_back(n.id);
-
-            if (!comp.selectedNodeIds.empty())
-                comp.selectedNodeId = comp.selectedNodeIds.back();
-
+            if (!comp.selectedNodeIds.empty()) comp.selectedNodeId = comp.selectedNodeIds.back();
             comp.repaint();
             return true;
         }
@@ -830,7 +847,7 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
         return true;
     }
 
-    // Ispezione Sub-Canvas con tasto TAB (Task 2.4)
+    // Ispezione Sub-Canvas con tasto TAB (Task 2.4 & Fase 9.1: Effetti + Strumenti)
     if (key == juce::KeyPress::tabKey)
     {
         if (comp.expandedNodeId.isNotEmpty())
@@ -839,11 +856,11 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
             comp.repaint();
             return true;
         }
-        else if (comp.selectedNodeId.isNotEmpty())
+        if (comp.selectedNodeId.isNotEmpty())
         {
             for (const auto& n : comp.nodes)
             {
-                if (n.id == comp.selectedNodeId && n.type == NodeType::NestedEffect && !n.innerBlocks.empty())
+                if (n.id == comp.selectedNodeId && (n.type == NodeType::NestedEffect || n.type == NodeType::InstrumentNode) && !n.innerBlocks.empty())
                 {
                     comp.expandedNodeId = n.id;
                     comp.repaint();
@@ -853,12 +870,7 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
         }
     }
 
-    // Scorciatoia Modalita Notte ('N' o 'n')
-    if (key.getTextCharacter() == 'n' || key.getTextCharacter() == 'N')
-    {
-        comp.toggleDarkMode();
-        return true;
-    }
+    if (key.getTextCharacter() == 'n' || key.getTextCharacter() == 'N') { comp.toggleDarkMode(); return true; }
 
     // Tasti Hardware 1..5 (Selezione ed Esecuzione Scene o Assegnazione Rapida)
     const juce::juce_wchar kch = key.getTextCharacter();
@@ -872,10 +884,7 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
                 comp.assignPolaroidToSlot(sIdx, comp.photoAlbum[static_cast<size_t>(comp.selectedAlbumIndex)]);
                 comp.selectedAlbumIndex = -1;
             }
-            else
-            {
-                comp.triggerSceneSlot(sIdx);
-            }
+            else comp.triggerSceneSlot(sIdx);
             return true;
         }
         if (comp.activeTab == MainComponent::ActiveTab::Studio && comp.editingSlotIndex == sIdx)
@@ -888,12 +897,7 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
         }
     }
 
-    // Tasto Spazio: 1-Button Looper (REC / PLAY / OVERDUB)
-    if (key == juce::KeyPress::spaceKey && comp.activeTab == MainComponent::ActiveTab::Live)
-    {
-        comp.toggleLooper();
-        return true;
-    }
+    if (key == juce::KeyPress::spaceKey && comp.activeTab == MainComponent::ActiveTab::Live) { comp.toggleLooper(); return true; }
 
     // Eliminazione nodo, cavo o pin con tasto CANC (Delete o Backspace)
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
@@ -902,12 +906,9 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
         {
             comp.pushUndoSnapshot();
             comp.cables.erase(std::remove_if(comp.cables.begin(), comp.cables.end(),
-                [&](const CanvasCable& c) { return c.id == comp.selectedCableId; }),
-                comp.cables.end());
+                [&](const CanvasCable& c) { return c.id == comp.selectedCableId; }), comp.cables.end());
             comp.selectedCableId.clear();
-            comp.syncAudioRoutes();
-            comp.repaint();
-            return true;
+            comp.syncAudioRoutes(); comp.repaint(); return true;
         }
         if (comp.selectedPinNodeId.isNotEmpty())
         {
@@ -916,23 +917,15 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
                 [&](const CanvasCable& c) {
                     return (c.sourceNodeId == comp.selectedPinNodeId && c.sourcePinId == comp.selectedPinId) ||
                            (c.targetNodeId == comp.selectedPinNodeId && c.targetPinId == comp.selectedPinId);
-                }),
-                comp.cables.end());
-            comp.selectedPinNodeId.clear();
-            comp.selectedPinId.clear();
-            comp.syncAudioRoutes();
-            comp.repaint();
-            return true;
+                }), comp.cables.end());
+            comp.selectedPinNodeId.clear(); comp.selectedPinId.clear();
+            comp.syncAudioRoutes(); comp.repaint(); return true;
         }
         if (!comp.selectedNodeIds.empty())
         {
             comp.pushUndoSnapshot();
-            for (const auto& nid : comp.selectedNodeIds)
-                comp.deleteNode(nid);
-            comp.clearNodeSelection();
-            comp.syncAudioRoutes();
-            comp.repaint();
-            return true;
+            for (const auto& nid : comp.selectedNodeIds) comp.deleteNode(nid);
+            comp.clearNodeSelection(); comp.syncAudioRoutes(); comp.repaint(); return true;
         }
         if (comp.selectedNodeId.isNotEmpty())
         {
@@ -944,47 +937,22 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
 
     if (key == juce::KeyPress::escapeKey)
     {
-        if (comp.shortcutsModalOpen)
-        {
-            comp.shortcutsModalOpen = false;
-            comp.repaint();
-            return true;
-        }
-        if (comp.eyeDrawerOpen)
-        {
-            comp.eyeDrawerOpen = false;
-            comp.repaint();
-            return true;
-        }
+        if (comp.shortcutsModalOpen) { comp.shortcutsModalOpen = false; comp.repaint(); return true; }
+        if (comp.eyeDrawerOpen) { comp.eyeDrawerOpen = false; comp.repaint(); return true; }
         if (comp.editingSlotIndex >= 0)
         {
             comp.sceneSlots[comp.editingSlotIndex].snapshot = { comp.nodes, comp.cables };
             comp.editingSlotIndex = -1;
             comp.activeTab = MainComponent::ActiveTab::Live;
-            comp.repaint();
-            return true;
+            comp.repaint(); return true;
         }
-        if (comp.selectedAlbumIndex >= 0)
-        {
-            comp.selectedAlbumIndex = -1;
-            comp.repaint();
-            return true;
-        }
-        if (comp.expandedNodeId.isNotEmpty())
-        {
-            comp.expandedNodeId.clear();
-            comp.repaint();
-            return true;
-        }
+        if (comp.selectedAlbumIndex >= 0) { comp.selectedAlbumIndex = -1; comp.repaint(); return true; }
+        if (comp.expandedNodeId.isNotEmpty()) { comp.expandedNodeId.clear(); comp.repaint(); return true; }
         if (comp.selectedNodeId.isNotEmpty() || comp.selectedCableId.isNotEmpty() || comp.selectedPinNodeId.isNotEmpty())
         {
-            comp.selectedNodeId.clear();
-            comp.selectedCableId.clear();
-            comp.selectedPinNodeId.clear();
-            comp.selectedPinId.clear();
-            comp.syncAudioRoutes();
-            comp.repaint();
-            return true;
+            comp.selectedNodeId.clear(); comp.selectedCableId.clear();
+            comp.selectedPinNodeId.clear(); comp.selectedPinId.clear();
+            comp.syncAudioRoutes(); comp.repaint(); return true;
         }
     }
 
