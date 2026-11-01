@@ -144,11 +144,12 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
         {
             const bool validDir = (pin.isOutput != comp.cableSourceIsOutput);
             const bool pinIsTrig = (pin.shapeType == MiMOLookAndFeel::PinShapeType::TriggerDiamond || pin.pinId.startsWith("trigger:") || pin.pinId.startsWith("inst:"));
+            const bool pinIsMidiIn = (pin.pinId == "midi:in");
             bool typeCompatible = false;
-            if (comp.cableSourceIsMod) typeCompatible = pin.isMod;
-            else if (pin.isMod) typeCompatible = false;
-            else if (comp.cableSourceIsTrigger) typeCompatible = pinIsTrig || pin.pinId == "audio:in";
-            else typeCompatible = (!pinIsTrig) || pin.pinId == "trigger:in";
+            if (comp.cableSourceIsMod) typeCompatible = pin.isMod || pinIsMidiIn;
+            else if (pin.isMod) typeCompatible = (comp.cableSourcePinId == "midi:in");
+            else if (comp.cableSourceIsTrigger) typeCompatible = pinIsTrig || pinIsMidiIn || pin.pinId == "audio:in";
+            else typeCompatible = (!pinIsTrig) || pin.pinId.startsWith("trigger:") || pinIsMidiIn;
 
             if (validDir && pin.nodeId != comp.cableSourceNodeId && typeCompatible)
             {
@@ -224,11 +225,12 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
         {
             const bool validDir = (pin.isOutput != comp.cableSourceIsOutput);
             const bool pinIsTrig = (pin.shapeType == MiMOLookAndFeel::PinShapeType::TriggerDiamond || pin.pinId.startsWith("trigger:") || pin.pinId.startsWith("inst:"));
+            const bool pinIsMidiIn = (pin.pinId == "midi:in");
             bool typeCompatible = false;
-            if (comp.cableSourceIsMod) typeCompatible = pin.isMod;
-            else if (pin.isMod) typeCompatible = false;
-            else if (comp.cableSourceIsTrigger) typeCompatible = pinIsTrig || pin.pinId == "audio:in";
-            else typeCompatible = (!pinIsTrig) || pin.pinId == "trigger:in";
+            if (comp.cableSourceIsMod) typeCompatible = pin.isMod || pinIsMidiIn;
+            else if (pin.isMod) typeCompatible = (comp.cableSourcePinId == "midi:in");
+            else if (comp.cableSourceIsTrigger) typeCompatible = pinIsTrig || pinIsMidiIn || pin.pinId == "audio:in";
+            else typeCompatible = (!pinIsTrig) || pin.pinId.startsWith("trigger:") || pinIsMidiIn;
 
             if (validDir && pin.nodeId != comp.cableSourceNodeId && typeCompatible)
             {

@@ -269,10 +269,10 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
     juce::Graphics::ScopedSaveState clipState(g);
     g.reduceClipRegion(viewportBounds.toNearestInt());
 
-    // Sezione 0: Moduli Integrati
+    // Sezione 0: Moduli Integrati (Famiglia Blu Ardesia / Grafite)
     {
         const auto hdr = getIntegratedHeaderBounds(w, h, comp.sidebarScrollY);
-        MiMOLookAndFeel::drawSketchBox(g, hdr, 310, MiMOLookAndFeel::crayonCyan, 0.40f, juce::Colours::transparentBlack, 1.6f);
+        MiMOLookAndFeel::drawSketchBox(g, hdr, 310, juce::Colour(0xFF4F647B), 0.55f, juce::Colours::transparentBlack, 1.6f);
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(13.0f, juce::Font::bold));
         g.drawText(comp.integratedSectionOpen ? "v  MODULI HARDWARE PC" : ">  MODULI HARDWARE PC",
@@ -290,13 +290,13 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
             // Scheda 1: Batteria Percussiva
             const float drumY = body.getY() + 6.0f;
             juce::Rectangle<float> drumCard(cardX, drumY, cardW, 42.0f);
-            MiMOLookAndFeel::drawSketchBox(g, drumCard, 312, MiMOLookAndFeel::paperCard, 0.45f, juce::Colours::transparentBlack, 1.2f);
+            MiMOLookAndFeel::drawSketchBox(g, drumCard, 312, juce::Colour(0xFF4F647B), 0.35f, juce::Colours::transparentBlack, 1.2f);
             g.setColour(MiMOLookAndFeel::fountainInk);
             g.setFont(juce::Font(12.0f, juce::Font::bold));
             g.drawText("Batteria MIDI / Tastiera", static_cast<int>(cardX + 8), static_cast<int>(drumY + 5), 180, 16, juce::Justification::centredLeft);
             g.setColour(MiMOLookAndFeel::inkMuted);
             g.setFont(juce::Font(10.0f, juce::Font::plain));
-            g.drawText("4 Pad / Tasti QWER", static_cast<int>(cardX + 8), static_cast<int>(drumY + 22), 180, 14, juce::Justification::centredLeft);
+            g.drawText("5 Pad / Tasti QWER", static_cast<int>(cardX + 8), static_cast<int>(drumY + 22), 180, 14, juce::Justification::centredLeft);
 
             const auto drumSw = getDrumSwitchBounds(w, h, comp.sidebarScrollY, comp.cameraSettingsOpen);
             const bool drumOn = comp.isDrumInCanvas();
@@ -309,7 +309,7 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
             // Scheda 2: Microfono Reale del Laptop
             const float micY = body.getY() + 54.0f;
             juce::Rectangle<float> micCard(cardX, micY, cardW, 42.0f);
-            MiMOLookAndFeel::drawSketchBox(g, micCard, 314, MiMOLookAndFeel::paperCard, 0.45f, juce::Colours::transparentBlack, 1.2f);
+            MiMOLookAndFeel::drawSketchBox(g, micCard, 314, juce::Colour(0xFF5D7690), 0.35f, juce::Colours::transparentBlack, 1.2f);
             g.setColour(MiMOLookAndFeel::fountainInk);
             g.setFont(juce::Font(12.0f, juce::Font::bold));
             g.drawText("Microfono Laptop", static_cast<int>(cardX + 8), static_cast<int>(micY + 5), 180, 16, juce::Justification::centredLeft);
@@ -329,7 +329,7 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
             const float camY = body.getY() + 102.0f;
             const float camCardH = comp.cameraSettingsOpen ? 188.0f : 44.0f;
             juce::Rectangle<float> camCard(cardX, camY, cardW, camCardH);
-            MiMOLookAndFeel::drawSketchBox(g, camCard, 316, MiMOLookAndFeel::paperCard, 0.45f, juce::Colours::transparentBlack, 1.2f);
+            MiMOLookAndFeel::drawSketchBox(g, camCard, 316, juce::Colour(0xFF6B85A1), 0.35f, juce::Colours::transparentBlack, 1.2f);
             g.setColour(MiMOLookAndFeel::fountainInk);
             g.setFont(juce::Font(12.0f, juce::Font::bold));
             g.drawText("MiMO Eye (Webcam)", static_cast<int>(cardX + 8), static_cast<int>(camY + 5), 180, 16, juce::Justification::centredLeft);
@@ -395,7 +395,7 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
     const size_t visibleInstCount = comp.instrumentCatalog.size() + (comp.drumVoicesDropdownOpen ? singleVoices.size() : 0);
     {
         const auto hdr = getInstrumentsHeaderBounds(w, h, comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen);
-        MiMOLookAndFeel::drawSketchBox(g, hdr, 330, MiMOLookAndFeel::crayonOchre, 0.40f, juce::Colours::transparentBlack, 1.6f);
+        MiMOLookAndFeel::drawSketchBox(g, hdr, 330, juce::Colour(0xFFB8433E), 0.55f, juce::Colours::transparentBlack, 1.6f);
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(13.0f, juce::Font::bold));
         const juce::String instHdrTxt = (comp.instrumentsSectionOpen ? "v  STRUMENTI SONORI (" : ">  STRUMENTI SONORI (")
@@ -463,7 +463,7 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
     // Sezione 2: Catalogo Effetti
     {
         const auto hdr = getEffectsHeaderBounds(w, h, comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen, comp.instrumentsSectionOpen, visibleInstCount);
-        MiMOLookAndFeel::drawSketchBox(g, hdr, 340, MiMOLookAndFeel::crayonCherry, 0.40f, juce::Colours::transparentBlack, 1.6f);
+        MiMOLookAndFeel::drawSketchBox(g, hdr, 340, juce::Colour(0xFF3B7A6B), 0.55f, juce::Colours::transparentBlack, 1.6f);
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(13.0f, juce::Font::bold));
         const juce::String fxHdrTxt = (comp.effectsSectionOpen ? "v  EFFETTI & FILTRI (" : ">  EFFETTI & FILTRI (")
@@ -500,7 +500,7 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
     // Sezione 3: Moduli di Utility
     {
         const auto hdr = getUtilitiesHeaderBounds(w, h, comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen, comp.instrumentsSectionOpen, visibleInstCount, comp.effectsSectionOpen, comp.effectCatalog.size());
-        MiMOLookAndFeel::drawSketchBox(g, hdr, 350, MiMOLookAndFeel::crayonSage, 0.40f, juce::Colours::transparentBlack, 1.6f);
+        MiMOLookAndFeel::drawSketchBox(g, hdr, 350, juce::Colour(0xFF9A6644), 0.55f, juce::Colours::transparentBlack, 1.6f);
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(13.0f, juce::Font::bold));
         const juce::String utHdrTxt = (comp.utilitiesSectionOpen ? "v  UTILITY & CONTROLLO (" : ">  UTILITY & CONTROLLO (")

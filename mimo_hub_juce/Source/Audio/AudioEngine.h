@@ -289,7 +289,8 @@ public:
                 else if (r.targetPinId == "trigger:snare") { specificVoice = 1; pinMatches = true; }
                 else if (r.targetPinId == "trigger:hat")   { specificVoice = 2; pinMatches = true; }
                 else if (r.targetPinId == "trigger:tom")   { specificVoice = 3; pinMatches = true; }
-                else if (r.sourcePinId == "trigger:out" || r.sourcePinId == "inst:out") pinMatches = true;
+                else if (r.targetPinId == "trigger:clap")  { specificVoice = 4; pinMatches = true; }
+                else if (r.sourcePinId == "trigger:out" || r.sourcePinId == "inst:out" || r.targetPinId == "midi:in") pinMatches = true;
                 else if (sourceId == "hw-drum")
                 {
                     if (r.sourcePinId == ("trigger:piezo" + juce::String(subVoice + 1)) || r.sourcePinId == "trigger:out" || r.sourcePinId == "inst:out")
@@ -562,12 +563,17 @@ public:
                 {
                     for (const auto& r : activeRoutes)
                     {
-                        if (r.sourceNodeId == node->id && (r.sourcePinId == "trigger:out" || r.sourcePinId.startsWith("trigger:") || r.sourcePinId.startsWith("clock:")))
+                        if (r.sourceNodeId == node->id && (r.sourcePinId == "trigger:out" || r.sourcePinId.startsWith("trigger:") || r.sourcePinId.startsWith("clock:") || r.sourcePinId == "mod:out"))
                         {
+                            // Se è un cavo mod:out normale verso una manopola param:..., non triggera la nota
+                            if (r.sourcePinId == "mod:out" && r.targetPinId != "midi:in")
+                                continue;
+
                             int voiceIdx = 0;
                             if (r.targetPinId == "trigger:snare") voiceIdx = 1;
                             else if (r.targetPinId == "trigger:hat") voiceIdx = 2;
                             else if (r.targetPinId == "trigger:tom") voiceIdx = 3;
+                            else if (r.targetPinId == "trigger:clap") voiceIdx = 4;
 
                             for (auto& target : graphNodes)
                             {

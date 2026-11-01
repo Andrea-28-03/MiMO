@@ -151,13 +151,14 @@ std::vector<KnobHit> CanvasGeometry::collectCanvasKnobs(const std::vector<Canvas
             const bool isFullDrumKit = (node.id.startsWithIgnoreCase("ins-drum") || (node.id.containsIgnoreCase("drum") && !node.id.startsWithIgnoreCase("drum-voice-")));
             const bool isLooper = node.id.containsIgnoreCase("looper");
             const bool isSeq = node.id.containsIgnoreCase("sequencer");
-            const float marginL = isFullDrumKit ? 56.0f : 32.0f;
-            const float marginR = 18.0f;
+            const bool isLfo = (node.id.containsIgnoreCase("lfo") || node.id.containsIgnoreCase("mod_lfo"));
+            const float marginL = isFullDrumKit ? 60.0f : (isLfo ? 16.0f : 36.0f);
+            const float marginR = isLfo ? 16.0f : 18.0f;
             const float availW = node.size.x - marginL - marginR;
             const float slotW = availW / static_cast<float>(count);
             const float ky = isFullDrumKit
-                ? (node.isDrumAdvanced ? (node.pos.y + 94.0f) : (node.pos.y + 80.0f))
-                : (isLooper ? (node.pos.y + 150.0f) : (isSeq ? (node.pos.y + 124.0f) : (node.pos.y + 68.0f)));
+                ? (node.isDrumAdvanced ? (node.pos.y + 92.0f) : (node.pos.y + 72.0f))
+                : (isLooper ? (node.pos.y + 148.0f) : (isSeq ? (node.pos.y + 120.0f) : (isLfo ? (node.pos.y + 56.0f) : (node.pos.y + 66.0f))));
             for (int i = 0; i < count; ++i)
             {
                 const float kx = node.pos.x + marginL + static_cast<float>(i) * slotW;
@@ -498,17 +499,46 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
             }
             else if (isLfo)
             {
-                pins.push_back({ node.id, "mod:out", true, true, MiMOLookAndFeel::crayonPeach,
-                                 { node.pos.x + node.size.x, node.pos.y + 36.0f }, { 1.0f, 0.0f },
+                pins.push_back({ node.id, "mod:out", true, true, juce::Colour(0xFFFF9840),
+                                 { node.pos.x + node.size.x, node.pos.y + 38.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::ModulationTri });
                 pins.push_back({ node.id, "trigger:out", true, false, juce::Colour(0xFFFF7A18),
-                                 { node.pos.x + node.size.x, node.pos.y + 68.0f }, { 1.0f, 0.0f },
+                                 { node.pos.x + node.size.x, node.pos.y + 72.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::TriggerDiamond });
             }
             else
             {
-                pins.push_back({ node.id, "trigger:in", false, false, MiMOLookAndFeel::crayonCherry,
-                                 { node.pos.x, node.pos.y + 28.0f }, { -1.0f, 0.0f },
+                const bool isFullDrumKit = (node.id.startsWithIgnoreCase("ins-drum") ||
+                                           (node.id.containsIgnoreCase("drum") && !node.id.startsWithIgnoreCase("drum-voice-")));
+                if (isFullDrumKit)
+                {
+                    // Fase 10.2 & 10.3: 5 Pin Jack TRIG dedicati sul Kit Batteria Grande + Ingresso MIDI IN
+                    static const char* drumPinIds[5] = { "trigger:kick", "trigger:snare", "trigger:clap", "trigger:hat", "trigger:tom" };
+                    for (int d = 0; d < 5; ++d)
+                    {
+                        pins.push_back({ node.id, drumPinIds[d], false, false, juce::Colour(0xFFFF7A18),
+                                         { node.pos.x, node.pos.y + 42.0f + static_cast<float>(d) * 24.0f },
+                                         { -1.0f, 0.0f }, MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                    }
+                    pins.push_back({ node.id, "midi:in", false, false, MiMOLookAndFeel::crayonCyan,
+                                     { node.pos.x, node.pos.y + 166.0f }, { -1.0f, 0.0f },
+                                     MiMOLookAndFeel::PinShapeType::AudioCircle });
+                    pins.push_back({ node.id, "trigger:in", false, false, juce::Colour(0xFFFF7A18),
+                                     { node.pos.x, node.pos.y + 18.0f }, { -1.0f, 0.0f },
+                                     MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                }
+                else
+                {
+                    // Fase 10.1 & 10.3: Pin Jack TRIG a Rombo + Ingresso MIDI IN su tutti gli strumenti sonori
+                    pins.push_back({ node.id, "trigger:in", false, false, juce::Colour(0xFFFF7A18),
+                                     { node.pos.x, node.pos.y + 38.0f }, { -1.0f, 0.0f },
+                                     MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                    pins.push_back({ node.id, "midi:in", false, false, MiMOLookAndFeel::crayonCyan,
+                                     { node.pos.x, node.pos.y + 72.0f }, { -1.0f, 0.0f },
+                                     MiMOLookAndFeel::PinShapeType::AudioCircle });
+                }
+                pins.push_back({ node.id, "audio:out", true, false, MiMOLookAndFeel::fountainInk,
+                                 { node.pos.x + node.size.x, node.pos.y + 38.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::AudioCircle });
             }
         }
@@ -684,7 +714,7 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
     else if (item.category.containsIgnoreCase("Percuss") || item.id.containsIgnoreCase("kit") || item.id.containsIgnoreCase("drum"))
     {
         node.label = item.name;
-        node.subtitle = "4 Voci discrete con trigger dedicati";
+        node.subtitle = "5 Voci discrete con trigger dedicati";
         node.size = { 340.0f, 205.0f };
         node.isDrumAdvanced = false;
         node.drumEditVoice = 0;
@@ -754,11 +784,12 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
     }
     else if (item.id.containsIgnoreCase("chord"))
     {
+        // Fase 10.6: Volume sempre primo a sinistra
         node.directParams = {
+            { "vol",    "Volume",  0.0f, 1.5f, 1.0f, 1.0f, "",      true },
             { "root",   "Tonica",  0.0f, 11.0f, 0.0f, 0.0f, "",     true },
             { "type",   "Accordo", 0.0f, 5.0f, 2.0f, 2.0f, "",      true },
-            { "spread", "Spread",  0.0f, 100.0f, 35.0f, 35.0f, " %", true },
-            { "vol",    "Volume",  0.0f, 1.5f, 1.0f, 1.0f, "",      true }
+            { "spread", "Spread",  0.0f, 100.0f, 35.0f, 35.0f, " %", true }
         };
     }
     else if (item.id.containsIgnoreCase("clock"))
@@ -770,17 +801,21 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
     }
     else if (item.id.containsIgnoreCase("follower") || item.id.containsIgnoreCase("env"))
     {
+        // Fase 10.6: Gain/Sensibilità primo a sinistra
         node.directParams = {
+            { "gain",    "Sensib.",  0.2f, 5.0f, 1.0f, 1.0f, " x", true },
             { "attack",  "Attacco",  1.0f, 100.0f, 10.0f, 10.0f, " ms", true },
-            { "release", "Rilascio", 10.0f, 800.0f, 120.0f, 120.0f, " ms", true },
-            { "gain",    "Sensib.",  0.2f, 5.0f, 1.0f, 1.0f, " x", true }
+            { "release", "Rilascio", 10.0f, 800.0f, 120.0f, 120.0f, " ms", true }
         };
     }
     else if (item.id.containsIgnoreCase("lfo") || item.id.containsIgnoreCase("mod_lfo"))
     {
-        node.size = { 295.0f, 195.0f };
+        // Fase 10.5: Layout LFO Multi-Onda identico allo screenshot di riferimento
+        node.label = "LFO Multi-Onda";
+        node.subtitle = "Modulazione (Faust)";
+        node.size = { 295.0f, 168.0f };
         node.directParams = {
-            { "rate",  "Velocita", 0.05f, 20.0f, 1.5f, 1.5f, " Hz", true },
+            { "rate",  "Velocita", 0.05f, 20.0f, 0.7f, 0.7f, " Hz", true },
             { "wave",  "Forma",    0.0f, 3.0f, 0.0f, 0.0f, "",      true },
             { "depth", "Ampiezza", 0.0f, 100.0f, 80.0f, 80.0f, " %", true }
         };

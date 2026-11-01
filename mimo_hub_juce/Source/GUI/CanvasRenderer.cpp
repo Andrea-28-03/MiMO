@@ -177,11 +177,12 @@ void CanvasRenderer::paintPins(juce::Graphics& g, MainComponent& comp, const std
         const bool isSelected = (comp.selectedPinNodeId == pin.nodeId && comp.selectedPinId == pin.pinId);
 
         const bool pinIsTrig = (pin.shapeType == MiMOLookAndFeel::PinShapeType::TriggerDiamond || pin.pinId.startsWith("trigger:") || pin.pinId.startsWith("inst:"));
+        const bool pinIsMidiIn = (pin.pinId == "midi:in");
         bool typeCompatible = false;
-        if (comp.cableSourceIsMod) typeCompatible = pin.isMod;
-        else if (pin.isMod) typeCompatible = false;
-        else if (comp.cableSourceIsTrigger) typeCompatible = pinIsTrig || pin.pinId == "audio:in";
-        else typeCompatible = (!pinIsTrig) || pin.pinId == "trigger:in";
+        if (comp.cableSourceIsMod) typeCompatible = pin.isMod || pinIsMidiIn;
+        else if (pin.isMod) typeCompatible = (comp.cableSourcePinId == "midi:in");
+        else if (comp.cableSourceIsTrigger) typeCompatible = pinIsTrig || pinIsMidiIn || pin.pinId == "audio:in";
+        else typeCompatible = (!pinIsTrig) || pin.pinId.startsWith("trigger:") || pinIsMidiIn;
 
         const bool isValidTarget = (comp.dragMode == MainComponent::DragMode::DrawCable && pin.nodeId != comp.cableSourceNodeId &&
                                     (pin.isOutput != comp.cableSourceIsOutput) && typeCompatible);
@@ -326,16 +327,16 @@ void CanvasRenderer::paintNestedModal(juce::Graphics& g, MainComponent& comp, co
     MiMOLookAndFeel::drawSketchBox(g, modal, 600, node.crayonColour, 0.16f,
                                    juce::Colours::transparentBlack, 2.5f, false, MiMOLookAndFeel::paperBg);
 
-    // Header Modale (Fase 9.1, 9.2 & 9.3)
+    // Header Modale (Fase 9.1, 9.2, 9.3 & 11.2)
     g.setColour(MiMOLookAndFeel::fountainInk);
     g.setFont(juce::Font(18.5f, juce::Font::bold));
-    g.drawText("SUB-CANVAS MODULARE (FAUST DSP): " + node.label,
+    g.drawText("SUB-CANVAS A NODI DSP: " + node.label,
                static_cast<int>(modal.getX() + 20), static_cast<int>(modal.getY() + 14), 520, 24, juce::Justification::centredLeft);
 
     g.setColour(MiMOLookAndFeel::inkMuted);
     g.setFont(juce::Font(12.0f, juce::Font::plain));
-    g.drawText("Aggiungi micro-blocchi dalla palette a destra, esponi manopole ([*] Esposto) o salva il tuo preset personalizzato!",
-               static_cast<int>(modal.getX() + 20), static_cast<int>(modal.getY() + 38), 640, 18, juce::Justification::centredLeft);
+    g.drawText("Flusso del segnale a nodi (INGRESSO -> Blocchi DSP collegati da cavi IN/OUT -> USCITA). Clicca a destra per aggiungere stadi.",
+               static_cast<int>(modal.getX() + 20), static_cast<int>(modal.getY() + 38), 660, 18, juce::Justification::centredLeft);
 
     // 4 Pulsanti Gestione Preset & Ritorno (Fase 9.3)
     const juce::Rectangle<float> saveBtn(modal.getRight() - 620.0f, modal.getY() + 14.0f, 126.0f, 34.0f);
@@ -354,25 +355,27 @@ void CanvasRenderer::paintNestedModal(juce::Graphics& g, MainComponent& comp, co
     drawHdrBtn(resetBtn, "Ripristina Originale", MiMOLookAndFeel::crayonOchre,  606);
     drawHdrBtn(closeBtn, "<- Torna al Canvas",   MiMOLookAndFeel::crayonCherry, 601);
 
-    // Nodo Group Input a sinistra
-    juce::Rectangle<float> groupIn(modal.getX() + 24.0f, modal.getY() + 150.0f, 175.0f, 130.0f);
-    MiMOLookAndFeel::drawSketchBox(g, groupIn, 602, MiMOLookAndFeel::crayonOchre, 0.48f, juce::Colours::transparentBlack, 2.0f);
+    // Nodo Group Input a sinistra con Pin Jack di uscita
+    juce::Rectangle<float> groupIn(modal.getX() + 24.0f, modal.getY() + 145.0f, 178.0f, 142.0f);
+    MiMOLookAndFeel::drawSketchBox(g, groupIn, 602, MiMOLookAndFeel::crayonOchre, 0.52f, juce::Colours::transparentBlack, 2.0f);
     g.setColour(MiMOLookAndFeel::fountainInk);
-    g.setFont(juce::Font(13.5f, juce::Font::bold));
-    g.drawText("INGRESSO NODO", groupIn.reduced(10, 8).removeFromTop(20).toNearestInt(), juce::Justification::centredLeft);
-    g.setFont(juce::Font(11.0f, juce::Font::plain));
-    g.drawText("- Audio / Trigger In\n- [*] Macro Esposte\n- Modulazioni CV", groupIn.reduced(10, 32).toNearestInt(), juce::Justification::topLeft);
+    g.setFont(juce::Font(13.0f, juce::Font::bold));
+    g.drawText("INGRESSO NODO", groupIn.reduced(10, 8).removeFromTop(18).toNearestInt(), juce::Justification::centredLeft);
+    g.setFont(juce::Font(10.0f, juce::Font::plain));
+    g.drawText("Riceve dal Canvas:\n- TRIG / Impulsi Ritmici\n- MIDI / Note & Accordi\n- Audio / Modulazioni CV", groupIn.reduced(10, 30).toNearestInt(), juce::Justification::topLeft);
+    g.setFont(juce::Font(8.5f, juce::Font::bold));
+    g.drawText("OUT", static_cast<int>(groupIn.getRight() - 34), static_cast<int>(groupIn.getCentreY() - 7.0f), 26, 14, juce::Justification::centredRight);
 
-    // Palette Laterale Destra dei Micro-Componenti DSP (Fase 9.1 & 9.2)
-    const float palW = 240.0f;
+    // Palette Laterale Destra dei Micro-Componenti DSP (Fase 9.1, 9.2 & 11.2)
+    const float palW = 248.0f;
     const juce::Rectangle<float> palBox(modal.getRight() - palW - 16.0f, modal.getY() + 62.0f, palW, modal.getHeight() - 78.0f);
     MiMOLookAndFeel::drawSketchBox(g, palBox, 610, MiMOLookAndFeel::paperCard, 0.85f, juce::Colours::transparentBlack, 1.8f);
     g.setColour(MiMOLookAndFeel::fountainInk);
     g.setFont(juce::Font(12.5f, juce::Font::bold));
-    g.drawText("LIBRERIA MICRO-DSP", static_cast<int>(palBox.getX() + 10), static_cast<int>(palBox.getY() + 8), static_cast<int>(palW - 20), 18, juce::Justification::centredLeft);
+    g.drawText("LIBRERIA NODI MICRO-DSP", static_cast<int>(palBox.getX() + 10), static_cast<int>(palBox.getY() + 8), static_cast<int>(palW - 20), 18, juce::Justification::centredLeft);
     g.setColour(MiMOLookAndFeel::inkMuted);
     g.setFont(juce::Font(9.5f, juce::Font::plain));
-    g.drawText("Clicca per inserire nel Sub-Canvas:", static_cast<int>(palBox.getX() + 10), static_cast<int>(palBox.getY() + 24), static_cast<int>(palW - 20), 14, juce::Justification::centredLeft);
+    g.drawText("Clicca un nodo per inserirlo nella catena:", static_cast<int>(palBox.getX() + 10), static_cast<int>(palBox.getY() + 24), static_cast<int>(palW - 20), 14, juce::Justification::centredLeft);
 
     const auto paletteBlocks = PresetCatalog::getMicroDspPaletteBlocks();
     float py = palBox.getY() + 44.0f;
@@ -380,71 +383,123 @@ void CanvasRenderer::paintNestedModal(juce::Graphics& g, MainComponent& comp, co
     {
         const auto& pb = paletteBlocks[i];
         juce::Rectangle<float> card(palBox.getX() + 8.0f, py, palW - 16.0f, 38.0f);
-        MiMOLookAndFeel::drawSketchBox(g, card, 620 + static_cast<int>(i), pb.colour, 0.45f);
+        MiMOLookAndFeel::drawSketchBox(g, card, 620 + static_cast<int>(i), pb.colour, 0.48f);
         g.setColour(MiMOLookAndFeel::fountainInk);
-        g.setFont(juce::Font(11.0f, juce::Font::bold));
-        g.drawText("+ " + pb.label, static_cast<int>(card.getX() + 8), static_cast<int>(card.getY() + 4), static_cast<int>(card.getWidth() - 16), 15, juce::Justification::centredLeft);
+        g.setFont(juce::Font(10.5f, juce::Font::bold));
+        g.drawText("+ " + pb.label, static_cast<int>(card.getX() + 8), static_cast<int>(card.getY() + 3), static_cast<int>(card.getWidth() - 16), 15, juce::Justification::centredLeft);
         g.setColour(MiMOLookAndFeel::inkMuted);
-        g.setFont(juce::Font(9.0f, juce::Font::plain));
-        g.drawText(pb.faustCode, static_cast<int>(card.getX() + 8), static_cast<int>(card.getY() + 20), static_cast<int>(card.getWidth() - 16), 13, juce::Justification::centredLeft);
+        g.setFont(juce::Font(8.8f, juce::Font::plain));
+        g.drawText(pb.faustCode, static_cast<int>(card.getX() + 8), static_cast<int>(card.getY() + 19), static_cast<int>(card.getWidth() - 16), 14, juce::Justification::centredLeft);
         py += 44.0f;
     }
 
-    // Nodo Group Output prima della palette
-    juce::Rectangle<float> groupOut(palBox.getX() - 165.0f, modal.getY() + 165.0f, 148.0f, 95.0f);
-    MiMOLookAndFeel::drawSketchBox(g, groupOut, 603, MiMOLookAndFeel::crayonSage, 0.48f, juce::Colours::transparentBlack, 2.0f);
+    // Nodo Group Output prima della palette con Pin Jack di ingresso
+    juce::Rectangle<float> groupOut(palBox.getX() - 172.0f, modal.getY() + 160.0f, 154.0f, 110.0f);
+    MiMOLookAndFeel::drawSketchBox(g, groupOut, 603, MiMOLookAndFeel::crayonSage, 0.52f, juce::Colours::transparentBlack, 2.0f);
     g.setColour(MiMOLookAndFeel::fountainInk);
-    g.setFont(juce::Font(13.5f, juce::Font::bold));
-    g.drawText("USCITA NODO", groupOut.reduced(10, 8).removeFromTop(20).toNearestInt(), juce::Justification::centredLeft);
-    g.setFont(juce::Font(11.0f, juce::Font::plain));
-    g.drawText("- Audio Out Stereo", groupOut.reduced(10, 32).toNearestInt(), juce::Justification::topLeft);
+    g.setFont(juce::Font(13.0f, juce::Font::bold));
+    g.drawText("USCITA NODO", groupOut.reduced(12, 8).removeFromTop(18).toNearestInt(), juce::Justification::centredLeft);
+    g.setFont(juce::Font(10.0f, juce::Font::plain));
+    g.drawText("Invia al Canvas:\n- Audio Stereo Out\n- Striscia VU Meter", groupOut.reduced(12, 30).toNearestInt(), juce::Justification::topLeft);
+    g.setFont(juce::Font(8.5f, juce::Font::bold));
+    g.drawText("IN", static_cast<int>(groupOut.getX() + 10), static_cast<int>(groupOut.getCentreY() - 7.0f), 22, 14, juce::Justification::centredLeft);
 
-    // Linee di collegamento catena DSP interna (Input -> Blocchi -> Output)
-    juce::Point<float> prevPt(groupIn.getRight(), groupIn.getCentreY());
-    for (const auto& b : node.innerBlocks)
+    // Fase 11.2: Cavi curvi (drawInkCable) e Pin Jack tra i nodi interni (INGRESSO -> Nodi DSP -> USCITA)
+    const std::vector<juce::Point<float>> emptyFreehand;
+    juce::Point<float> prevOutPin(groupIn.getRight(), groupIn.getCentreY());
+    for (size_t bi = 0; bi < node.innerBlocks.size(); ++bi)
     {
-        const float bw = std::max(210.0f, static_cast<float>(b.params.size()) * 95.0f + 30.0f);
-        const juce::Rectangle<float> bRect(modal.getX() + b.pos.x, modal.getY() + b.pos.y, bw, 195.0f);
-        g.setColour(node.crayonColour.withAlpha(0.75f));
-        g.drawLine(prevPt.x, prevPt.y, bRect.getX(), bRect.getCentreY(), 2.6f);
-        prevPt = { bRect.getRight(), bRect.getCentreY() };
+        const auto& b = node.innerBlocks[bi];
+        const float bw = std::max(225.0f, static_cast<float>(b.params.size()) * 95.0f + 36.0f);
+        const juce::Rectangle<float> bRect(modal.getX() + b.pos.x, modal.getY() + b.pos.y, bw, 208.0f);
+        const juce::Point<float> inPin(bRect.getX(), bRect.getY() + 42.0f);
+        const juce::Colour cableCol = (b.colour != juce::Colours::transparentBlack) ? b.colour : node.crayonColour;
+        MiMOLookAndFeel::drawInkCable(g, prevOutPin, inPin, emptyFreehand, 650 + static_cast<int>(bi), 0, false, cableCol, false, false, { 1.0f, 0.0f }, { -1.0f, 0.0f }, false, 0.35f);
+        prevOutPin = { bRect.getRight(), bRect.getY() + 42.0f };
     }
-    g.setColour(MiMOLookAndFeel::crayonSage.withAlpha(0.75f));
-    g.drawLine(prevPt.x, prevPt.y, groupOut.getX(), groupOut.getCentreY(), 2.6f);
+    const juce::Point<float> finalInPin(groupOut.getX(), groupOut.getCentreY());
+    MiMOLookAndFeel::drawInkCable(g, prevOutPin, finalInPin, emptyFreehand, 699, 0, false, MiMOLookAndFeel::crayonSage, false, false, { 1.0f, 0.0f }, { -1.0f, 0.0f }, false, 0.35f);
 
-    // Disegna i blocchi Faust interni
-    for (const auto& b : node.innerBlocks)
+    // Pin Jack su INGRESSO NODO e USCITA NODO
+    MiMOLookAndFeel::drawPinJack(g, { groupIn.getRight(), groupIn.getCentreY() }, 6.5f,
+                                 MiMOLookAndFeel::PinShapeType::AudioCircle, MiMOLookAndFeel::crayonOchre, false, false, false, false);
+    MiMOLookAndFeel::drawPinJack(g, finalInPin, 6.5f,
+                                 MiMOLookAndFeel::PinShapeType::AudioCircle, MiMOLookAndFeel::crayonSage, false, false, false, false);
+
+    // Disegna i blocchi Faust interni come veri Nodi con Badge Ruolo, Pin IN/OUT/CV e Spiegazione Didattica
+    for (size_t bi = 0; bi < node.innerBlocks.size(); ++bi)
     {
-        const float bw = std::max(210.0f, static_cast<float>(b.params.size()) * 95.0f + 30.0f);
-        const juce::Rectangle<float> bRect(modal.getX() + b.pos.x, modal.getY() + b.pos.y, bw, 195.0f);
+        const auto& b = node.innerBlocks[bi];
+        const float bw = std::max(225.0f, static_cast<float>(b.params.size()) * 95.0f + 36.0f);
+        const juce::Rectangle<float> bRect(modal.getX() + b.pos.x, modal.getY() + b.pos.y, bw, 208.0f);
         const juce::Colour blkCol = (b.colour != juce::Colours::transparentBlack) ? b.colour : node.crayonColour;
 
-        MiMOLookAndFeel::drawSketchBox(g, bRect, b.id.hashCode(), blkCol, 0.38f, juce::Colours::transparentBlack, 1.8f);
+        g.setColour(MiMOLookAndFeel::paperCard);
+        g.fillRoundedRectangle(bRect.reduced(1.0f), 8.0f);
+        MiMOLookAndFeel::drawSketchBox(g, bRect, b.id.hashCode(), blkCol, 0.48f, juce::Colours::transparentBlack, 2.0f, false, MiMOLookAndFeel::paperCard);
 
-        // Header blocco + Tasto [X] rimozione blocco
+        // Determina il Badge Funzionale del nodo interno
+        juce::String roleBadge = "STADIO DSP";
+        if (b.label.containsIgnoreCase("Stadio Uscita") || b.label.containsIgnoreCase("Preamp") || b.label.containsIgnoreCase("VCA") || b.label.containsIgnoreCase("Mix"))
+            roleBadge = "VOLUME / MIX";
+        else if (b.label.containsIgnoreCase("Filtro") || b.label.containsIgnoreCase("SVF") || b.label.containsIgnoreCase("Risonatore"))
+            roleBadge = "FILTRO TONALE";
+        else if (b.label.containsIgnoreCase("Oscillatore") || b.label.containsIgnoreCase("Sintesi") || b.label.containsIgnoreCase("Motore") || b.label.containsIgnoreCase("Generatore") || b.label.containsIgnoreCase("Cassa") || b.label.containsIgnoreCase("Rullante") || b.label.containsIgnoreCase("Piatti") || b.label.containsIgnoreCase("Tom"))
+            roleBadge = "GENERATORE SUONO";
+        else if (b.label.containsIgnoreCase("Saturatore") || b.label.containsIgnoreCase("Wavefolder") || b.label.containsIgnoreCase("Bitcrusher") || b.label.containsIgnoreCase("Dist"))
+            roleBadge = "SATURAZIONE";
+        else if (b.label.containsIgnoreCase("Delay") || b.label.containsIgnoreCase("Riverbero") || b.label.containsIgnoreCase("Chorus") || b.label.containsIgnoreCase("Spazio"))
+            roleBadge = "SPAZIO / DELAY";
+        else if (b.label.containsIgnoreCase("Inviluppo") || b.label.containsIgnoreCase("LFO") || b.label.containsIgnoreCase("Mod"))
+            roleBadge = "INVILUPPO / MOD";
+
+        juce::Rectangle<float> badgeRect(bRect.getX() + 10.0f, bRect.getY() + 7.0f, 92.0f, 15.0f);
+        g.setColour(blkCol.withAlpha(0.85f));
+        g.fillRoundedRectangle(badgeRect, 3.5f);
+        g.setColour(MiMOLookAndFeel::polaroidWhite);
+        g.setFont(juce::Font(8.0f, juce::Font::bold));
+        g.drawText(roleBadge, badgeRect.toNearestInt(), juce::Justification::centred);
+
+        // Titolo nodo interno + Tasto [X] rimozione blocco
         g.setColour(MiMOLookAndFeel::fountainInk);
-        g.setFont(juce::Font(13.5f, juce::Font::bold));
-        g.drawText(b.label, static_cast<int>(bRect.getX() + 12), static_cast<int>(bRect.getY() + 8), static_cast<int>(bw - 40), 18, juce::Justification::centredLeft);
+        g.setFont(juce::Font(13.0f, juce::Font::bold));
+        g.drawText(b.label, static_cast<int>(badgeRect.getRight() + 6.0f), static_cast<int>(bRect.getY() + 6), static_cast<int>(bw - 134.0f), 18, juce::Justification::centredLeft);
+
+        // Box spiegazione didattica del nodo ("Cosa fa questo blocco")
+        juce::Rectangle<float> descBox(bRect.getX() + 26.0f, bRect.getY() + 26.0f, bw - 52.0f, 22.0f);
+        g.setColour(MiMOLookAndFeel::paperBg.withAlpha(0.80f));
+        g.fillRoundedRectangle(descBox, 3.0f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(9.5f, juce::Font::italic));
+        g.drawText(b.faustCode, descBox.reduced(6.0f, 1.0f).toNearestInt(), juce::Justification::centredLeft);
+
+        // Etichette IN / OUT e Pin Jack laterali del nodo
+        g.setFont(juce::Font(8.0f, juce::Font::bold));
         g.setColour(MiMOLookAndFeel::inkMuted);
-        g.setFont(juce::Font(10.5f, juce::Font::plain));
-        g.drawText(b.faustCode, static_cast<int>(bRect.getX() + 12), static_cast<int>(bRect.getY() + 25), static_cast<int>(bw - 40), 14, juce::Justification::centredLeft);
+        g.drawText("IN", static_cast<int>(bRect.getX() + 7), static_cast<int>(bRect.getY() + 35), 18, 14, juce::Justification::centredLeft);
+        g.drawText("OUT", static_cast<int>(bRect.getRight() - 25), static_cast<int>(bRect.getY() + 35), 20, 14, juce::Justification::centredRight);
+
+        MiMOLookAndFeel::drawPinJack(g, { bRect.getX(), bRect.getY() + 42.0f }, 6.0f,
+                                     MiMOLookAndFeel::PinShapeType::AudioCircle, blkCol, false, false, false, false);
+        MiMOLookAndFeel::drawPinJack(g, { bRect.getRight(), bRect.getY() + 42.0f }, 6.0f,
+                                     MiMOLookAndFeel::PinShapeType::AudioCircle, blkCol, false, false, false, false);
 
         if (node.innerBlocks.size() > 1)
         {
-            juce::Rectangle<float> delBlk(bRect.getRight() - 24.0f, bRect.getY() + 8.0f, 18.0f, 18.0f);
+            juce::Rectangle<float> delBlk(bRect.getRight() - 24.0f, bRect.getY() + 6.0f, 18.0f, 18.0f);
             MiMOLookAndFeel::drawSketchBox(g, delBlk, b.id.hashCode() + 9, MiMOLookAndFeel::crayonCherry, 0.45f);
             g.setColour(MiMOLookAndFeel::fountainInk);
             g.setFont(juce::Font(10.0f, juce::Font::bold));
             g.drawText("X", delBlk.toNearestInt(), juce::Justification::centred);
         }
 
-        // Manopole dei parametri interni
+        // Manopole dei parametri interni + Pin triangolari CV sul fondo
         const float slotW = (bw - 20.0f) / static_cast<float>(std::max(1, static_cast<int>(b.params.size())));
         for (size_t pi = 0; pi < b.params.size(); ++pi)
         {
             const auto& p = b.params[pi];
             const juce::Rectangle<float> kb(bRect.getX() + 10.0f + static_cast<float>(pi) * slotW,
-                                            bRect.getY() + 46.0f, slotW, 88.0f);
+                                            bRect.getY() + 54.0f, slotW, 88.0f);
 
             MiMOLookAndFeel::drawCrayonKnob(
                 g, kb, p.getNormalized(), blkCol,
@@ -458,9 +513,22 @@ void CanvasRenderer::paintNestedModal(juce::Graphics& g, MainComponent& comp, co
                                            p.isExposed ? MiMOLookAndFeel::crayonSage : MiMOLookAndFeel::paperBg,
                                            p.isExposed ? 0.70f : 0.40f, juce::Colours::transparentBlack, 1.2f);
             g.setColour(MiMOLookAndFeel::fountainInk);
-            g.setFont(juce::Font(10.0f, p.isExposed ? juce::Font::bold : juce::Font::plain));
-            g.drawText(p.isExposed ? "[*] Esposto" : "[ ] Nascosto", expToggle.toNearestInt(), juce::Justification::centred);
+            g.setFont(juce::Font(9.5f, p.isExposed ? juce::Font::bold : juce::Font::plain));
+            g.drawText(p.isExposed ? "[*] Nel Canvas" : "[ ] Solo Qui", expToggle.toNearestInt(), juce::Justification::centred);
+
+            // Pin CV triangolare sul bordo inferiore in corrispondenza del parametro
+            MiMOLookAndFeel::drawPinJack(g, { kb.getCentreX(), bRect.getBottom() }, 5.5f,
+                                         MiMOLookAndFeel::PinShapeType::ModulationTri,
+                                         p.isExposed ? MiMOLookAndFeel::crayonOchre : MiMOLookAndFeel::inkMuted,
+                                         false, false, false, false);
         }
+
+        // Striscia segnale sul fondo del nodo interno
+        juce::Rectangle<float> sigBar(bRect.getX() + 14.0f, bRect.getBottom() - 10.0f, bw - 28.0f, 4.0f);
+        g.setColour(juce::Colour(0xFF1E222A));
+        g.fillRoundedRectangle(sigBar, 2.0f);
+        g.setColour(juce::Colour(0xFF4ADE80));
+        g.fillRoundedRectangle(sigBar.withWidth(sigBar.getWidth() * juce::jlimit(0.18f, 1.0f, std::max(0.22f, node.peakLevel))), 2.0f);
     }
 }
 
@@ -561,7 +629,7 @@ bool CanvasRenderer::handleNestedModalMouseDown(MainComponent& comp, const juce:
         }
 
         // Fase 9.2: Click sulla Libreria Micro-DSP a destra per aggiungere un nuovo blocco nel Sub-Canvas
-        const float palW = 240.0f;
+        const float palW = 248.0f;
         const juce::Rectangle<float> palBox(modal.getRight() - palW - 16.0f, modal.getY() + 62.0f, palW, modal.getHeight() - 78.0f);
         if (palBox.contains(pt))
         {
@@ -590,13 +658,13 @@ bool CanvasRenderer::handleNestedModalMouseDown(MainComponent& comp, const juce:
         for (size_t bi = 0; bi < n.innerBlocks.size(); ++bi)
         {
             auto& b = n.innerBlocks[bi];
-            const float bw = std::max(210.0f, static_cast<float>(b.params.size()) * 95.0f + 30.0f);
-            const juce::Rectangle<float> bRect(modal.getX() + b.pos.x, modal.getY() + b.pos.y, bw, 195.0f);
+            const float bw = std::max(225.0f, static_cast<float>(b.params.size()) * 95.0f + 36.0f);
+            const juce::Rectangle<float> bRect(modal.getX() + b.pos.x, modal.getY() + b.pos.y, bw, 208.0f);
 
             // Tasto [X] elimina micro-blocco
             if (n.innerBlocks.size() > 1)
             {
-                juce::Rectangle<float> delBlk(bRect.getRight() - 24.0f, bRect.getY() + 8.0f, 18.0f, 18.0f);
+                juce::Rectangle<float> delBlk(bRect.getRight() - 24.0f, bRect.getY() + 6.0f, 18.0f, 18.0f);
                 if (delBlk.contains(pt))
                 {
                     comp.pushUndoSnapshot();
@@ -613,7 +681,7 @@ bool CanvasRenderer::handleNestedModalMouseDown(MainComponent& comp, const juce:
             {
                 auto& p = b.params[pi];
                 juce::Rectangle<float> kb(bRect.getX() + 10.0f + static_cast<float>(pi) * slotW,
-                                          bRect.getY() + 46.0f, slotW, 88.0f);
+                                          bRect.getY() + 54.0f, slotW, 88.0f);
                 juce::Rectangle<float> expToggle(kb.getX() + 6.0f, kb.getBottom() + 2.0f, kb.getWidth() - 12.0f, 20.0f);
 
                 if (expToggle.contains(pt))

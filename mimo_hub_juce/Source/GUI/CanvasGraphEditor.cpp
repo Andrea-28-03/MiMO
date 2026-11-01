@@ -28,7 +28,7 @@ void CanvasGraphEditor::toggleDrumInCanvas(MainComponent& comp)
         drum.portBadge = "P1";
         drum.pos = { -280.0f, 175.0f };
         drum.size = { 265.0f, 255.0f };
-        drum.crayonColour = MiMOLookAndFeel::crayonSage;
+        drum.crayonColour = juce::Colour(0xFF4F647B);
         drum.modOutputs = {
             { "vel", "Velocity Dinamica", MiMOLookAndFeel::crayonCherry }
         };
@@ -66,7 +66,7 @@ void CanvasGraphEditor::toggleMicInCanvas(MainComponent& comp)
         micNode.subtitle = "Trigger, Pitch CV & Envelope";
         micNode.pos = { -560.0f, 175.0f };
         micNode.size = { 260.0f, 260.0f };
-        micNode.crayonColour = MiMOLookAndFeel::crayonOchre;
+        micNode.crayonColour = juce::Colour(0xFF6B85A1);
         micNode.modOutputs = {
             { "pitch", "Pitch CV (Voce)",       MiMOLookAndFeel::crayonCyan },
             { "env",   "Dynamic Env Follower",  MiMOLookAndFeel::crayonPeach },
@@ -108,7 +108,7 @@ void CanvasGraphEditor::toggleCameraInCanvas(MainComponent& comp)
         eye.portBadge = "P2";
         eye.pos = { 35.0f, 175.0f };
         eye.size = { 255.0f, 380.0f };
-        eye.crayonColour = MiMOLookAndFeel::crayonSage;
+        eye.crayonColour = juce::Colour(0xFF5D7690);
         comp.nodes.push_back(eye);
 
         comp.cables.push_back({ "c-eye-pi", "hw-eye", "audio:out", "rockpi", "audio:p2", false, MiMOLookAndFeel::fountainInk, {} });

@@ -524,7 +524,13 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
             // Tasti e Interazioni per InstrumentNode / Utility / Tape Looper / Sequencer
             if (it->type == NodeType::InstrumentNode)
             {
-                if (juce::Rectangle<float>(box.getRight() - 56.0f, box.getY() + 8.0f, 27.0f, 18.0f).contains(worldPt))
+                const bool isLfo = it->id.containsIgnoreCase("lfo") || it->id.containsIgnoreCase("mod_lfo");
+                if (isLfo && juce::Rectangle<float>(box.getRight() - 48.0f, box.getY() + 8.0f, 18.0f, 18.0f).contains(worldPt))
+                {
+                    it->isBypassed = !it->isBypassed;
+                    comp.syncAudioRoutes(); comp.repaint(); return;
+                }
+                if (!isLfo && juce::Rectangle<float>(box.getRight() - 56.0f, box.getY() + 8.0f, 27.0f, 18.0f).contains(worldPt))
                 {
                     comp.expandedNodeId = it->id; comp.repaint(); return;
                 }
@@ -568,10 +574,13 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                         }
                     }
                 }
-                else
+                else if (!isLfo)
                 {
-                    // Tasto Test / Tap / Trigger per Strumento o Utility
-                    if (juce::Rectangle<float>(box.getX() + 12.0f, box.getY() + 42.0f, box.getWidth() - 24.0f, 20.0f).contains(worldPt))
+                    const bool isFullDrumKit = it->id.containsIgnoreCase("drum_analog") || it->id.containsIgnoreCase("drum-analog") ||
+                                               (it->id.containsIgnoreCase("drum") && !it->id.containsIgnoreCase("drum_voice_") && !it->id.containsIgnoreCase("drum-voice-"));
+                    const float btnX = isFullDrumKit ? (box.getX() + 52.0f) : (box.getX() + 38.0f);
+                    const float btnW = isFullDrumKit ? (box.getWidth() - 84.0f) : (box.getWidth() - 70.0f);
+                    if (juce::Rectangle<float>(btnX, box.getY() + 36.0f, btnW, 24.0f).contains(worldPt))
                     {
                         comp.selectedNodeId = it->id;
                         comp.lastTriggerSourceCode.store(4);

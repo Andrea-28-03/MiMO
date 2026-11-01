@@ -254,7 +254,7 @@ public:
             return;
         }
 
-        switch (subVoice % 4)
+        switch (subVoice % 5)
         {
             case 0: // Cassa (Kick)
                 kickEnv = v;
@@ -269,9 +269,13 @@ public:
                 hatEnv = v;
                 break;
             case 3: // Tom / Percussione
-            default:
                 tomEnv = v;
                 tomPhase = 0.0f;
+                break;
+            case 4: // Clap Stereo
+            default:
+                clapEnv = v;
+                clapTimeSec = 0.0f;
                 break;
         }
     }

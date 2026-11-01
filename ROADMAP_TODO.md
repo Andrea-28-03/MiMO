@@ -181,6 +181,61 @@
 
 ---
 
+## 🔌 FASE 10: Standardizzazione Pin Jack, Input MIDI/Trig & Consistenza Visuale
+*Obiettivo: Ripristinare i pin di interazione fondamentali (Trigger, 5 voci Drum, MIDI in), ripristinare la barra visualizer di segnale/livello sotto ai componenti e unificare l'ergonomia dei knob comuni.*
+
+- [x] **10.1. Ripristino Pin Jack "TRIG" Universale sugli Strumenti** `[@HUB @AUDIO]`
+  - Ripristino del pin d'ingresso a rombo `trigger:in` (o `trig:in`) su tutte le card degli strumenti sonori.
+  - Permette di pilotare direttamente qualsiasi strumento tramite uscite trigger di sequenze, clock, piezo, microfono o LFO fine ciclo.
+- [x] **10.2. Ripristino dei 5 Pin Jack TRIG sul Modulo Batteria Grande (`ins-drum-analog`)** `[@HUB @AUDIO]`
+  - Il kit percussivo completo riacquista i 5 pin di trigger individuali dedicati sul lato sinistro della card:
+    - `trig:kick` (Cassa / Kick 808)
+    - `trig:snare` (Rullante / Snare)
+    - `trig:clap` (Clap stereo)
+    - `trig:hat` (Hi-Hat chiuso/aperto)
+    - `trig:tom` (Tom / Percussione)
+  - Abilita il collegamento 1:1 sia dal modulo hardware Piezo (5 pad) sia dalle dita della videocamera 3D o da sequenze poliritmiche.
+- [x] **10.3. Ingresso Standard "MIDI IN" su Tutti gli Strumenti Sonori** `[@AUDIO @LOGIC @HUB]`
+  - Introduzione di una presa d'ingresso dedicata `midi:in` (o `note:in` con pitch + gate) su ogni strumento.
+  - Consente di connettere flussi di note ed eventi provenienti da:
+    - Modulo Arpeggiatore Espressivo (`util-arpeggiator`)
+    - Chord Machine / Generatore di Accordi (`util-chord-generator`)
+    - Step Sequencer / Traccia Canzone (`track-node`, `util-step-sequencer`)
+    - Moduli e controller MIDI esterni.
+- [x] **10.4. Ripristino Barra Indicatrice di Segnale / VU-Meter Sotto ai Componenti** `[@HUB @AUDIO]`
+  - Ripristino della striscia orizzontale a fondo card (barra verde/arancione attiva visibile nello screenshot dell'LFO) che visualizza:
+    - Per strumenti ed effetti audio: livello di picco/RMS del segnale audio passante o generato in tempo reale.
+    - Per moduli LFO e CV: valore di fase e ampiezza istantanea della modulazione.
+    - Per sequencer e looper: avanzamento della testina o step corrente.
+- [x] **10.5. Re-Implementazione Card LFO Multi-Onda Fedele al Layout di Riferimento** `[@HUB @AUDIO]`
+  - Allineamento esatto della card `util-lfo-multi` al design consolidato (badge *"LFO CV"*, sottotitolo *"Modulazione"*, LED luminoso di stato, tasto `[X]`).
+  - Tre macro-manopole disposte orizzontalmente: `Velocità` (Hz), `Forma` (Sin, Tri, Saw, Sqr, S&H), `Ampiezza` (%).
+  - Uscite jack laterali e inferiori: `CV` (Modulazione continua a triangolo), `TRIG` (Impulso a rombo ad ogni ciclo) e pin di modulazione CV bottom bar.
+- [x] **10.6. Uniformazione Ergonomica Knob Ripetuti (Volume / Gain Sempre Primo a Sinistra)** `[@HUB @STANDARDS]`
+  - Posizionamento coerente e deterministico dei controlli standard su tutti i moduli:
+    - La manopola `Volume` o `Gain / Livello` (se presente) è rigorosamente la prima in alto a sinistra.
+    - Ordine macro standardizzato: [Volume / Output] -> [Parametri Timbrici / Pitch] -> [Mix / Wet / Ampiezza].
+
+---
+
+## 🎨 FASE 11: Color Coded Routing Gerarchico & Riprogettazione Sub-Canvas a Nodi
+*Obiettivo: Dare una funzione semantica e gerarchica al colore per categoria e sottocategoria, e trasformare il Sub-Canvas (TAB) in un ambiente chiaro con nodi, porte visibili e descrizioni intuitive.*
+
+- [x] **11.1. Color Coding Semantico e Gerarchico delle Categorie (Palette Funzionale)** `[@HUB @DATA]`
+  - Assegnazione di una famiglia colore identificativa distinta per ciascuna macro-categoria:
+    - 🎛️ **Strumenti Sonori:** Tonalità Terracotta / Rame / Ambra calda (con gradiente gerarchico: radice scura per Drum Kit e sfumature più chiare per synth, tastiere, acustici).
+    - 🌊 **Effetti & Filtri:** Tonalità Verde Salvia / Menta / Petrolio (con gradiente: filtri scuri, modulazioni medie, riverberi/delay eterei).
+    - 🎚️ **Utility & Controllo:** Tonalità Ocra / Giallo Senape / Zafferano caldo (con gradiente: clock scuro, sequencer medio, LFO e chord gen chiari).
+    - 🔌 **Moduli Hardware (MiMO Core, Mic, Cam, Piezo):** Tonalità Blu Ardesia / Notte / Grafite.
+  - Le sottocartelle e i singoli preset all'interno di ciascuna categoria derivano il colore partendo da una base cromatica più satura/scura per la radice e degradando armoniosamente per i componenti figli.
+- [x] **11.2. Riprogettazione Grafica & Didattica del Sub-Canvas (Tasto TAB)** `[@HUB @AUDIO @STANDARDS]`
+  - Sostituzione della visualizzazione astratta con un vero e proprio **micro-grafo a nodi visuali pastello**:
+    - Ciascun blocco interno (Oscillatore, Filtro ZDF, Inviluppo, Saturatore, Delay) diventa un micro-nodo con titolo chiaro, badge esplicativo (es. *"OSC PolyBLEP - Genera onda a dente di sega antirumore"*, *"SVF ZDF - Taglio frequenze a 12dB"*).
+    - Nodi provvisti di veri pin di ingresso e uscita (`audio:in`, `audio:out`, `cv:cut`, `gate:in`) collegati da fili visibili per comprendere istantaneamente il percorso del segnale.
+    - Tooltip didattici o didascalia descrittiva che spiega esattamente cosa fa ogni blocco della catena.
+
+---
+
 ## 📊 Matrice di Auto-Routing Agenti Autonomo
 
 | Tipologia di Task / File Coinvolto | Agenti Responsabili Primari | Regole Architetturali Applicate |
