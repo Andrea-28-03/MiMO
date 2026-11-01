@@ -484,6 +484,7 @@ void CanvasGraphEditor::assignInstrumentToHardware(MainComponent& comp, const ju
 
     // Assegna la presa corretta in base al numero di strumenti già collegati
     juce::String srcSocket = "inst:out";
+    juce::String dstSocket = "inst:in";
     if (hwNode->isIntegratedCamera || hwNode->id == "hw-webcam" || hwNode->id == "hw-eye")
     {
         if (connectedInsts.empty()) srcSocket = "inst:dx";
@@ -493,15 +494,19 @@ void CanvasGraphEditor::assignInstrumentToHardware(MainComponent& comp, const ju
     else if (hwNode->id == "hw-drum")
     {
         const int padIdx = static_cast<int>(connectedInsts.size()) + 1;
-        if (padIdx <= 5) srcSocket = "trigger:piezo" + juce::String(padIdx);
+        if (padIdx <= 5)
+        {
+            srcSocket = "trigger:piezo" + juce::String(padIdx);
+            dstSocket = "trigger:in";
+        }
         else srcSocket = "inst:out";
     }
 
     comp.cables.push_back({
         "c-trig-" + instNode.id,
         hwNode->id, srcSocket,
-        instNode.id, "trigger:in",
-        false, juce::Colour(0xFFFF7A18), {}, true
+        instNode.id, dstSocket,
+        false, dstSocket == "inst:in" ? MiMOLookAndFeel::crayonCherry : juce::Colour(0xFFFF7A18), {}, true
     });
 
     if (connectedInsts.empty())

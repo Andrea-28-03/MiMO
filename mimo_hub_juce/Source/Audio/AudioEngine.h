@@ -290,7 +290,7 @@ public:
                 else if (r.targetPinId == "trigger:hat")   { specificVoice = 2; pinMatches = true; }
                 else if (r.targetPinId == "trigger:tom")   { specificVoice = 3; pinMatches = true; }
                 else if (r.targetPinId == "trigger:clap")  { specificVoice = 4; pinMatches = true; }
-                else if (r.sourcePinId == "trigger:out" || r.sourcePinId == "inst:out" || r.targetPinId == "midi:in") pinMatches = true;
+                else if (r.sourcePinId == "trigger:out" || r.sourcePinId == "inst:out" || r.targetPinId == "inst:in" || r.targetPinId == "midi:in") pinMatches = true;
                 else if (sourceId == "hw-drum")
                 {
                     if (r.sourcePinId == ("trigger:piezo" + juce::String(subVoice + 1)) || r.sourcePinId == "trigger:out" || r.sourcePinId == "inst:out")

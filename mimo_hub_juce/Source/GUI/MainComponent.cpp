@@ -357,7 +357,7 @@ void MainComponent::syncAudioRoutes()
         return false;
     }), cables.end());
 
-    // Normalizza i cavi in ingresso sugli strumenti sul singolo pallino rosso "trigger:in"
+    // Normalizza i cavi in ingresso sugli strumenti preservando inst:in, trigger:in, midi:in e i 5 trigger batteria
     for (auto& c : cables)
         for (const auto& n : nodes)
             if (n.id == c.targetNodeId && n.type == NodeType::InstrumentNode &&
@@ -365,8 +365,10 @@ void MainComponent::syncAudioRoutes()
                 !n.id.containsIgnoreCase("scale") && !n.id.containsIgnoreCase("sequencer") &&
                 !n.id.containsIgnoreCase("arpeggiat") && !n.id.containsIgnoreCase("chord") &&
                 !n.id.containsIgnoreCase("clock"))
-                if (c.targetPinId == "audio:in" || c.targetPinId.startsWith("trigger:") || c.targetPinId.startsWith("inst:"))
-                    c.targetPinId = "trigger:in";
+            {
+                if (c.targetPinId == "audio:in" || c.targetPinId == "inst:out")
+                    c.targetPinId = "inst:in";
+            }
 
     std::vector<mimo::audio::NodeAudioRoute> routes;
     routes.reserve(cables.size());

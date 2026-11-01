@@ -855,7 +855,7 @@ void CanvasRenderer::paintInstrumentNode(juce::Graphics& g, MainComponent& comp,
         g.drawText("TAB", tabBtn.toNearestInt(), juce::Justification::centred);
     }
 
-    // Etichette Pin Input/Output per Strumenti e Batteria (Fase 10.1, 10.2, 10.3)
+    // Etichette Pin Input per Strumenti e Batteria (Senza nodo OUT laterale)
     if (isFullDrumKit)
     {
         static const char* drumLbls[5] = { "KICK", "SNARE", "CLAP", "HAT", "TOM" };
@@ -865,21 +865,22 @@ void CanvasRenderer::paintInstrumentNode(juce::Graphics& g, MainComponent& comp,
             g.drawText(drumLbls[d], static_cast<int>(box.getX() + 8), static_cast<int>(box.getY() + 35.0f + static_cast<float>(d) * 24.0f), 42, 14, juce::Justification::centredLeft);
         g.setColour(MiMOLookAndFeel::crayonCyan.darker(0.25f));
         g.drawText("MIDI", static_cast<int>(box.getX() + 8), static_cast<int>(box.getY() + 159.0f), 36, 14, juce::Justification::centredLeft);
-        g.setColour(MiMOLookAndFeel::inkMuted);
-        g.drawText("OUT", static_cast<int>(box.getRight() - 32), static_cast<int>(box.getY() + 31.0f), 24, 14, juce::Justification::centredRight);
     }
     else if (!isLfo)
     {
         g.setFont(juce::Font(8.0f, juce::Font::bold));
         g.setColour(MiMOLookAndFeel::inkMuted);
-        g.drawText("TRIG", static_cast<int>(box.getX() + 8), static_cast<int>(box.getY() + 31.0f), 30, 14, juce::Justification::centredLeft);
+        g.drawText("TRIG", static_cast<int>(box.getX() + 8), static_cast<int>(box.getY() + 45.0f), 30, 14, juce::Justification::centredLeft);
         if (!isUtilityNoMidi)
         {
             g.setColour(MiMOLookAndFeel::crayonCyan.darker(0.25f));
-            g.drawText("MIDI", static_cast<int>(box.getX() + 8), static_cast<int>(box.getY() + 65.0f), 30, 14, juce::Justification::centredLeft);
+            g.drawText("MIDI", static_cast<int>(box.getX() + 8), static_cast<int>(box.getY() + 73.0f), 30, 14, juce::Justification::centredLeft);
         }
-        g.setColour(MiMOLookAndFeel::inkMuted);
-        g.drawText("OUT", static_cast<int>(box.getRight() - 32), static_cast<int>(box.getY() + 31.0f), 24, 14, juce::Justification::centredRight);
+        else if (node.id.containsIgnoreCase("looper") || node.id.containsIgnoreCase("chord"))
+        {
+            g.setColour(MiMOLookAndFeel::inkMuted);
+            g.drawText("OUT", static_cast<int>(box.getRight() - 32), static_cast<int>(box.getY() + 21.0f), 24, 14, juce::Justification::centredRight);
+        }
     }
 
     // Fase 8.1: Analog Tape Looper con bobine magnetiche rotanti e trasporto completo

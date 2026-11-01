@@ -512,7 +512,10 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
                                            (node.id.containsIgnoreCase("drum") && !node.id.startsWithIgnoreCase("drum-voice-")));
                 if (isFullDrumKit)
                 {
-                    // Fase 10.2 & 10.3: 5 Pin Jack TRIG dedicati sul Kit Batteria Grande + Ingresso MIDI IN
+                    // Presa Strumento (Pallino Rosso) in alto a sinistra + 5 Pin Jack TRIG dedicati + Ingresso MIDI IN
+                    pins.push_back({ node.id, "inst:in", false, false, MiMOLookAndFeel::crayonCherry,
+                                     { node.pos.x, node.pos.y + 18.0f }, { -1.0f, 0.0f },
+                                     MiMOLookAndFeel::PinShapeType::AudioCircle });
                     static const char* drumPinIds[5] = { "trigger:kick", "trigger:snare", "trigger:clap", "trigger:hat", "trigger:tom" };
                     for (int d = 0; d < 5; ++d)
                     {
@@ -523,23 +526,20 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
                     pins.push_back({ node.id, "midi:in", false, false, MiMOLookAndFeel::crayonCyan,
                                      { node.pos.x, node.pos.y + 166.0f }, { -1.0f, 0.0f },
                                      MiMOLookAndFeel::PinShapeType::AudioCircle });
-                    pins.push_back({ node.id, "trigger:in", false, false, juce::Colour(0xFFFF7A18),
-                                     { node.pos.x, node.pos.y + 18.0f }, { -1.0f, 0.0f },
-                                     MiMOLookAndFeel::PinShapeType::TriggerDiamond });
                 }
                 else
                 {
-                    // Fase 10.1 & 10.3: Pin Jack TRIG a Rombo + Ingresso MIDI IN su tutti gli strumenti sonori
+                    // Presa Strumento (Pallino Rosso) sopra a TRIG (Rombo) e MIDI IN (Cerchio Ciano)
+                    pins.push_back({ node.id, "inst:in", false, false, MiMOLookAndFeel::crayonCherry,
+                                     { node.pos.x, node.pos.y + 24.0f }, { -1.0f, 0.0f },
+                                     MiMOLookAndFeel::PinShapeType::AudioCircle });
                     pins.push_back({ node.id, "trigger:in", false, false, juce::Colour(0xFFFF7A18),
-                                     { node.pos.x, node.pos.y + 38.0f }, { -1.0f, 0.0f },
+                                     { node.pos.x, node.pos.y + 52.0f }, { -1.0f, 0.0f },
                                      MiMOLookAndFeel::PinShapeType::TriggerDiamond });
                     pins.push_back({ node.id, "midi:in", false, false, MiMOLookAndFeel::crayonCyan,
-                                     { node.pos.x, node.pos.y + 72.0f }, { -1.0f, 0.0f },
+                                     { node.pos.x, node.pos.y + 80.0f }, { -1.0f, 0.0f },
                                      MiMOLookAndFeel::PinShapeType::AudioCircle });
                 }
-                pins.push_back({ node.id, "audio:out", true, false, MiMOLookAndFeel::fountainInk,
-                                 { node.pos.x + node.size.x, node.pos.y + 38.0f }, { 1.0f, 0.0f },
-                                 MiMOLookAndFeel::PinShapeType::AudioCircle });
             }
         }
         else if (node.type == NodeType::MasterOut)
