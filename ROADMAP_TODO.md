@@ -101,10 +101,13 @@
 ## 🥁 FASE 7: Categorie Strumenti, Voci Percussive Singole & Modulo Canzone/Traccia
 *Obiettivo: Riorganizzare la libreria strumenti in categorie intuitive eliminando i doppioni, consentire la selezione di singole voci percussive oltre al kit intero, e creare un modulo dedicato alla composizione musicale.*
 
-- [ ] **7.1. Riorganizzazione Gerarchica Strumenti & Correzione Contatore Sidebar** `[@HUB @DATA]`
+- [ ] **7.1. Riorganizzazione Gerarchica Strumenti, Nomenclatura Standard & Correzione Contatore Sidebar** `[@HUB @DATA]`
+  - **Nomenclatura Professionale Standardizzata & Intuitiva:** ciascun modulo, voce ed effetto adotta un nome principale uniforme agli standard dell'industria musicale (Ableton, Logic, Eurorack, Roland, Moog, Bitwig), affiancato da un sottotitolo simpatico, chiaro e immediato per il sound design pastello:
+    - *Nome Ufficiale Standard:* immediatamente riconoscibile per produttori e musicisti professionisti (es. *808 Sub Kick*, *Analog Snare*, *Hi-Hat*, *Stereo Clap*, *PolyBLEP VA Synth*, *Tape Looper*, *Step Sequencer*, *Chord Machine*, *Moog Ladder Filter*, *ZDF SVF*, *Tape Echo*, *FDN Reverb*).
+    - *Sottotitolo Intuitivo & Tag di Ricerca:* descrizione amichevole (es. *"Grancassa profonda da club"*, *"Rullante vintage cordiera"*, *"Registratore a bobine continuo"*), con supporto per la ricerca rapida per sinonimi.
   - Allineamento alla Sezione 1 di `01_CATALOGO_MODULI_DSP.md` con categorie ben distinte:
     - 🥁 **Percussioni & Batteria** (Kit completo unificato + Voci singole discrete)
-    - 🎹 **Tastiere & Corde Acustiche** (Warm Felt Piano, Carillon a Manovella)
+    - 🎹 **Tastiere & Corde Acustiche** (Warm Felt Piano, Carillon / Music Box)
     - 🎛️ **Sintetizzatori & Elettronica** (Virtual Analog PolyBLEP, Spatial Theremin 3D, Wavetable Lead)
     - 🌿 **Modellazione Fisica & Etnica** (Kalimba & Acoustic Pluck Karplus-Strong, Resonant Woodblocks)
   - Correzione del contatore visualizzato nell'header (eliminazione del disallineamento `STRUMENTI (6)` con 8 elementi visibili e rimozione definitiva di doppioni).

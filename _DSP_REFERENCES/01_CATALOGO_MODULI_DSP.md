@@ -19,6 +19,11 @@ A seguito della modularizzazione di MiMO Hub, ogni modulo dell'ecosistema deve s
    - I suoni non passano dentro catene fisse globali. Ogni nodo sul canvas corrisponde a un'istanza autonoma derivata da `mimo::audio::NodeAudioProcessor`. I cavi audio deviano e sommano i singoli buffer in modo discreto e isolato.
 5. **Supporto Sub-Canvas (Doppio Click / TAB) & Macro Preset:**
    - Ogni modulo complesso può essere aperto nel Sub-Canvas per ispezionare, personalizzare o ricablare i suoi micro-componenti interni (oscillatori, filtri ZDF, inviluppi, delay), con pulsanti di testata per `[Salva]`, `[Salva Copia]` e `[Ripristina Preset Originario]`.
+6. **Nomenclatura Professionale Standard & Sottotitoli Intuitivi:**
+   - Ciascun elemento presenta una **tripla identità strutturata**:
+     1. *Nome Standard di Settore:* Termine universale riconosciuto in qualsiasi DAW o sintetizzatore professionale (Ableton, Logic, Bitwig, Roland, Moog, Eurorack) per non disorientare mai chi produce (es. *808 Sub Kick*, *Analog Snare*, *Hi-Hat*, *PolyBLEP VA Synth*, *Tape Looper*, *Step Sequencer*, *Chord Machine*, *ZDF SVF*, *Moog Ladder 24dB*, *Tape Echo*, *FDN Reverb*).
+     2. *Sottotitolo Simpatico & Intuitivo:* Descrizione amichevole e immediata nello stile flat pastello di MiMO (es. *"Grancassa profonda da club"*, *"Rullante vintage con cordiera"*, *"Registratore a bobine continuo"*).
+     3. *Tag di Ricerca & Sinonimi:* Chi cerca "Cassa", "Kick" o "808", oppure "Filtro", "SVF" o "Ladder", trova sempre al primo colpo il modulo corrispondente.
 
 ---
 
