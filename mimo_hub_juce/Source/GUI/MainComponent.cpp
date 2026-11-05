@@ -184,6 +184,7 @@ void MainComponent::audioDeviceIOCallbackWithContext (const float* const* inputC
 
         if (isMicInCanvas())
         {
+            audioEngine.pushMicrophoneAudio(monoIn, numSamples);
             audioEngine.setModulation("hw-mic", "pitch", pres.normalizedCv);
             audioEngine.setModulation("hw-mic", "env", pres.envelopeCv);
             audioEngine.setModulation("hw-mic", "gate", (level >= micThresholdAtomic.load()) ? 1.0f : 0.0f);

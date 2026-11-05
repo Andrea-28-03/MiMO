@@ -39,6 +39,38 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
                     modVal = comp.realMicVelocity.load();
                 else if (c.sourcePinId == "mod:press")
                     modVal = comp.realMicLevel.load();
+                else if (c.sourcePinId == "mod:pitch" || c.sourcePinId == "cv:pitch")
+                    modVal = comp.micDetectedPitchCv.load();
+                else if (c.sourcePinId == "mod:env" || c.sourcePinId == "mod:envelope")
+                    modVal = comp.micDynamicEnvelope.load();
+                else if (c.sourcePinId == "mod:gate")
+                    modVal = (comp.realMicLevel.load() >= comp.micThresholdAtomic.load()) ? 1.0f : 0.0f;
+            }
+            else if (srcNode->id == "hw-drum")
+            {
+                if (c.sourcePinId == "mod:vel" || c.sourcePinId.startsWith("mod:piezo_vel_"))
+                    modVal = comp.synthHitVelocity.load();
+            }
+            else if (srcNode->id.startsWith("hw-midi-keyboard"))
+            {
+                if (c.sourcePinId == "cv:pitch" || c.sourcePinId == "mod:pitch")
+                    modVal = 0.5f;
+                else if (c.sourcePinId == "mod:vel")
+                    modVal = 0.85f;
+                else if (c.sourcePinId == "mod:gate")
+                    modVal = 1.0f;
+            }
+            else if (srcNode->id.startsWith("hw-midi-controller"))
+            {
+                for (int i = 0; i < 4; ++i)
+                {
+                    if (c.sourcePinId == "mod:cc" + juce::String(i + 1))
+                    {
+                        if (i < static_cast<int>(srcNode->directParams.size()))
+                            modVal = srcNode->directParams[static_cast<size_t>(i)].getNormalized();
+                        break;
+                    }
+                }
             }
             else if (srcNode->isIntegratedCamera || srcNode->id == "hw-webcam" || srcNode->id == "hw-eye")
             {

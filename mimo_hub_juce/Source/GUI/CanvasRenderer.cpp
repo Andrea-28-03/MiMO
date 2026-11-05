@@ -20,12 +20,15 @@ void CanvasRenderer::paintStudioCanvas(juce::Graphics& g, MainComponent& comp)
     // 2. Cavo in fase di disegno a mano libera
     paintLiveCable(g, comp);
 
-    // 3. Disegna tutti i Nodi del Canvas
+    // 3. Disegna ciascun Nodo del Canvas seguito immediatamente dai suoi Pin (Z-Index Rigoroso & Occlusione, Task 12.1.5)
     for (const auto& node : comp.nodes)
+    {
         paintCanvasNode(g, comp, node);
+        paintPinsForNode(g, comp, allPins, node.id);
+    }
 
-    // 4. Disegna i Pin di Connessione con forme, color coding e animazioni
-    paintPins(g, comp, allPins);
+    // 4. Selezione Multipla Lasso Pastello
+    paintMarqueeSelection(g, comp);
 
     // 5. Tendine interattive per la selezione diretta di Webcam / Microfono
     paintCanvasDropdowns(g, comp);
@@ -164,7 +167,7 @@ void CanvasRenderer::paintLiveCable(juce::Graphics& g, MainComponent& comp)
     }
 }
 
-void CanvasRenderer::paintPins(juce::Graphics& g, MainComponent& comp, const std::vector<PinHit>& allPins)
+void CanvasRenderer::paintPinsForNode(juce::Graphics& g, MainComponent& comp, const std::vector<PinHit>& allPins, const juce::String& nodeId)
 {
     const int trigSrc = comp.lastTriggerSourceCode.load();
     const float pulseVal = comp.triggerPulseAlpha.load();
@@ -172,6 +175,9 @@ void CanvasRenderer::paintPins(juce::Graphics& g, MainComponent& comp, const std
 
     for (const auto& pin : allPins)
     {
+        if (pin.nodeId != nodeId)
+            continue;
+
         const float r = (pin.shapeType == MiMOLookAndFeel::PinShapeType::TriggerDiamond) ? 7.5f : (pin.isMod ? 6.5f : 6.0f);
         const bool isHovered = (comp.hasHoveredPin && comp.hoveredPinNodeId == pin.nodeId && comp.hoveredPinId == pin.pinId);
         const bool isSelected = (comp.selectedPinNodeId == pin.nodeId && comp.selectedPinId == pin.pinId);
@@ -224,21 +230,12 @@ void CanvasRenderer::paintPins(juce::Graphics& g, MainComponent& comp, const std
         MiMOLookAndFeel::drawPinJack(g, pin.worldPos, r, pin.shapeType, pin.colour,
                                      isHovered, isSelected, isValidTarget, isFiring);
     }
+}
 
-    // 5. Riquadro di Selezione Multipla Lasso Pastello (Task 1.1)
-    if (comp.dragMode == MainComponent::DragMode::LassoSelection)
-    {
-        const auto lasso = comp.getLassoWorldRect();
-        g.setColour(MiMOLookAndFeel::crayonCyan.withAlpha(0.18f));
-        g.fillRect(lasso);
-
-        g.setColour(MiMOLookAndFeel::crayonCyan.withAlpha(0.85f));
-        const float dashPattern[2] = { 6.0f, 4.0f };
-        g.drawDashedLine(juce::Line<float>(lasso.getTopLeft(), lasso.getTopRight()), dashPattern, 2, 1.6f);
-        g.drawDashedLine(juce::Line<float>(lasso.getTopRight(), lasso.getBottomRight()), dashPattern, 2, 1.6f);
-        g.drawDashedLine(juce::Line<float>(lasso.getBottomRight(), lasso.getBottomLeft()), dashPattern, 2, 1.6f);
-        g.drawDashedLine(juce::Line<float>(lasso.getBottomLeft(), lasso.getTopLeft()), dashPattern, 2, 1.6f);
-    }
+void CanvasRenderer::paintPins(juce::Graphics& g, MainComponent& comp, const std::vector<PinHit>& allPins)
+{
+    for (const auto& node : comp.nodes)
+        paintPinsForNode(g, comp, allPins, node.id);
 }
 
 void CanvasRenderer::paintCanvasDropdowns(juce::Graphics& g, MainComponent& comp)
@@ -534,7 +531,19 @@ void CanvasRenderer::paintNestedModal(juce::Graphics& g, MainComponent& comp, co
 
 void CanvasRenderer::paintMarqueeSelection(juce::Graphics& g, MainComponent& comp)
 {
-    juce::ignoreUnused(g, comp);
+    if (comp.dragMode == MainComponent::DragMode::LassoSelection)
+    {
+        const auto lasso = comp.getLassoWorldRect();
+        g.setColour(MiMOLookAndFeel::crayonCyan.withAlpha(0.18f));
+        g.fillRect(lasso);
+
+        g.setColour(MiMOLookAndFeel::crayonCyan.withAlpha(0.85f));
+        const float dashPattern[2] = { 6.0f, 4.0f };
+        g.drawDashedLine(juce::Line<float>(lasso.getTopLeft(), lasso.getTopRight()), dashPattern, 2, 1.6f);
+        g.drawDashedLine(juce::Line<float>(lasso.getTopRight(), lasso.getBottomRight()), dashPattern, 2, 1.6f);
+        g.drawDashedLine(juce::Line<float>(lasso.getBottomRight(), lasso.getBottomLeft()), dashPattern, 2, 1.6f);
+        g.drawDashedLine(juce::Line<float>(lasso.getBottomLeft(), lasso.getTopLeft()), dashPattern, 2, 1.6f);
+    }
 }
 
 bool CanvasRenderer::handleNestedModalMouseDown(MainComponent& comp, const juce::Point<float>& pt)

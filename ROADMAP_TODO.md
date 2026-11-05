@@ -236,6 +236,76 @@
 
 ---
 
+## 🎨 FASE 11: Color Coded Routing Gerarchico & Riprogettazione Sub-Canvas a Nodi
+*Obiettivo: Dare una funzione semantica e gerarchica al colore per categoria e sottocategoria, e trasformare il Sub-Canvas (TAB) in un ambiente chiaro con nodi, porte visibili e descrizioni intuitive.*
+
+- [x] **11.1. Color Coding Semantico e Gerarchico delle Categorie (Palette Funzionale)** `[@HUB @DATA]`
+  - Assegnazione di una famiglia colore identificativa distinta per ciascuna macro-categoria:
+    - 🎛️ **Strumenti Sonori:** Tonalità Terracotta / Rame / Ambra calda (con gradiente gerarchico: radice scura per Drum Kit e sfumature più chiare per synth, tastiere, acustici).
+    - 🌊 **Effetti & Filtri:** Tonalità Verde Salvia / Menta / Petrolio (con gradiente: filtri scuri, modulazioni medie, riverberi/delay eterei).
+    - 🎚️ **Utility & Controllo:** Tonalità Ocra / Giallo Senape / Zafferano caldo (con gradiente: clock scuro, sequencer medio, LFO e chord gen chiari).
+    - 🔌 **Moduli Hardware (MiMO Core, Mic, Cam, Piezo):** Tonalità Blu Ardesia / Notte / Grafite.
+  - Le sottocartelle e i singoli preset all'interno di ciascuna categoria derivano il colore partendo da una base cromatica più satura/scura per la radice e degradando armoniosamente per i componenti figli.
+- [x] **11.2. Riprogettazione Grafica & Didattica del Sub-Canvas (Tasto TAB)** `[@HUB @AUDIO @STANDARDS]`
+  - Sostituzione della visualizzazione astratta con un vero e proprio **micro-grafo a nodi visuali pastello**:
+    - Ciascun blocco interno (Oscillatore, Filtro ZDF, Inviluppo, Saturatore, Delay) diventa un micro-nodo con titolo chiaro, badge esplicativo (es. *"OSC PolyBLEP - Genera onda a dente di sega antirumore"*, *"SVF ZDF - Taglio frequenze a 12dB"*).
+    - Nodi provvisti di veri pin di ingresso e uscita (`audio:in`, `audio:out`, `cv:cut`, `gate:in`) collegati da fili visibili per comprendere istantaneamente il percorso del segnale.
+    - Tooltip didattici o didascalia descrittiva che spiega esattamente cosa fa ogni blocco della catena.
+
+---
+
+## 🎯 FASE 12: Refinement UX/UI da Specifica Utente & Nuovi Moduli Core
+*Sorgente Ufficiale: Documento "Componenti che vorrei implementare" (Pagine 1-4).*
+
+### 🛠️ 12.1. Regole Generali di Workflow & Routing Canvas
+- [x] **12.1.1. Auto-Connessione Ordinata al Modulo MiMO Core:** `[@HUB @LOGIC]`
+  - Quando si trascina un nuovo modulo sul canvas, si collega automaticamente al primo nodo libero disponibile di MiMO Core in ordine crescente (es. In 1, poi In 2, In 3...). Se tutte le prese sono occupate, il modulo viene lasciato scollegato.
+- [x] **12.1.2. Tasto Mute/Bypass con Pallino LED e Shortcut Tastiera `M`:** `[@HUB @AUDIO]`
+  - Ogni card sul canvas possiede un pallino/LED sulla sinistra subito prima del titolo del modulo.
+  - Cliccando sul pallino (o selezionando la card e premendo il tasto `M`), il modulo entra in stato **Mute/Bypass**:
+    - La grafica dell'intera card si desatura e diventa più grigia/opaca.
+    - Il processing audio viene bypassato a 0% CPU.
+- [x] **12.1.3. Disaccoppiamento Strumenti Automatici (Modularità Rigorosa):** `[@AUDIO @HUB]`
+  - Eliminare gli strumenti sintetici pre-applicati forzatamente all'interno dei moduli.
+  - I moduli di controllo/input generano suono solo ed esclusivamente se uno strumento sonoro è collegato al nodo `strumento:out`.
+- [x] **12.1.4. Pulizia Sidebar Destra (Rimozione Pulsanti Ridondanti):** `[@HUB]`
+  - Eliminare i pulsanti interni (`[ON] Canvas`, `[+ Aggiungi]`, `Opzioni`) dalle card visualizzate nella barra laterale destra, lasciando le schede pulite, minimali e pronte al drag-and-drop.
+- [x] **12.1.5. Mascheramento Occlusione Perfetta (Z-Index Rigoroso tra Card):** `[@HUB]`
+  - Risolvere il problema grafico per cui le porte o i controlli di una card sottostante trapelano o si vedono attraverso la card sovrastante quando vengono sovrapposte. Ciascuna card deve disegnare un background 100% opaco che occlude completamente gli elementi con Z-Index inferiore.
+
+### 🔌 12.2. Moduli Hardware & Canzone Specificati
+- [x] **12.2.1. Modulo Batteria Piezo a Fisarmonica (Auto-Resize Dinamico):** `[@HARDWARE @HUB @AUDIO]`
+  - Selettore pad piezo in testata: pulsanti `[1]`, `[2]`, `[+]` per aggiungere/rimuovere ingressi piezo.
+  - Il contorno (outline) e l'altezza della card si allungano o accorciano fluidamente in base al numero di piezo attivi.
+  - Per ciascun Pad:
+    - Pulsante `[TEST]` per simulare il colpo.
+    - Connettore `TRIG` principale (a rombo) per pilotare uno strumento.
+    - Menu a tendina collassabile/espandibile che svela i due connettori modulatori dedicati (a triangolo):
+      1. `Velocità Dinamica` (estratta dall'intensità del colpo).
+      2. `Audio RAW` (segnale acustico puro del microfono piezoelettrico).
+    - Cliccando sul pulsante verde del pad lo si rimuove e la lista si compatta o riordina fluidamente.
+- [x] **12.2.2. Fix Pin I/O Modulo Microfono:** `[@AUDIO @HARDWARE]`
+  - Diagnosticare e ripristinare il corretto routing di tutti i pin del modulo Microfono (`audio:out`, `cv:pitch`, `mod:envelope`), assicurando che non sia operativo solo il pin `TRIG`.
+- [x] **12.2.3. Modulo Tastiera MIDI Esterna (es. Casiotone USB/DIN):** `[@COMMS @AUDIO @HUB]`
+  - Modulo di interfaccia MIDI per connettere tastiere MIDI USB o convertitori hardware.
+  - Riceve messaggi Note On/Off, Velocity e Pitch Bend, esponendo uscite `note:out` (pitch + gate) e `velocity:out` per suonare qualsiasi strumento o catena di effetti collegata a valle.
+- [x] **12.2.4. Modulo Controller MIDI (Fader & Knob Box):** `[@COMMS @HUB]`
+  - Modulo dedicato alla mappatura di controller fisici esterni (knob, fader, pad) verso i parametri macro del canvas.
+- [x] **12.2.5. Modulo Libero / Sub-Master Canzone:** `[@AUDIO @LOGIC @HUB]`
+  - Modulo autonomo rinominabile (es. "Strofa", "Ritornello", "Sub-Mix 1") con collegamento diretto al Master di MiMO per strutturare e arrangiare brani completi in sezioni indipendenti.
+
+### 🌀 12.3. Nuova Suite Sequencer Avanzati
+- [x] **12.3.1. Sequencer Circolare Poliritmico (Stile Bespoke `circlesequencer`):** `[@LOGIC @HUB @AUDIO]`
+  - 4 anelli concentrici colorati pastello con scansione radiale rotante a lancetta.
+  - Controlli per ciascun anello: numero di divisioni/step, offset di fase, nota/pitch e trigger.
+  - Uscite trigger indipendenti per ciascun anello poliritmico.
+- [x] **12.3.2. Drum Sequencer a Griglia:** `[@LOGIC @HUB]`
+  - Sequencer dedicato a passi per grancassa, rullante, clap e hi-hat con controllo velocity per step.
+- [x] **12.3.3. Note Canvas / Piano Roll Libero:** `[@LOGIC @HUB]`
+  - Modulo con canvas a note per disegnare melodie e pattern liberi.
+
+---
+
 ## 📊 Matrice di Auto-Routing Agenti Autonomo
 
 | Tipologia di Task / File Coinvolto | Agenti Responsabili Primari | Regole Architetturali Applicate |

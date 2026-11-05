@@ -23,6 +23,9 @@ public:
     static void handleDragStart(MainComponent& comp, const juce::MouseEvent& e);
     static void handleDragging(MainComponent& comp, const juce::MouseEvent& e);
     static void handleDragEnd(MainComponent& comp, const juce::MouseEvent& e);
+
+    // Auto-Routing Ordinato MiMO Core (Fase 12.1.1)
+    static void autoConnectModuleToFirstFreeMimoPort(MainComponent& comp, const juce::String& sourceNodeId);
 };
 
 } // namespace mimo

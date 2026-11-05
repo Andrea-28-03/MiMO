@@ -58,15 +58,19 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
     const juce::Colour colUtilLfo   = juce::Colour(0xFF9A6644); // Marrone/Ocra LFO CV (fedele allo screenshot)
 
     utilityCatalog = {
-        { "track-node",           "Composizione & Tracce", "Traccia Canzone / Pattern", "Faust", "Hub Strumenti Rinominabile con Sequencer 8-Step Integrato",   colUtilTrack, false, false, {} },
-        { "ut-looper-tape",       "Looper & Performance",  "Analog Tape Looper",        "Faust", "Registratore Magnetico a Bobine Rotanti (Rec/Play/Dub/Rev)", colUtilLoop,  false, false, {} },
-        { "util-step-sequencer",  "Sequencer & Ritmo",     "Step Sequencer 8/16",       "Faust", "Sequencer Melodico e Ritmico a 8/16 Step con Swing & Gate",  colUtilSeq,   false, false, {} },
-        { "util-arpeggiator",     "Sequencer & Ritmo",     "Arpeggiatore Espressivo",   "Faust", "Arpeggiatore Sincronizzato (Up, Down, Up/Down, Random)",     colUtilSeq.brighter(0.08f), false, false, {} },
-        { "util-chord-generator", "Armonia & Accordi",     "Chord Machine Polifonica",  "Faust", "Generatore di Accordi a 4 Voci (Maj7, Min7, Dom7, Sus4)",    colUtilHarm,  false, false, {} },
-        { "util-master-clock",    "Clock & Trasporto",     "Master Clock & Tap Tempo",  "Faust", "Generatore BPM Globale con Divisioni 1x, 2x, 4x e Sync",     colUtilTrack.brighter(0.06f), false, false, {} },
-        { "ut-scale-lock",        "Armonia & Accordi",     "Smart Scale Quantizer",     "Faust", "Quantizzatore Intonazione CV in Tempo Reale su Scale Modali",colUtilHarm.brighter(0.10f), false, false, {} },
-        { "mod-env-follower",     "Modulatori CV",         "Dynamic Envelope Follower", "Faust", "Estrattore d'Inviluppo Dinamico Audio-to-CV (Peak & RMS)",   colUtilLfo.brighter(0.08f),  false, false, {} },
-        { "mod-lfo-poly",         "Modulatori CV",         "LFO Multi-Onda",            "Faust", "Oscillatore LFO Multi-Forma d'Onda (Sin, Tri, Saw, S&H)",    colUtilLfo,   false, false, {} }
+        { "track-node",                 "Composizione & Tracce", "Traccia Canzone / Pattern",     "Faust", "Hub Strumenti Rinominabile con Sequencer 8-Step Integrato",   colUtilTrack, false, false, {} },
+        { "node-submaster",             "Composizione & Tracce", "Sub-Master Canzone",            "Faust", "Mixer di Sezione Stereo con Volume, Mute e Pan",             colUtilTrack.brighter(0.08f), false, false, {} },
+        { "ut-looper-tape",             "Looper & Performance",  "Analog Tape Looper",            "Faust", "Registratore Magnetico a Bobine Rotanti (Rec/Play/Dub/Rev)", colUtilLoop,  false, false, {} },
+        { "util-circle-sequencer",      "Sequencer & Ritmo",     "Sequencer Circolare Radiale",   "Faust", "4 Anelli Poliritmici Concentrici con Lancetta e Trigger Out",colUtilSeq.darker(0.05f), false, false, {} },
+        { "util-drum-grid-sequencer",   "Sequencer & Ritmo",     "Drum Sequencer a Griglia",      "Faust", "16 Step Drum Machine con 4 Tracce Indipendenti",             colUtilSeq,   false, false, {} },
+        { "util-step-sequencer",        "Sequencer & Ritmo",     "Step Sequencer 8/16",           "Faust", "Sequencer Melodico e Ritmico a 8/16 Step con Swing & Gate",  colUtilSeq.brighter(0.06f), false, false, {} },
+        { "util-piano-roll",            "Sequencer & Ritmo",     "Piano Roll Libero",             "Faust", "Canvas Melodico a 16 Step con Tasti e Pitch CV",             colUtilSeq.brighter(0.12f), false, false, {} },
+        { "util-arpeggiator",           "Sequencer & Ritmo",     "Arpeggiatore Espressivo",       "Faust", "Arpeggiatore Sincronizzato (Up, Down, Up/Down, Random)",     colUtilSeq.brighter(0.18f), false, false, {} },
+        { "util-chord-generator",       "Armonia & Accordi",     "Chord Machine Polifonica",      "Faust", "Generatore di Accordi a 4 Voci (Maj7, Min7, Dom7, Sus4)",    colUtilHarm,  false, false, {} },
+        { "util-master-clock",          "Clock & Trasporto",     "Master Clock & Tap Tempo",      "Faust", "Generatore BPM Globale con Divisioni 1x, 2x, 4x e Sync",     colUtilTrack.brighter(0.06f), false, false, {} },
+        { "ut-scale-lock",              "Armonia & Accordi",     "Smart Scale Quantizer",         "Faust", "Quantizzatore Intonazione CV in Tempo Reale su Scale Modali",colUtilHarm.brighter(0.10f), false, false, {} },
+        { "mod-env-follower",           "Modulatori CV",         "Dynamic Envelope Follower",     "Faust", "Estrattore d'Inviluppo Dinamico Audio-to-CV (Peak & RMS)",   colUtilLfo.brighter(0.08f),  false, false, {} },
+        { "mod-lfo-poly",               "Modulatori CV",         "LFO Multi-Onda",                "Faust", "Oscillatore LFO Multi-Forma d'Onda (Sin, Tri, Saw, S&H)",    colUtilLfo,   false, false, {} }
     };
 
     effectCatalog.clear();

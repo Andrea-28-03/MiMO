@@ -199,6 +199,12 @@ public:
         return false;
     }
 
+    std::vector<std::shared_ptr<GraphNode>> getGraphNodesSnapshot() const
+    {
+        const std::lock_guard<std::mutex> lock(graphMutex);
+        return graphNodes;
+    }
+
     float getNodePeak(const juce::String& nodeId) const
     {
         const std::lock_guard<std::mutex> lock(graphMutex);
@@ -367,6 +373,21 @@ public:
         {
             for (const auto& target : targets) triggerInstrument(target.nodeId, target.voiceIdx, velocity);
         }
+    }
+
+    // ========================================================================
+    // Streaming Audio Microfono Live Lock-Free (Fase 12.2.2)
+    // ========================================================================
+    void pushMicrophoneAudio(const float* monoIn, int numSamples) noexcept
+    {
+        if (monoIn == nullptr || numSamples <= 0) return;
+        int wr = micRingWriteIndex.load(std::memory_order_relaxed);
+        for (int i = 0; i < numSamples; ++i)
+        {
+            micRingBuffer[static_cast<size_t>(wr % micRingBufferSize)] = monoIn[i];
+            wr++;
+        }
+        micRingWriteIndex.store(wr, std::memory_order_release);
     }
 
     // ========================================================================
@@ -558,6 +579,71 @@ public:
                     const bool p4 = clk->pullPulse4x();
                     firedTrig = p1 || p2 || p4;
                 }
+                else if (auto* cs = dynamic_cast<dsp::CircleSequencerNode*>(node->processor.get()))
+                {
+                    for (int r = 0; r < 4; ++r)
+                    {
+                        if (cs->pullRingTrigger(r))
+                        {
+                            const juce::String rPin = "trigger:ring" + juce::String(r + 1);
+                            for (const auto& route : activeRoutes)
+                            {
+                                if (route.sourceNodeId == node->id && route.sourcePinId == rPin)
+                                {
+                                    for (auto& target : graphNodes)
+                                    {
+                                        if (target->id == route.targetNodeId && target->processor != nullptr)
+                                        {
+                                            int voiceIdx = 0;
+                                            if (route.targetPinId == "trigger:snare") voiceIdx = 1;
+                                            else if (route.targetPinId == "trigger:hat") voiceIdx = 2;
+                                            else if (route.targetPinId == "trigger:tom") voiceIdx = 3;
+                                            else if (route.targetPinId == "trigger:clap") voiceIdx = 4;
+                                            target->processor->trigger(voiceIdx, 0.90f);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                else if (auto* ds = dynamic_cast<dsp::DrumGridSequencerNode*>(node->processor.get()))
+                {
+                    static const char* trkPins[] = { "trigger:kick", "trigger:snare", "trigger:clap", "trigger:hat" };
+                    static const int trkVoices[] = { 0, 1, 4, 2 };
+                    for (int t = 0; t < 4; ++t)
+                    {
+                        if (ds->pullTrackTrigger(t))
+                        {
+                            for (const auto& route : activeRoutes)
+                            {
+                                if (route.sourceNodeId == node->id && route.sourcePinId == trkPins[t])
+                                {
+                                    for (auto& target : graphNodes)
+                                    {
+                                        if (target->id == route.targetNodeId && target->processor != nullptr)
+                                        {
+                                            int voiceIdx = trkVoices[t];
+                                            if (route.targetPinId == "trigger:snare") voiceIdx = 1;
+                                            else if (route.targetPinId == "trigger:hat") voiceIdx = 2;
+                                            else if (route.targetPinId == "trigger:tom") voiceIdx = 3;
+                                            else if (route.targetPinId == "trigger:clap") voiceIdx = 4;
+                                            target->processor->trigger(voiceIdx, 0.92f);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                else if (auto* pr = dynamic_cast<dsp::PianoRollNode*>(node->processor.get()))
+                {
+                    if (pr->pullTrigger())
+                    {
+                        firedTrig = true;
+                        trigPitchCv = pr->getCurrentPitchCv();
+                    }
+                }
 
                 if (firedTrig)
                 {
@@ -621,6 +707,24 @@ public:
             juce::FloatVectorOperations::clear(hw->bufferL.data(), safeSamples);
             juce::FloatVectorOperations::clear(hw->bufferR.data(), safeSamples);
             if (hw->isBypassed.load()) continue; // Mute attivo su Traccia / Modulo Hardware
+
+            if (hw->id == "hw-mic" || hw->id == "mic")
+            {
+                // Streaming Audio RAW del Microfono nel buffer DSP (Fase 12.2.2)
+                int wr = micRingWriteIndex.load(std::memory_order_acquire);
+                int rd = micRingReadIndex.load(std::memory_order_relaxed);
+                int available = wr - rd;
+                if (available > micRingBufferSize) rd = wr - micRingBufferSize;
+                const int count = std::min(safeSamples, std::max(0, wr - rd));
+                for (int i = 0; i < count; ++i)
+                {
+                    const float s = micRingBuffer[static_cast<size_t>(rd % micRingBufferSize)];
+                    hw->bufferL[static_cast<size_t>(i)] = s;
+                    hw->bufferR[static_cast<size_t>(i)] = s;
+                    rd++;
+                }
+                micRingReadIndex.store(rd, std::memory_order_release);
+            }
 
             // Se la Traccia ha un StepSequencer interno attivo, fallo avanzare e triggerare gli strumenti collegati
             if (auto* trkSeq = dynamic_cast<dsp::StepSequencerNode*>(hw->processor.get()))
@@ -816,13 +920,7 @@ public:
             }
         }
 
-        // Fallback di riserva se il canvas non ha strumenti attivi
-        if (graphNodes.empty() || nodesSummedToMaster == 0)
-        {
-            drumKit.renderNextBlock(outL, outR, safeSamples, 1.0f);
-            synthVoice.setMacroControls(filterCutoffHz.load(), filterReso.load(), 0.35f);
-            synthVoice.renderNextBlock(outL, outR, safeSamples, 0.95f);
-        }
+        // Fase 12.1.3: Disaccoppiamento Rigoroso (Zero suoni automatici forzati senza strumento collegato)
 
         // 5. Guadagno Master & Soft Limiter Anti-Clipping Tanh (Udo Zölzer)
         const float mg = masterGain.load();
@@ -905,7 +1003,13 @@ private:
             return drm;
         }
 
-        // 2. Moduli Traccia Canzone / Sequencer / Arpeggiatore / Accordi / Master Clock (Fase 7.3 & Fase 8)
+        // 2. Moduli Traccia Canzone / Sequencer / Arpeggiatore / Accordi / Master Clock (Fase 7.3, Fase 8 & Fase 12.3)
+        if (id.startsWithIgnoreCase("util-circle-sequencer") || full.contains("circle"))
+            return std::make_unique<dsp::CircleSequencerNode>();
+        if (id.startsWithIgnoreCase("util-drum-grid-sequencer") || full.contains("drum grid") || full.contains("drum-grid"))
+            return std::make_unique<dsp::DrumGridSequencerNode>();
+        if (id.startsWithIgnoreCase("util-piano-roll") || full.contains("piano roll") || full.contains("piano-roll"))
+            return std::make_unique<dsp::PianoRollNode>();
         if (id.startsWithIgnoreCase("track-node") || id.startsWithIgnoreCase("util-step-sequencer") || full.contains("sequencer"))
             return std::make_unique<dsp::StepSequencerNode>();
         if (id.startsWithIgnoreCase("util-arpeggiator") || full.contains("arpeggiat"))
@@ -992,6 +1096,12 @@ private:
 
     std::atomic<float> reverbRoomSize { 65.0f };
     std::atomic<float> reverbWetMix { 25.0f };
+
+    // Buffer Lock-Free Streaming Microfono (Fase 12.2.2)
+    static constexpr int micRingBufferSize = 8192;
+    std::array<float, micRingBufferSize> micRingBuffer {};
+    std::atomic<int> micRingWriteIndex { 0 };
+    std::atomic<int> micRingReadIndex { 0 };
 };
 
 } // namespace mimo::audio

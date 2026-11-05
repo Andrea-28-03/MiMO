@@ -9,6 +9,40 @@
 namespace mimo
 {
 
+void CanvasInteraction::autoConnectModuleToFirstFreeMimoPort(MainComponent& comp, const juce::String& sourceNodeId)
+{
+    // Fase 12.1.1: Auto-Connessione Ordinata al Modulo MiMO Core (In 1..5 in ordine crescente)
+    for (const auto& c : comp.cables)
+    {
+        if (c.sourceNodeId == sourceNodeId && c.sourcePinId == "audio:out")
+            return;
+    }
+
+    for (int i = 1; i <= 5; ++i)
+    {
+        const juce::String targetPin = "audio:p" + juce::String(i);
+        bool taken = false;
+        for (const auto& c : comp.cables)
+        {
+            if (c.targetNodeId == "rockpi" && c.targetPinId == targetPin)
+            {
+                taken = true;
+                break;
+            }
+        }
+        if (!taken)
+        {
+            comp.cables.push_back({
+                "c-auto-" + juce::String(juce::Time::getMillisecondCounter()) + "-" + juce::String(rand() % 1000),
+                sourceNodeId, "audio:out",
+                "rockpi", targetPin,
+                false, MiMOLookAndFeel::fountainInk, {}
+            });
+            break;
+        }
+    }
+}
+
 void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEvent& e)
 {
     const auto pt = e.position;
@@ -460,6 +494,8 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                             break;
                         }
                     }
+                    autoConnectModuleToFirstFreeMimoPort(comp, "hw-drum");
+                    comp.syncAudioRoutes();
                 }
                 else if (comp.draggedCatalogItem.id == "integrated-mic")
                 {
@@ -476,6 +512,8 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                             break;
                         }
                     }
+                    autoConnectModuleToFirstFreeMimoPort(comp, "hw-mic");
+                    comp.syncAudioRoutes();
                 }
                 else if (comp.draggedCatalogItem.id == "integrated-webcam" || comp.draggedCatalogItem.id == "integrated-cam")
                 {
@@ -492,6 +530,8 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                             break;
                         }
                     }
+                    autoConnectModuleToFirstFreeMimoPort(comp, "hw-eye");
+                    comp.syncAudioRoutes();
                 }
                 else
                 {
@@ -505,6 +545,8 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                     {
                         auto instNode = comp.createInstrumentNodeFromCatalog(comp.draggedCatalogItem, worldPt - juce::Point<float>{ 115.0f, 60.0f }, comp.fxCounter++);
                         comp.nodes.push_back(instNode);
+                        if (instNode.type == NodeType::HardwareModule)
+                            autoConnectModuleToFirstFreeMimoPort(comp, instNode.id);
                         comp.syncAudioRoutes();
                     }
                 }

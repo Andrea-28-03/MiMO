@@ -4,6 +4,7 @@
 #include "MiMOLookAndFeel.h"
 #include "CanvasRenderer.h"
 #include "MiMOEyeDrawer.h"
+#include "../Audio/Modules/Utilities/AdvancedSequencerUnits.h"
 #include <algorithm>
 
 namespace mimo
@@ -241,22 +242,206 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
             }
             else if (n.id == "hw-drum")
             {
-                // Task 4.4: Selettore Pad Piezo (1 a 5)
+                // Fase 12.2.1: Selettore Pad Piezo [1]..[N] e [+]
                 juce::Rectangle<float> selRow(box.getX() + 12.0f, box.getY() + 46.0f, box.getWidth() - 24.0f, 20.0f);
-                const float padBtnW = 22.0f;
-                for (int p = 0; p < 5; ++p)
+                const float padBtnW = 20.0f;
+                float bx = selRow.getX() + 72.0f;
+                for (int p = 0; p < comp.activePiezoCount; ++p)
                 {
-                    const float bx = selRow.getX() + 72.0f + static_cast<float>(p) * (padBtnW + 4.0f);
                     juce::Rectangle<float> pBtn(bx, selRow.getY() + 1.0f, padBtnW, selRow.getHeight() - 2.0f);
-                    if (pBtn.contains(worldPt)) { comp.activePiezoCount = p + 1; comp.repaint(); return; }
+                    if (pBtn.contains(worldPt))
+                    {
+                        if (comp.activePiezoCount > 1)
+                        {
+                            comp.pushUndoSnapshot();
+                            comp.activePiezoCount--;
+                            if (p < static_cast<int>(n.outputGroups.size()))
+                                n.outputGroups.erase(n.outputGroups.begin() + p);
+                            n.size.y = CanvasGeometry::getNodeCalculatedHeight(n);
+                            comp.syncAudioRoutes();
+                            comp.repaint();
+                            return;
+                        }
+                    }
+                    bx += padBtnW + 4.0f;
                 }
-                float py = box.getY() + 70.0f;
+
+                if (comp.activePiezoCount < 5)
+                {
+                    juce::Rectangle<float> addBtn(bx, selRow.getY() + 1.0f, padBtnW, selRow.getHeight() - 2.0f);
+                    if (addBtn.contains(worldPt))
+                    {
+                        comp.pushUndoSnapshot();
+                        comp.activePiezoCount++;
+                        NodeOutputGroup newGrp;
+                        newGrp.id = "piezo_pad_" + juce::String(comp.activePiezoCount);
+                        newGrp.name = "Pad " + juce::String(comp.activePiezoCount);
+                        newGrp.isExpanded = false;
+                        newGrp.items = {
+                            { "mod:piezo_vel_" + juce::String(comp.activePiezoCount), "Velocità Dinamica", MiMOLookAndFeel::crayonCherry, false, "(verso manopola)" },
+                            { "audio:piezo_raw_" + juce::String(comp.activePiezoCount), "Audio RAW", MiMOLookAndFeel::crayonSage, false, "(audio puro piezo)" }
+                        };
+                        n.outputGroups.push_back(newGrp);
+                        n.size.y = CanvasGeometry::getNodeCalculatedHeight(n);
+                        comp.syncAudioRoutes();
+                        comp.repaint();
+                        return;
+                    }
+                }
+
+                float py = box.getY() + 72.0f;
                 for (int i = 0; i < comp.activePiezoCount; ++i)
                 {
                     juce::Rectangle<float> padRow(box.getX() + 12.0f, py, box.getWidth() - 24.0f, 26.0f);
                     juce::Rectangle<float> testBtn(padRow.getRight() - 50.0f, padRow.getY() + 3.0f, 44.0f, 20.0f);
-                    if (testBtn.contains(worldPt)) { comp.triggerPiezoPad(i, 0.88f); return; }
+                    if (testBtn.contains(worldPt))
+                    {
+                        comp.triggerPiezoPad(i, 0.88f);
+                        return;
+                    }
+                    if (padRow.contains(worldPt))
+                    {
+                        comp.piezoPadExpanded[i] = !comp.piezoPadExpanded[i];
+                        if (i < static_cast<int>(n.outputGroups.size()))
+                            n.outputGroups[static_cast<size_t>(i)].isExpanded = comp.piezoPadExpanded[i];
+                        n.size.y = CanvasGeometry::getNodeCalculatedHeight(n);
+                        comp.repaint();
+                        return;
+                    }
                     py += 28.0f;
+                    if (comp.piezoPadExpanded[i])
+                        py += 50.0f;
+                }
+            }
+            else if (n.id.startsWith("hw-midi-keyboard"))
+            {
+                const float kbdX = box.getX() + 14.0f;
+                const float kbdY = box.getY() + 74.0f;
+                const float kbdW = box.getWidth() - 28.0f;
+                const float kbdH = 50.0f;
+                if (juce::Rectangle<float>(kbdX, kbdY, kbdW, kbdH).contains(worldPt))
+                {
+                    comp.audioEngine.triggerFromSource(n.id, 0, 0.85f);
+                    comp.triggerPulseAlpha.store(1.0f);
+                    comp.lastTriggerSourceCode.store(4);
+                    comp.repaint();
+                    return;
+                }
+            }
+            else if (n.id.startsWith("hw-midi-controller"))
+            {
+                float fy = box.getY() + 48.0f;
+                for (int i = 0; i < 4; ++i)
+                {
+                    juce::Rectangle<float> fRow(box.getX() + 12.0f, fy, box.getWidth() - 24.0f, 22.0f);
+                    if (fRow.contains(worldPt))
+                    {
+                        const float val = juce::jlimit(0.0f, 1.0f, (worldPt.x - (fRow.getX() + 2.0f)) / (fRow.getWidth() - 4.0f));
+                        if (i < static_cast<int>(n.directParams.size()))
+                            n.directParams[static_cast<size_t>(i)].setFromNormalized(val);
+                        comp.audioEngine.setModulation(n.id, "cc" + juce::String(i + 1), val);
+                        comp.repaint();
+                        return;
+                    }
+                    fy += 26.0f;
+                }
+            }
+            else if (n.id.startsWith("util-circle-sequencer"))
+            {
+                const juce::Point<float> center(box.getCentreX() - 16.0f, box.getY() + 160.0f);
+                static const float radii[] = { 90.0f, 68.0f, 48.0f, 28.0f };
+                for (const auto& gn : comp.audioEngine.getGraphNodesSnapshot())
+                {
+                    if (gn->id == n.id)
+                    {
+                        if (auto* cs = dynamic_cast<dsp::CircleSequencerNode*>(gn->processor.get()))
+                        {
+                            for (int r = 0; r < 4; ++r)
+                            {
+                                const float rad = radii[r];
+                                const int numSteps = cs->getRingSteps(r);
+                                for (int s = 0; s < numSteps; ++s)
+                                {
+                                    const float a = (static_cast<float>(s) / static_cast<float>(numSteps)) * juce::MathConstants<float>::twoPi - juce::MathConstants<float>::halfPi;
+                                    const float dotX = center.x + std::cos(a) * rad;
+                                    const float dotY = center.y + std::sin(a) * rad;
+                                    if (std::hypot(worldPt.x - dotX, worldPt.y - dotY) <= 8.0f)
+                                    {
+                                        cs->toggleStep(r, s);
+                                        comp.repaint();
+                                        return;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            else if (n.id.startsWith("util-drum-grid-sequencer"))
+            {
+                const float startX = box.getX() + 52.0f;
+                const float startY = box.getY() + 48.0f;
+                const float cellW = (box.getWidth() - 95.0f) / 16.0f;
+                const float cellH = 24.0f;
+                for (int t = 0; t < 4; ++t)
+                {
+                    const float cy = startY + static_cast<float>(t) * (cellH + 5.0f);
+                    for (int s = 0; s < 16; ++s)
+                    {
+                        const float cx = startX + static_cast<float>(s) * cellW;
+                        juce::Rectangle<float> pad(cx + 1.0f, cy, cellW - 2.0f, cellH);
+                        if (pad.contains(worldPt))
+                        {
+                            for (const auto& gn : comp.audioEngine.getGraphNodesSnapshot())
+                            {
+                                if (gn->id == n.id)
+                                {
+                                    if (auto* ds = dynamic_cast<dsp::DrumGridSequencerNode*>(gn->processor.get()))
+                                    {
+                                        ds->toggleStep(t, s);
+                                        comp.repaint();
+                                        return;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else if (n.id.startsWith("util-piano-roll"))
+            {
+                const float startX = box.getX() + 34.0f;
+                const float startY = box.getY() + 46.0f;
+                const float gridW = box.getWidth() - 65.0f;
+                const float cellW = gridW / 16.0f;
+                const float cellH = 11.5f;
+                for (int r = 0; r < 12; ++r)
+                {
+                    const int noteIdx = 11 - r;
+                    const float ny = startY + static_cast<float>(r) * cellH;
+                    for (int s = 0; s < 16; ++s)
+                    {
+                        const float nx = startX + static_cast<float>(s) * cellW;
+                        juce::Rectangle<float> cell(nx + 0.5f, ny + 0.5f, cellW - 1.0f, cellH - 1.0f);
+                        if (cell.contains(worldPt))
+                        {
+                            for (const auto& gn : comp.audioEngine.getGraphNodesSnapshot())
+                            {
+                                if (gn->id == n.id)
+                                {
+                                    if (auto* pr = dynamic_cast<dsp::PianoRollNode*>(gn->processor.get()))
+                                    {
+                                        pr->toggleNote(noteIdx, s);
+                                        comp.repaint();
+                                        return;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    }
                 }
             }
             else if (n.id.startsWithIgnoreCase("track-node"))
@@ -497,6 +682,17 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
             {
                 comp.selectSingleNode(it->id);
                 CanvasContextMenu::showContextMenu(comp, pt);
+                return;
+            }
+
+            // Task 12.1.2: Click sul Pallino LED Mute/Bypass in testata (a sinistra del titolo)
+            const float ledX = (it->type == NodeType::HardwareModule) ? (box.getX() + 48.0f) : (box.getX() + 8.0f);
+            if (juce::Rectangle<float>(ledX, box.getY() + 9.0f, 16.0f, 16.0f).contains(worldPt))
+            {
+                it->isBypassed = !it->isBypassed;
+                comp.syncAudioRoutes();
+                comp.pushUndoSnapshot();
+                comp.repaint();
                 return;
             }
 
@@ -844,6 +1040,27 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
                 if (n.type != NodeType::RockPiCentral)
                     comp.selectedNodeIds.push_back(n.id);
             if (!comp.selectedNodeIds.empty()) comp.selectedNodeId = comp.selectedNodeIds.back();
+            comp.repaint();
+            return true;
+        }
+    }
+
+    // Task 12.1.2: Tasto Mute/Bypass con Shortcut Tastiera 'M' sui nodi selezionati
+    if (!key.getModifiers().isCtrlDown() && !key.getModifiers().isCommandDown() && (key.getKeyCode() == 'M' || key.getKeyCode() == 'm'))
+    {
+        bool changed = false;
+        for (auto& n : comp.nodes)
+        {
+            if (n.type != NodeType::RockPiCentral && (comp.isNodeSelected(n.id) || n.id == comp.selectedNodeId))
+            {
+                n.isBypassed = !n.isBypassed;
+                changed = true;
+            }
+        }
+        if (changed)
+        {
+            comp.syncAudioRoutes();
+            comp.pushUndoSnapshot();
             comp.repaint();
             return true;
         }

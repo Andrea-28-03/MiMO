@@ -61,6 +61,32 @@ juce::Rectangle<float> CanvasGeometry::worldToScreenRect(juce::Rectangle<float> 
 
 float CanvasGeometry::getNodeCalculatedHeight(const CanvasNode& node)
 {
+    if (node.id.startsWith("hw-midi-keyboard"))
+        return 140.0f;
+    if (node.id.startsWith("hw-midi-controller"))
+        return 165.0f;
+    if (node.id.startsWith("node-submaster"))
+        return 180.0f;
+    if (node.id.startsWith("util-circle-sequencer"))
+        return 285.0f;
+    if (node.id.startsWith("util-drum-grid-sequencer"))
+        return 185.0f;
+    if (node.id.startsWith("util-piano-roll"))
+        return 210.0f;
+
+    if (node.id == "hw-drum")
+    {
+        float h = 80.0f;
+        const int count = !node.outputGroups.empty() ? static_cast<int>(node.outputGroups.size()) : 4;
+        for (int i = 0; i < count; ++i)
+        {
+            h += 28.0f;
+            if (i < static_cast<int>(node.outputGroups.size()) && node.outputGroups[static_cast<size_t>(i)].isExpanded)
+                h += 50.0f;
+        }
+        return std::max(h, 140.0f);
+    }
+
     if (node.type != NodeType::HardwareModule || node.outputGroups.empty())
         return node.size.y;
 
@@ -199,6 +225,80 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
         }
         else if (node.type == NodeType::HardwareModule)
         {
+            if (node.id == "hw-drum")
+            {
+                // Presa verso MiMO
+                pins.push_back({ node.id, "audio:out", true, false,
+                                 MiMOLookAndFeel::fountainInk, { node.pos.x + 29.0f, node.pos.y },
+                                 { 0.0f, -1.0f }, MiMOLookAndFeel::PinShapeType::AudioCircle });
+
+                float py = node.pos.y + 72.0f;
+                const int numPads = !node.outputGroups.empty() ? static_cast<int>(node.outputGroups.size()) : 4;
+                for (int i = 0; i < numPads; ++i)
+                {
+                    const bool isExp = (i < static_cast<int>(node.outputGroups.size())) ? node.outputGroups[static_cast<size_t>(i)].isExpanded : false;
+
+                    pins.push_back({ node.id, "trigger:piezo" + juce::String(i + 1), true, false,
+                                     juce::Colour(0xFFFF7A18), { node.pos.x + node.size.x, py + 13.0f },
+                                     { 1.0f, 0.0f }, MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                    py += 28.0f;
+
+                    if (isExp)
+                    {
+                        pins.push_back({ node.id, "mod:piezo_vel_" + juce::String(i + 1), true, true,
+                                         MiMOLookAndFeel::crayonCherry, { node.pos.x + node.size.x, py + 11.0f },
+                                         { 1.0f, 0.0f }, MiMOLookAndFeel::PinShapeType::ModulationTri });
+                        py += 24.0f;
+
+                        pins.push_back({ node.id, "audio:piezo_raw_" + juce::String(i + 1), true, false,
+                                         MiMOLookAndFeel::crayonSage, { node.pos.x + node.size.x, py + 11.0f },
+                                         { 1.0f, 0.0f }, MiMOLookAndFeel::PinShapeType::AudioCircle });
+                        py += 26.0f;
+                    }
+                }
+                continue;
+            }
+            else if (node.id.startsWith("hw-midi-keyboard"))
+            {
+                pins.push_back({ node.id, "trigger:out", true, false, juce::Colour(0xFFFF7A18),
+                                 { node.pos.x + node.size.x, node.pos.y + 35.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                pins.push_back({ node.id, "note:out", true, false, MiMOLookAndFeel::crayonLilac,
+                                 { node.pos.x + node.size.x, node.pos.y + 58.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::AudioCircle });
+                pins.push_back({ node.id, "cv:pitch", true, true, MiMOLookAndFeel::crayonCyan,
+                                 { node.pos.x + node.size.x, node.pos.y + 80.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
+                pins.push_back({ node.id, "mod:gate", true, true, MiMOLookAndFeel::crayonSage,
+                                 { node.pos.x + node.size.x, node.pos.y + 102.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
+                pins.push_back({ node.id, "mod:vel", true, true, MiMOLookAndFeel::crayonCherry,
+                                 { node.pos.x + node.size.x, node.pos.y + 124.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
+                continue;
+            }
+            else if (node.id.startsWith("hw-midi-controller"))
+            {
+                for (int i = 0; i < 4; ++i)
+                {
+                    pins.push_back({ node.id, "mod:cc" + juce::String(i + 1), true, true,
+                                     MiMOLookAndFeel::crayonPeach,
+                                     { node.pos.x + node.size.x, node.pos.y + 59.0f + static_cast<float>(i) * 26.0f },
+                                     { 1.0f, 0.0f }, MiMOLookAndFeel::PinShapeType::ModulationTri });
+                }
+                continue;
+            }
+            else if (node.id.startsWith("node-submaster"))
+            {
+                pins.push_back({ node.id, "audio:in", false, false, MiMOLookAndFeel::fountainInk,
+                                 { node.pos.x, node.pos.y + node.size.y * 0.5f }, { -1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::AudioCircle });
+                pins.push_back({ node.id, "audio:out", true, false, MiMOLookAndFeel::fountainInk,
+                                 { node.pos.x + node.size.x, node.pos.y + node.size.y * 0.5f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::AudioCircle });
+                continue;
+            }
+
             // Presa fisica di connessione sul bordo superiore del modulo (audio out verso MiMO)
             pins.push_back({ node.id, "audio:out", true, false,
                              MiMOLookAndFeel::fountainInk, { node.pos.x + 29.0f, node.pos.y },
@@ -506,6 +606,39 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
                                  { node.pos.x + node.size.x, node.pos.y + 72.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::TriggerDiamond });
             }
+            else if (node.id.containsIgnoreCase("circle-sequencer") || node.id.containsIgnoreCase("circle_seq"))
+            {
+                static const juce::Colour ringCols[] = { MiMOLookAndFeel::crayonSage, MiMOLookAndFeel::crayonOchre, MiMOLookAndFeel::crayonCyan, MiMOLookAndFeel::crayonCherry };
+                for (int r = 0; r < 4; ++r)
+                {
+                    pins.push_back({ node.id, "trigger:ring" + juce::String(r + 1), true, false,
+                                     ringCols[r], { node.pos.x + node.size.x, node.pos.y + 70.0f + static_cast<float>(r) * 42.0f },
+                                     { 1.0f, 0.0f }, MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                }
+            }
+            else if (node.id.containsIgnoreCase("drum-grid") || node.id.containsIgnoreCase("drum_grid"))
+            {
+                static const char* trkPinIds[] = { "trigger:kick", "trigger:snare", "trigger:clap", "trigger:hat" };
+                static const juce::Colour trkCols[] = { MiMOLookAndFeel::crayonCherry, MiMOLookAndFeel::crayonOchre, MiMOLookAndFeel::crayonSage, MiMOLookAndFeel::crayonCyan };
+                for (int t = 0; t < 4; ++t)
+                {
+                    pins.push_back({ node.id, trkPinIds[t], true, false, trkCols[t],
+                                     { node.pos.x + node.size.x, node.pos.y + 60.0f + static_cast<float>(t) * 29.0f },
+                                     { 1.0f, 0.0f }, MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                }
+            }
+            else if (node.id.containsIgnoreCase("piano-roll") || node.id.containsIgnoreCase("piano_roll"))
+            {
+                pins.push_back({ node.id, "trigger:out", true, false, juce::Colour(0xFFFF7A18),
+                                 { node.pos.x + node.size.x, node.pos.y + 65.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                pins.push_back({ node.id, "cv:pitch", true, true, MiMOLookAndFeel::crayonCyan,
+                                 { node.pos.x + node.size.x, node.pos.y + 110.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
+                pins.push_back({ node.id, "mod:gate", true, true, MiMOLookAndFeel::crayonSage,
+                                 { node.pos.x + node.size.x, node.pos.y + 155.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
+            }
             else
             {
                 const bool isFullDrumKit = (node.id.startsWithIgnoreCase("ins-drum") ||
@@ -660,6 +793,92 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
 {
     CanvasNode node;
     node.id = item.id + "-" + juce::String(uniqueSeed);
+
+    if (item.id.startsWithIgnoreCase("hw-midi-keyboard"))
+    {
+        node.type = NodeType::HardwareModule;
+        node.portBadge = "KBD";
+        node.label = "Tastiera MIDI USB";
+        node.subtitle = "Interfaccia DIN / USB";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 275.0f, 140.0f };
+        node.crayonColour = item.colour;
+        node.hasInstrument = false;
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("hw-midi-controller"))
+    {
+        node.type = NodeType::HardwareModule;
+        node.portBadge = "CTL";
+        node.label = "Controller MIDI Macro";
+        node.subtitle = "4 Fader Macro CV";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 275.0f, 165.0f };
+        node.crayonColour = item.colour;
+        node.hasInstrument = false;
+        node.directParams = {
+            { "cc1", "Macro CC 1", 0.0f, 1.0f, 0.5f, 0.5f, " %", true },
+            { "cc2", "Macro CC 2", 0.0f, 1.0f, 0.5f, 0.5f, " %", true },
+            { "cc3", "Macro CC 3", 0.0f, 1.0f, 0.5f, 0.5f, " %", true },
+            { "cc4", "Macro CC 4", 0.0f, 1.0f, 0.5f, 0.5f, " %", true }
+        };
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("node-submaster"))
+    {
+        node.type = NodeType::HardwareModule;
+        node.portBadge = "SUB";
+        node.label = "Sub-Master Canzone";
+        node.subtitle = "Mixer Stereo di Sezione";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 230.0f, 180.0f };
+        node.crayonColour = item.colour;
+        node.hasInstrument = false;
+        node.directParams = {
+            { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true },
+            { "pan", "Pan", -1.0f, 1.0f, 0.0f, 0.0f, "", true }
+        };
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("util-circle-sequencer"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name;
+        node.subtitle = "4 Anelli Poliritmici";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 285.0f, 285.0f };
+        node.crayonColour = item.colour;
+        node.hasInstrument = false;
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("util-drum-grid-sequencer"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name;
+        node.subtitle = "16 Step Drum Machine";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 340.0f, 185.0f };
+        node.crayonColour = item.colour;
+        node.hasInstrument = false;
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("util-piano-roll"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name;
+        node.subtitle = "Piano Roll Melodico";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 340.0f, 210.0f };
+        node.crayonColour = item.colour;
+        node.hasInstrument = false;
+        return node;
+    }
 
     // Fase 7.3: Traccia Canzone / Pattern è un Modulo Hardware virtuale rinominabile e collegabile al Master / RockPi
     if (item.id.startsWithIgnoreCase("track-node"))

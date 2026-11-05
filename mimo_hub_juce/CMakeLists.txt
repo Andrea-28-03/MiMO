@@ -54,6 +54,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/CanvasRenderer.h
     Source/GUI/CanvasRenderer.cpp
     Source/GUI/CanvasNodeRenderer.cpp
+    Source/GUI/CanvasNodeRenderer_Advanced.h
+    Source/GUI/CanvasNodeRenderer_Advanced.cpp
     Source/GUI/CanvasInteraction.h
     Source/GUI/CanvasInteraction.cpp
     Source/GUI/CanvasInteraction_DragDrop.cpp

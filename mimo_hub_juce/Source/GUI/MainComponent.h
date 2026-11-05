@@ -44,6 +44,7 @@ public:
     friend class CanvasGraphEditor;
     friend class CanvasAnimation;
     friend class CanvasRenderer;
+    friend class CanvasNodeRenderer_Advanced;
     friend class SidebarComponent;
     friend class BottomDock;
     friend class LiveAlbumView;
@@ -184,8 +185,9 @@ private:
     int micClockSamplesElapsed = 0;
     juce::String micCurrentNoteName = "--";
 
-    // Modulo Percussioni Piezo (da 1 a 5 sensori a contatto, Fase 4)
+    // Modulo Percussioni Piezo (da 1 a 5 sensori a contatto, Fase 4 & Fase 12.2.1)
     int activePiezoCount = 4;
+    bool piezoPadExpanded[5] = { false, false, false, false, false };
     float piezoSensitivity[5] = { 0.70f, 0.70f, 0.70f, 0.70f, 0.70f };
     bool piezoTriggerFired[5] = { false, false, false, false, false };
     int piezoTriggerTicks[5] = { 0, 0, 0, 0, 0 };

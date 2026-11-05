@@ -287,69 +287,53 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
             const float cardX = body.getX() + 8.0f;
             const float cardW = body.getWidth() - 16.0f;
 
-            // Scheda 1: Batteria Percussiva
+            // Scheda 1: Batteria Percussiva (Fase 12.1.4: Design Minimale Drag & Drop)
             const float drumY = body.getY() + 6.0f;
-            juce::Rectangle<float> drumCard(cardX, drumY, cardW, 42.0f);
+            juce::Rectangle<float> drumCard(cardX, drumY, cardW, 44.0f);
             MiMOLookAndFeel::drawSketchBox(g, drumCard, 312, juce::Colour(0xFF4F647B), 0.35f, juce::Colours::transparentBlack, 1.2f);
             g.setColour(MiMOLookAndFeel::fountainInk);
             g.setFont(juce::Font(12.0f, juce::Font::bold));
-            g.drawText("Batteria MIDI / Tastiera", static_cast<int>(cardX + 8), static_cast<int>(drumY + 5), 180, 16, juce::Justification::centredLeft);
+            g.drawText("Batteria MIDI / Tastiera", static_cast<int>(cardX + 10), static_cast<int>(drumY + 6), static_cast<int>(cardW - 40), 16, juce::Justification::centredLeft);
             g.setColour(MiMOLookAndFeel::inkMuted);
             g.setFont(juce::Font(10.0f, juce::Font::plain));
-            g.drawText("5 Pad / Tasti QWER", static_cast<int>(cardX + 8), static_cast<int>(drumY + 22), 180, 14, juce::Justification::centredLeft);
-
-            const auto drumSw = getDrumSwitchBounds(w, h, comp.sidebarScrollY, comp.cameraSettingsOpen);
-            const bool drumOn = comp.isDrumInCanvas();
-            MiMOLookAndFeel::drawSketchBox(g, drumSw, 313, drumOn ? MiMOLookAndFeel::crayonSage : MiMOLookAndFeel::paperCard,
-                                           drumOn ? 0.70f : 0.30f);
-            g.setColour(drumOn ? MiMOLookAndFeel::fountainInk : MiMOLookAndFeel::inkMuted);
-            g.setFont(juce::Font(9.5f, juce::Font::bold));
-            g.drawText(drumOn ? "[ON] Canvas" : "+ Aggiungi", drumSw.toNearestInt(), juce::Justification::centred);
+            g.drawText("5 Pad / Tasti QWER (Trascina nel Canvas)", static_cast<int>(cardX + 10), static_cast<int>(drumY + 23), static_cast<int>(cardW - 40), 14, juce::Justification::centredLeft);
+            if (comp.isDrumInCanvas())
+            {
+                g.setColour(MiMOLookAndFeel::crayonSage);
+                g.fillEllipse(drumCard.getRight() - 20.0f, drumY + 17.0f, 10.0f, 10.0f);
+            }
 
             // Scheda 2: Microfono Reale del Laptop
-            const float micY = body.getY() + 54.0f;
-            juce::Rectangle<float> micCard(cardX, micY, cardW, 42.0f);
+            const float micY = body.getY() + 56.0f;
+            juce::Rectangle<float> micCard(cardX, micY, cardW, 44.0f);
             MiMOLookAndFeel::drawSketchBox(g, micCard, 314, juce::Colour(0xFF5D7690), 0.35f, juce::Colours::transparentBlack, 1.2f);
             g.setColour(MiMOLookAndFeel::fountainInk);
             g.setFont(juce::Font(12.0f, juce::Font::bold));
-            g.drawText("Microfono Laptop", static_cast<int>(cardX + 8), static_cast<int>(micY + 5), 180, 16, juce::Justification::centredLeft);
+            g.drawText("Microfono Laptop", static_cast<int>(cardX + 10), static_cast<int>(micY + 6), static_cast<int>(cardW - 40), 16, juce::Justification::centredLeft);
             g.setColour(MiMOLookAndFeel::inkMuted);
             g.setFont(juce::Font(10.0f, juce::Font::plain));
-            g.drawText(comp.getMicDeviceLabel(), static_cast<int>(cardX + 8), static_cast<int>(micY + 22), 180, 14, juce::Justification::centredLeft);
-
-            const auto micSw = getMicSwitchBounds(w, h, comp.sidebarScrollY, comp.cameraSettingsOpen);
-            const bool micOn = comp.isMicInCanvas();
-            MiMOLookAndFeel::drawSketchBox(g, micSw, 315, micOn ? MiMOLookAndFeel::crayonSage : MiMOLookAndFeel::paperCard,
-                                           micOn ? 0.70f : 0.30f);
-            g.setColour(micOn ? MiMOLookAndFeel::fountainInk : MiMOLookAndFeel::inkMuted);
-            g.setFont(juce::Font(9.5f, juce::Font::bold));
-            g.drawText(micOn ? "[ON] Canvas" : "+ Aggiungi", micSw.toNearestInt(), juce::Justification::centred);
+            g.drawText(comp.getMicDeviceLabel(), static_cast<int>(cardX + 10), static_cast<int>(micY + 23), static_cast<int>(cardW - 40), 14, juce::Justification::centredLeft);
+            if (comp.isMicInCanvas())
+            {
+                g.setColour(MiMOLookAndFeel::crayonSage);
+                g.fillEllipse(micCard.getRight() - 20.0f, micY + 17.0f, 10.0f, 10.0f);
+            }
 
             // Scheda 3: Videocamera Laptop (MiMO Eye)
-            const float camY = body.getY() + 102.0f;
-            const float camCardH = comp.cameraSettingsOpen ? 188.0f : 44.0f;
-            juce::Rectangle<float> camCard(cardX, camY, cardW, camCardH);
+            const float camY = body.getY() + 106.0f;
+            juce::Rectangle<float> camCard(cardX, camY, cardW, 44.0f);
             MiMOLookAndFeel::drawSketchBox(g, camCard, 316, juce::Colour(0xFF6B85A1), 0.35f, juce::Colours::transparentBlack, 1.2f);
             g.setColour(MiMOLookAndFeel::fountainInk);
             g.setFont(juce::Font(12.0f, juce::Font::bold));
-            g.drawText("MiMO Eye (Webcam)", static_cast<int>(cardX + 8), static_cast<int>(camY + 5), 180, 16, juce::Justification::centredLeft);
+            g.drawText("MiMO Eye (Webcam)", static_cast<int>(cardX + 10), static_cast<int>(camY + 6), static_cast<int>(cardW - 40), 16, juce::Justification::centredLeft);
             g.setColour(MiMOLookAndFeel::inkMuted);
             g.setFont(juce::Font(10.0f, juce::Font::plain));
-            g.drawText(comp.getCameraDeviceLabel(), static_cast<int>(cardX + 8), static_cast<int>(camY + 22), 180, 14, juce::Justification::centredLeft);
-
-            const auto camSw = getCameraSwitchBounds(w, h, comp.sidebarScrollY, comp.cameraSettingsOpen);
-            const bool camOn = comp.isCameraInCanvas();
-            MiMOLookAndFeel::drawSketchBox(g, camSw, 317, camOn ? MiMOLookAndFeel::crayonSage : MiMOLookAndFeel::paperCard,
-                                           camOn ? 0.70f : 0.30f);
-            g.setColour(camOn ? MiMOLookAndFeel::fountainInk : MiMOLookAndFeel::inkMuted);
-            g.setFont(juce::Font(9.5f, juce::Font::bold));
-            g.drawText(camOn ? "[ON] Canvas" : "+ Aggiungi", camSw.toNearestInt(), juce::Justification::centred);
-
-            const auto camSetBtn = getCameraSettingsButtonBounds(w, h, comp.sidebarScrollY, comp.cameraSettingsOpen);
-            MiMOLookAndFeel::drawSketchBox(g, camSetBtn, 318, MiMOLookAndFeel::crayonCyan, comp.cameraSettingsOpen ? 0.60f : 0.30f);
-            g.setColour(MiMOLookAndFeel::fountainInk);
-            g.setFont(juce::Font(8.5f, juce::Font::bold));
-            g.drawText(comp.cameraSettingsOpen ? "Chiudi" : "Opzioni", camSetBtn.toNearestInt(), juce::Justification::centred);
+            g.drawText(comp.getCameraDeviceLabel(), static_cast<int>(cardX + 10), static_cast<int>(camY + 23), static_cast<int>(cardW - 40), 14, juce::Justification::centredLeft);
+            if (comp.isCameraInCanvas())
+            {
+                g.setColour(MiMOLookAndFeel::crayonSage);
+                g.fillEllipse(camCard.getRight() - 20.0f, camY + 17.0f, 10.0f, 10.0f);
+            }
 
             if (comp.cameraSettingsOpen)
             {
@@ -725,17 +709,6 @@ bool SidebarComponent::handleMouseDown(MainComponent& comp, const juce::Point<fl
 
     if (comp.integratedSectionOpen)
     {
-        if (getDrumSwitchBounds(w, h, comp.sidebarScrollY, comp.cameraSettingsOpen).contains(pt))   { comp.toggleDrumInCanvas(); return true; }
-        if (getMicSwitchBounds(w, h, comp.sidebarScrollY, comp.cameraSettingsOpen).contains(pt))    { comp.toggleMicInCanvas(); return true; }
-        if (getCameraSwitchBounds(w, h, comp.sidebarScrollY, comp.cameraSettingsOpen).contains(pt)) { comp.toggleCameraInCanvas(); return true; }
-        if (getCameraSettingsButtonBounds(w, h, comp.sidebarScrollY, comp.cameraSettingsOpen).contains(pt)) { comp.cameraSettingsOpen = !comp.cameraSettingsOpen; comp.repaint(); return true; }
-        if (comp.cameraSettingsOpen)
-        {
-            for (int m = 0; m < 3; ++m)
-                if (getCameraModePillBounds(w, h, comp.sidebarScrollY, m).contains(pt)) { comp.cameraTrackingMode = static_cast<MainComponent::CameraTrackingMode>(m); comp.repaint(); return true; }
-            if (getCameraMirrorCheckboxBounds(w, h, comp.sidebarScrollY).contains(pt)) { comp.cameraMirror = !comp.cameraMirror; comp.repaint(); return true; }
-        }
-
         const auto integBody = getIntegratedBodyBounds(w, h, comp.sidebarScrollY, comp.cameraSettingsOpen);
         const float cardX = integBody.getX() + 8.0f;
         const float cardW = integBody.getWidth() - 16.0f;

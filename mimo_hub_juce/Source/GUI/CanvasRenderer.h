@@ -15,6 +15,7 @@ public:
     static void paintCables(juce::Graphics& g, MainComponent& comp, const std::vector<PinHit>& allPins);
     static void paintLiveCable(juce::Graphics& g, MainComponent& comp);
     static void paintPins(juce::Graphics& g, MainComponent& comp, const std::vector<PinHit>& allPins);
+    static void paintPinsForNode(juce::Graphics& g, MainComponent& comp, const std::vector<PinHit>& allPins, const juce::String& nodeId);
     static void paintCanvasDropdowns(juce::Graphics& g, MainComponent& comp);
     static void paintNestedModal(juce::Graphics& g, MainComponent& comp, const CanvasNode& node);
     static void paintMarqueeSelection(juce::Graphics& g, MainComponent& comp);

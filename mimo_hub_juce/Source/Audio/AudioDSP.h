@@ -28,3 +28,4 @@
 #include "Modules/Utilities/TapeLooperProcessor.h"
 #include "Modules/Utilities/MultiWaveLFO.h"
 #include "Modules/Utilities/SequencerUnits.h"
+#include "Modules/Utilities/AdvancedSequencerUnits.h"
