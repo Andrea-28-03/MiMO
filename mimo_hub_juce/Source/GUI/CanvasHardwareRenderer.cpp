@@ -11,7 +11,7 @@ namespace mimo
 void CanvasRenderer::paintHardwareNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                        const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    const juce::Colour hwSig = node.hasInstrument ? node.crayonColour : MiMOLookAndFeel::familyInput;
+    const juce::Colour hwSig = node.crayonColour.isTransparent() ? MiMOLookAndFeel::familyInput : node.crayonColour;
     MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::InputSensor, hwSig,
                                            node.isBypassed, isNodeSelected, glow);
 

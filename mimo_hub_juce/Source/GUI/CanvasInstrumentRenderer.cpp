@@ -24,12 +24,13 @@ void CanvasRenderer::paintInstrumentNode(juce::Graphics& g, MainComponent& comp,
 
     if (isLfo)
     {
-        MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::TempoBuddy, MiMOLookAndFeel::familyTempo,
+        const juce::Colour lfoCol = node.crayonColour.isTransparent() ? MiMOLookAndFeel::familyTempo : node.crayonColour;
+        MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::TempoBuddy, lfoCol,
                                                node.isBypassed, isNodeSelected, glow);
 
         juce::Rectangle<float> badge(box.getX() + 10.0f, box.getY() + 8.0f, 64.0f, 18.0f);
-        g.setColour(MiMOLookAndFeel::familyTempo.withAlpha(0.22f)); g.fillRoundedRectangle(badge, 4.0f);
-        g.setColour(MiMOLookAndFeel::familyTempo); g.setFont(juce::Font(9.0f, juce::Font::bold));
+        g.setColour(lfoCol.withAlpha(0.22f)); g.fillRoundedRectangle(badge, 4.0f);
+        g.setColour(lfoCol); g.setFont(juce::Font(9.0f, juce::Font::bold));
         g.drawText("LFO CV", badge.toNearestInt(), juce::Justification::centred);
 
         g.setColour(MiMOLookAndFeel::fountainInk); g.setFont(juce::Font(13.5f, juce::Font::bold));

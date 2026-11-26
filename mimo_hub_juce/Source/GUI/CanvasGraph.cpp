@@ -1431,7 +1431,7 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
         node.pos = worldPos;
         node.targetPos = worldPos;
         node.size = { 260.0f, 160.0f };
-        node.crayonColour = juce::Colour(0xFF34A853);
+        node.crayonColour = item.colour;
         node.hasInstrument = false;
         node.directParams = {
             { "root", "NOTA", 0.0f, 11.0f, 0.0f, 0.0f, "", true },

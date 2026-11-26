@@ -13,6 +13,7 @@ public:
                              std::vector<CatalogItem>& effectCatalog,
                              std::vector<CatalogItem>& utilityCatalog);
 
+    static const std::vector<CatalogItem>& getHardwareCatalog();
     static std::vector<CatalogItem> getDrumSingleVoices();
     static std::vector<InnerFaustBlock> getMicroDspPaletteBlocks();
 

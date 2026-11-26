@@ -28,7 +28,7 @@ void CanvasGraphEditor::toggleDrumInCanvas(MainComponent& comp)
         drum.portBadge = "P1";
         drum.pos = { -280.0f, 175.0f };
         drum.size = { 265.0f, 196.0f };
-        drum.crayonColour = juce::Colour(0xFF4F647B);
+        drum.crayonColour = juce::Colour(0xFF0284C7);
         drum.modOutputs = {
             { "vel", "Velocity Dinamica", MiMOLookAndFeel::crayonCherry }
         };
@@ -81,7 +81,7 @@ void CanvasGraphEditor::toggleMicInCanvas(MainComponent& comp)
         micNode.subtitle = "Trigger, Pitch CV & Envelope";
         micNode.pos = { -560.0f, 175.0f };
         micNode.size = { 260.0f, 260.0f };
-        micNode.crayonColour = juce::Colour(0xFF6B85A1);
+        micNode.crayonColour = juce::Colour(0xFF06B6D4);
         micNode.modOutputs = {
             { "pitch", "Pitch CV (Voce)",       MiMOLookAndFeel::crayonCyan },
             { "env",   "Dynamic Env Follower",  MiMOLookAndFeel::crayonPeach },
@@ -557,70 +557,70 @@ CanvasNode CanvasGraphEditor::createVisionModuleNode(const juce::String& rawId, 
         n.label = "Modulo Sopracciglia";
         n.subtitle = "Alzata & Aggrott. DX / SX";
         n.portBadge = "V1";
-        n.crayonColour = MiMOLookAndFeel::crayonLilac;
+        n.crayonColour = juce::Colour(0xFF0284C7);
     }
     else if (moduleId == "hw-eyes")
     {
         n.label = "Modulo Occhi";
         n.subtitle = "Blink, Aperture & Sguardo";
         n.portBadge = "V2";
-        n.crayonColour = MiMOLookAndFeel::crayonCyan;
+        n.crayonColour = juce::Colour(0xFF0EA5E9);
     }
     else if (moduleId == "hw-smile")
     {
         n.label = "Modulo Sorriso";
         n.subtitle = "Sorriso, Larghezza & Bocca";
         n.portBadge = "V3";
-        n.crayonColour = MiMOLookAndFeel::crayonPeach;
+        n.crayonColour = juce::Colour(0xFF38BDF8);
     }
     else if (moduleId == "hw-mustache")
     {
         n.label = "Modulo Baffi";
         n.subtitle = "Arriccio & Micro-Guizzi";
         n.portBadge = "V4";
-        n.crayonColour = MiMOLookAndFeel::crayonOchre;
+        n.crayonColour = juce::Colour(0xFF06B6D4);
     }
     else if (moduleId == "hw-body")
     {
         n.label = "Modulo Corpo Intero";
         n.subtitle = "Arti DX/SX, Busto & Gambe";
         n.portBadge = "V5";
-        n.crayonColour = MiMOLookAndFeel::crayonMint;
+        n.crayonColour = juce::Colour(0xFF0891B2);
     }
     else if (moduleId == "hw-gest-hands")
     {
         n.label = "Gesture Mani";
         n.subtitle = "Categorie Pose DX/SX ON/OFF";
         n.portBadge = "G1";
-        n.crayonColour = MiMOLookAndFeel::crayonCyan;
+        n.crayonColour = juce::Colour(0xFF2563EB);
     }
     else if (moduleId == "hw-gest-face")
     {
         n.label = "Gesture Volto & Testa";
         n.subtitle = "Occhi, Bocca, Cenni ON/OFF";
         n.portBadge = "G2";
-        n.crayonColour = MiMOLookAndFeel::crayonLilac;
+        n.crayonColour = juce::Colour(0xFF3B82F6);
     }
     else if (moduleId == "hw-gest-body")
     {
         n.label = "Gesture Corpo";
         n.subtitle = "Pose, Salto, Passi ON/OFF";
         n.portBadge = "G3";
-        n.crayonColour = MiMOLookAndFeel::crayonSage;
+        n.crayonColour = juce::Colour(0xFF1D4ED8);
     }
     else if (moduleId == "hw-gest-social")
     {
         n.label = "Gesture Social";
         n.subtitle = "Tocco Multi-Persona ON/OFF";
         n.portBadge = "G4";
-        n.crayonColour = MiMOLookAndFeel::crayonPeach;
+        n.crayonColour = juce::Colour(0xFF60A5FA);
     }
     else
     {
         n.label = "Modulo Mani";
         n.subtitle = "Tracking Mani 3D DX / SX";
         n.portBadge = "P2";
-        n.crayonColour = juce::Colour(0xFF5D7690);
+        n.crayonColour = juce::Colour(0xFF0EA5E9);
     }
 
     n.outputGroups = buildVisionOutputGroups(moduleId);

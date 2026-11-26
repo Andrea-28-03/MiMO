@@ -426,7 +426,7 @@ bool CanvasStage14Modules::initCreatedNode(const CatalogItem& item, CanvasNode& 
     if (isHarmonicDirectorId(item.id))
     {
         node.size = { 420.0f, 290.0f };
-        node.crayonColour = getHarmViolet();
+        if (node.crayonColour.isTransparent()) node.crayonColour = MiMOLookAndFeel::familyTempo;
         node.directParams.push_back({ "sens",  "Memoria",    0.0f, 100.0f, 70.0f, 70.0f, "%", true });
         node.directParams.push_back({ "harm",  "Voicing",    0.0f, 3.0f,   1.0f,  1.0f,  "",  true });
         node.directParams.push_back({ "quant", "Attraz.",    0.0f, 100.0f, 85.0f, 85.0f, "%", true });
@@ -435,7 +435,7 @@ bool CanvasStage14Modules::initCreatedNode(const CatalogItem& item, CanvasNode& 
     if (isClockedMasterId(item.id))
     {
         node.size = { 348.0f, 252.0f };
-        node.crayonColour = MiMOLookAndFeel::crayonOchre;
+        if (node.crayonColour.isTransparent()) node.crayonColour = MiMOLookAndFeel::familyTempo;
         node.directParams.push_back({ "bpm",   "BPM",   30.0f, 300.0f, 120.0f, 120.0f, "BPM", true });
         node.directParams.push_back({ "swing", "Swing", 0.0f,  75.0f,  0.0f,   0.0f,   "%",   true });
         return true;
@@ -443,7 +443,7 @@ bool CanvasStage14Modules::initCreatedNode(const CatalogItem& item, CanvasNode& 
     if (isPhraseDirectorId(item.id))
     {
         node.size = { 470.0f, 256.0f };
-        node.crayonColour = MiMOLookAndFeel::crayonSage;
+        if (node.crayonColour.isTransparent()) node.crayonColour = MiMOLookAndFeel::familyMix;
         node.directParams.push_back({ "bpm", "BPM", 30.0f, 300.0f, 120.0f, 120.0f, "BPM", true });
         return true;
     }

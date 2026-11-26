@@ -9,6 +9,28 @@
 namespace mimo
 {
 
+const std::vector<CatalogItem>& PresetCatalog::getHardwareCatalog()
+{
+    // Famiglia Input & Hardware: gamma coerente Blu / Ciano / Azzurro
+    static const std::vector<CatalogItem> catalog = {
+        { "hw-drum",            "Sensori Fisici & Audio", "Modulo Pad Piezo",       "I2C / Trigger", "1-5 Sensori I2C / Trigger QWER",   juce::Colour(0xFF0284C7), false, true, {} },
+        { "integrated-mic",     "Sensori Fisici & Audio", "Microfono Laptop",       "Audio In",      "Trigger audio, Pitch CV & Env",   juce::Colour(0xFF06B6D4), false, true, {} },
+        { "hw-eye",             "MiMO Vision AI",         juce::String::fromUTF8("MiMO Vision \xe2\x80\x94 Mani AI"), "MediaPipe", "Tracking mani 3D DX/SX", juce::Colour(0xFF0EA5E9), false, true, {} },
+        { "hw-brows",           "MiMO Vision AI",         "Sopracciglia AI",        "MediaPipe",     "Alzata e aggrottamento DX/SX",    juce::Colour(0xFF0284C7), false, true, {} },
+        { "hw-eyes",            "MiMO Vision AI",         "Occhi AI",               "MediaPipe",     "Blink, aperture e sguardo DX/SX", juce::Colour(0xFF0EA5E9), false, true, {} },
+        { "hw-smile",           "MiMO Vision AI",         "Sorriso AI",             "MediaPipe",     "Sorriso e apertura bocca",        juce::Colour(0xFF38BDF8), false, true, {} },
+        { "hw-mustache",        "MiMO Vision AI",         "Baffi AI",               "MediaPipe",     "Arriccio e micro-guizzi baffi",   juce::Colour(0xFF06B6D4), false, true, {} },
+        { "hw-body",            "MiMO Vision AI",         "Corpo Intero AI",        "MediaPipe",     "Arti DX/SX, busto e gambe",       juce::Colour(0xFF0891B2), false, true, {} },
+        { "hw-gest-hands",      "MiMO Vision AI",         "Gesture Mani AI",        "MediaPipe",     "Categorie pose mani ON/OFF",      juce::Colour(0xFF2563EB), false, true, {} },
+        { "hw-gest-face",       "MiMO Vision AI",         "Gesture Volto & Testa",  "MediaPipe",     "Occhiolino, cenni & smirk ON/OFF",juce::Colour(0xFF3B82F6), false, true, {} },
+        { "hw-gest-body",       "MiMO Vision AI",         "Gesture Corpo & Pose",   "MediaPipe",     "Braccia su, T-Pose, salto ON/OFF",juce::Colour(0xFF1D4ED8), false, true, {} },
+        { "hw-gest-social",     "MiMO Vision AI",         "Gesture Social Multi-P.","MediaPipe",     "Cinque, pugni, spalla & abbraccio",juce::Colour(0xFF60A5FA), false, true, {} },
+        { "hw-midi-keyboard",   "Controller MIDI & CV",   "Tastiera MIDI USB",      "MIDI / CV",     "Mini-Tastiera 1 Ottava & Pitch CV",juce::Colour(0xFF1D4ED8), false, true, {} },
+        { "hw-midi-controller", "Controller MIDI & CV",   "Controller Fader Macro", "MIDI CC",       "4 Fader Macro CC per Modulazione CV",juce::Colour(0xFF3B82F6), false, true, {} }
+    };
+    return catalog;
+}
+
 void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
                                  std::vector<CatalogItem>& effectCatalog,
                                  std::vector<CatalogItem>& utilityCatalog)
@@ -16,27 +38,27 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
     auto& soundBank = mimo::dsp::MiMOSoundBank::instance();
     soundBank.rescanIfNeeded();
 
-    // Strumenti: palette materica per distinguere a colpo d'occhio tastiere, legni, fiati, archi, synth e drum
-    const juce::Colour colInstDrum   = juce::Colour(0xFFB8433E); // Terracotta Profondo (Drum Set)
+    // Strumenti: gamma calda coerente Corallo / Terracotta / Rame / Rosso Caldo (zero blu/verdi/viola)
+    const juce::Colour colInstDrum   = juce::Colour(0xFFB8433E); // Rosso Mattone (Drum Set)
     const juce::Colour colInstKeys   = juce::Colour(0xFFC95A42); // Rame Caldo (Piano & Keys)
-    const juce::Colour colInstSynth  = juce::Colour(0xFFD67248); // Ambra Rame (Synth Lead)
-    const juce::Colour colInstPhys   = juce::Colour(0xFFE08A54); // Pesca Terracotta (Modelli Fisici)
+    const juce::Colour colInstSynth  = juce::Colour(0xFFE05A47); // Corallo Base (Synth Lead)
+    const juce::Colour colInstPhys   = juce::Colour(0xFFEA7461); // Salmone Caldo (Modelli Fisici)
 
     static const std::array<uint32_t, 14> kCategoryColours = {
         0xFFC95A42u, // 01 Piano (Rame Caldo)
-        0xFFD9823Bu, // 02 Electric Keys (Ambra Arancio)
-        0xFFE39B4Du, // 03 Mallets & Bells (Miele Dorato)
-        0xFFD66B3Du, // 04 Organ & Reed (Corallo Bruciato)
-        0xFFCC854Au, // 05 Guitars & Harp (Legno Caldo)
-        0xFF8E63A6u, // 06 Bass (Prugna Profonda)
-        0xFF5D89B3u, // 07 Strings & Choir (Blu Acciaio)
-        0xFFD68D3Cu, // 08 Brass & Winds (Ottone Dorato)
-        0xFF6BA37Au, // 09 World & Ethnic (Salvia Etnica)
-        0xFFD67248u, // 10 Synth Leads (Arancio Synth)
-        0xFF7B76C4u, // 11 Synth Pads (Lavanda Elettrica)
-        0xFFB8433Eu, // 12 Drums & Percussion (Rosso Mattone)
-        0xFFC77B58u, // 13 Experimental Acoustic (Sabbia Rame)
-        0xFFBF5294u  // 14 Experimental Synth (Magenta Acido)
+        0xFFD96B43u, // 02 Electric Keys (Terracotta Chiara)
+        0xFFE47B58u, // 03 Mallets & Bells (Corallo Pesca)
+        0xFFD6513Eu, // 04 Organ & Reed (Rosso Rame)
+        0xFFCC664Au, // 05 Guitars & Harp (Argilla Calda)
+        0xFFB5413Au, // 06 Bass (Mattone Profondo)
+        0xFFED7C6Bu, // 07 Strings & Choir (Corallo Chiaro)
+        0xFFDF5C4Au, // 08 Brass & Winds (Corallo Intenso)
+        0xFFE66F5Du, // 09 World & Ethnic (Salmone)
+        0xFFF27464u, // 10 Synth Leads (Corallo Vivo)
+        0xFFEB8173u, // 11 Synth Pads (Corallo Pastello)
+        0xFFB8433Eu, // 12 Drums & Percussion (Rosso Drum)
+        0xFFD45242u, // 13 Experimental Acoustic (Rame Scuro)
+        0xFFC94A3Cu  // 14 Experimental Synth (Terracotta Viva)
     };
 
     const int totalBankPresets = juce::jmax(200, soundBank.getTotalPresetCount());
@@ -51,7 +73,7 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         "ALL SOUND BANK (" + juce::String(totalBankPresets) + " Suoni)",
         "MiMO Universal SF2",
         "Tutte le " + juce::String(totalBankCats) + juce::String::fromUTF8(" Categorie \xe2\x80\xa2 Manopole Categoria & Strumento Modulabili"),
-        juce::Colour(0xFF3E689A),
+        juce::Colour(0xFFC84636),
         false,
         false,
         {}
@@ -165,10 +187,10 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
               { "decay", "Decay", 0.1f, 3.0f, 1.0f, 1.0f, " s", true } } } }
     });
 
-    // Moduli B (15.1): Plugin Esterni VST3 (Strumenti)
+    // Moduli B (15.1): Plugin Esterni VST3 (Strumenti) -> resta nella famiglia Corallo Strumenti
     {
         auto& hostMgr = mimo::dsp::PluginHostManager::instance();
-        const juce::Colour colVstInst(0xFF4C72B0);
+        const juce::Colour colVstInst(0xFFD14D3B);
         instrumentCatalog.push_back({
             "ext-vst3-inst", "Plugin Esterni (VST3)", "VST3 Instrument Bridge", "VST3 Bridge",
             "Carica synth/sampler .vst3 esterni con 4-8 Macro CV e GUI originale", colVstInst, false, false, {}
@@ -189,33 +211,33 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         }
     }
 
-    // Buddy / Sequencer / Armonia / Mix: codifica cromatica ragionata per ruolo operativo
-    const juce::Colour colUtilMix   = MiMOLookAndFeel::familyMix;            // Smeraldo (Mixer & Tracce)
-    const juce::Colour colUtilLoop  = juce::Colour(0xFF3C8C73);              // Salvia Nastro (Looper)
-    const juce::Colour colUtilSeq   = juce::Colour(0xFFD97724);              // Arancio Ritmico (Sequencer & Clock)
-    const juce::Colour colUtilHarm  = juce::Colour(0xFFCA8A04);              // Oro Caldo (Armonia & Scale)
-    const juce::Colour colUtilLfo   = juce::Colour(0xFFC2723B);              // Rame Modulazione (LFO / Env Follower)
+    // Buddy / Sequencer / Armonia (Ocra/Ambra/Oro) vs Mix & Tracce (Verde Smeraldo)
+    const juce::Colour colUtilMix   = MiMOLookAndFeel::familyMix;            // Smeraldo (Mixer, Tracce, Song Director)
+    const juce::Colour colUtilLoop  = juce::Colour(0xFF3CB371);              // Verde Nastro (Looper)
+    const juce::Colour colUtilSeq   = juce::Colour(0xFFD97706);              // Ambra Ritmica (Sequencer & Clock)
+    const juce::Colour colUtilHarm  = juce::Colour(0xFFCA8A04);              // Oro Caldo (Armonia & Accordi)
+    const juce::Colour colUtilLfo   = juce::Colour(0xFFB86B1B);              // Ocra Rame (Modulatori CV)
 
     utilityCatalog = {
-        { "buddy-bpm",                  "Buddy Companion",       "Buddy Master BPM",              "DSP",     "Controllo Tempo BPM con Potenziometro, Schermo LCD e Frecce", MiMOLookAndFeel::crayonOchre, false, false,
-          { { "b0", "Controllo BPM", "Regola il tempo principale da 30 a 300 BPM", MiMOLookAndFeel::crayonOchre, false, { 250.0f, 150.0f },
+        { "buddy-bpm",                  "Buddy Companion",       "Buddy Master BPM",              "DSP",     "Controllo Tempo BPM con Potenziometro, Schermo LCD e Frecce", juce::Colour(0xFFD99B26), false, false,
+          { { "b0", "Controllo BPM", "Regola il tempo principale da 30 a 300 BPM", juce::Colour(0xFFD99B26), false, { 250.0f, 150.0f },
               { { "bpm", "BPM", 30.0f, 300.0f, 120.0f, 120.0f, " BPM", true } } } }, "Buddy Companion" },
-        { "buddy-steps",                "Buddy Companion",       "Buddy Master Steps",            "DSP",     "Controllo Numero Step Sequencer con Potenziometro ed LCD", MiMOLookAndFeel::crayonLilac, false, false,
-          { { "b0", "Controllo Step", "Regola il numero di passi della sequenza da 1 a 64", MiMOLookAndFeel::crayonLilac, false, { 250.0f, 150.0f },
+        { "buddy-steps",                "Buddy Companion",       "Buddy Master Steps",            "DSP",     "Controllo Numero Step Sequencer con Potenziometro ed LCD", juce::Colour(0xFFEAB308), false, false,
+          { { "b0", "Controllo Step", "Regola il numero di passi della sequenza da 1 a 64", juce::Colour(0xFFEAB308), false, { 250.0f, 150.0f },
               { { "steps", "STEPS", 1.0f, 64.0f, 16.0f, 16.0f, " STEPS", false } } } }, "Buddy Companion" },
-        { "buddy-chord",                "Buddy Companion",       "Buddy Accordo",                 "DSP",     "Controllo Tonica e Tipo di Accordo con Pin Verde Sync", juce::Colour(0xFF34A853), false, false,
-          { { "b0", "Controllo Accordo", "Seleziona Tonica (C..B) e Tipo Accordo", juce::Colour(0xFF34A853), false, { 250.0f, 150.0f },
+        { "buddy-chord",                "Buddy Companion",       "Buddy Accordo",                 "DSP",     "Controllo Tonica e Tipo di Accordo con Pin Sync", juce::Colour(0xFFCA8A04), false, false,
+          { { "b0", "Controllo Accordo", "Seleziona Tonica (C..B) e Tipo Accordo", juce::Colour(0xFFCA8A04), false, { 250.0f, 150.0f },
               { { "root", "NOTA", 0.0f, 11.0f, 0.0f, 0.0f, "", true },
                 { "type", "TIPO", 0.0f, 7.0f, 0.0f, 0.0f, "", false } } } }, "Buddy Companion" },
-        { "buddy-math",                 "Buddy Math & CV",       "Buddy Math (Blender Style)",    "Math",    "Operazioni Matematiche CV (+, -, *, /, Invert, Min, Max, Clamp)", MiMOLookAndFeel::crayonCyan, false, false,
-          { { "b0", "Calcoli & Operandi", "Seleziona Operazione ed imposta il Valore B manuale se non collegato", MiMOLookAndFeel::crayonCyan, false, { 250.0f, 150.0f },
+        { "buddy-math",                 "Buddy Math & CV",       "Buddy Math (Blender Style)",    "Math",    "Operazioni Matematiche CV (+, -, *, /, Invert, Min, Max, Clamp)", juce::Colour(0xFFB4781E), false, false,
+          { { "b0", "Calcoli & Operandi", "Seleziona Operazione ed imposta il Valore B manuale se non collegato", juce::Colour(0xFFB4781E), false, { 250.0f, 150.0f },
               { { "op", "MODO", 0.0f, 9.0f, 0.0f, 0.0f, "", false },
                 { "b",  "VAL B", 0.0f, 1.0f, 1.0f, 1.0f, "", true } } } }, "Buddy Companion" },
-        { "buddy-invert",               "Buddy Math & CV",       "Buddy Inverti Polarita",       "Math",    "Inverte Segnale CV o Fader (Unipolare 1-x o Bipolare -x)", MiMOLookAndFeel::crayonPeach, false, false,
-          { { "b0", "Inversione Rapida", "Inverte la direzione della modulazione con 1 click", MiMOLookAndFeel::crayonPeach, false, { 250.0f, 150.0f },
+        { "buddy-invert",               "Buddy Math & CV",       "Buddy Inverti Polarita",       "Math",    "Inverte Segnale CV o Fader (Unipolare 1-x o Bipolare -x)", juce::Colour(0xFFC27A24), false, false,
+          { { "b0", "Inversione Rapida", "Inverte la direzione della modulazione con 1 click", juce::Colour(0xFFC27A24), false, { 250.0f, 150.0f },
               { { "mode", "MODO", 0.0f, 1.0f, 0.0f, 0.0f, "", false } } } }, "Buddy Companion" },
-        { "buddy-number",               "Buddy Math & CV",       "Buddy Numero (Costante CV)",   "Math",    "Generatore numerico CV di precisione (manopola, tastiera e frecce +/-)", MiMOLookAndFeel::crayonCyan, false, false,
-          { { "b0", "Valore Numerico CV", "Regola con la manopola, digita da tastiera o usa le frecce", MiMOLookAndFeel::crayonCyan, false, { 200.0f, 193.0f },
+        { "buddy-number",               "Buddy Math & CV",       "Buddy Numero (Costante CV)",   "Math",    "Generatore numerico CV di precisione (manopola, tastiera e frecce +/-)", juce::Colour(0xFFD99B26), false, false,
+          { { "b0", "Valore Numerico CV", "Regola con la manopola, digita da tastiera o usa le frecce", juce::Colour(0xFFD99B26), false, { 200.0f, 193.0f },
               { { "val", "VAL", 0.0f, 1.0f, 0.5f, 0.5f, "", true } } } }, "Buddy Companion" },
         { "buddy-grids",                "Buddy Companion",       "Grids Topographic Drummer",     "Mutable", juce::CharPointer_UTF8("Pattern Drum Organico 2D con X/Y, Densità e Caos (BD/SD/HH)"), juce::Colour(0xFFC88B4B), false, false,
           { { "b0", "Stadio Uscita & BPM", "Regola il volume master e il tempo BPM", colUtilSeq, false, { 250.0f, 150.0f },
@@ -304,14 +326,14 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
 
     effectCatalog.clear();
 
-    // Effetti Audio: tinte distinte per tipologia DSP (Filtri Teal/Petrolio, Drive Berry, Glitch Viola, Spazio Indaco/Lavanda)
+    // Effetti Audio: gamma coerente Viola / Indaco / Lavanda (zero verdi/rossi/blu input)
     // Volume è SEMPRE la prima manopola esposta a sinistra!
-    const juce::Colour colFxFilterDark = juce::Colour(0xFF2D7A6E); // Verde Petrolio Profondo (Filtri)
-    const juce::Colour colFxFilterMid  = juce::Colour(0xFF3E8E7E); // Verde Salvia Intenso (Ladder / Formant)
-    const juce::Colour colFxDrive      = juce::Colour(0xFFA64B75); // Berry / Prugna (Dinamica & Saturazione)
-    const juce::Colour colFxMod        = juce::Colour(0xFF5375C8); // Blu Indaco (Pitch / Chorus / Phaser)
-    const juce::Colour colFxSpace      = juce::Colour(0xFF5E88B8); // Blu Lavanda (Delay & Glitch)
-    const juce::Colour colFxReverb     = juce::Colour(0xFF7B76C4); // Lilla Spaziale (FDN Reverb)
+    const juce::Colour colFxFilterDark = juce::Colour(0xFF6D28D9); // Viola Profondo (Filtri)
+    const juce::Colour colFxFilterMid  = juce::Colour(0xFF7C3AED); // Viola Intenso (Ladder / Formant)
+    const juce::Colour colFxDrive      = juce::Colour(0xFF9333EA); // Ametista (Dinamica & Saturazione)
+    const juce::Colour colFxMod        = juce::Colour(0xFF7E6CE8); // Indaco-Viola (Pitch / Chorus / Phaser)
+    const juce::Colour colFxSpace      = juce::Colour(0xFF8B5CF6); // Viola Base (Delay & Glitch)
+    const juce::Colour colFxReverb     = juce::Colour(0xFFA78BFA); // Lavanda (FDN Reverb)
 
     {
         CatalogItem filtro;
@@ -607,10 +629,10 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         effectCatalog.push_back(tilt);
     }
 
-    // Moduli B (15.1): Plugin Esterni VST3 (Effetti)
+    // Moduli B (15.1): Plugin Esterni VST3 (Effetti) -> resta nella famiglia Viola Effetti
     {
         auto& hostMgr = mimo::dsp::PluginHostManager::instance();
-        const juce::Colour colVstFx(0xFF4F798C);
+        const juce::Colour colVstFx(0xFF6366F1);
 
         CatalogItem bridgeFx;
         bridgeFx.id = "ext-vst3-fx";

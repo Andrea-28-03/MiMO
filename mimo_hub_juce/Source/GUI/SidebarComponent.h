@@ -35,7 +35,9 @@ public:
     static juce::Rectangle<float> getSettingsVolUpBtnBounds(int compWidth, int compHeight);
 
     static float getIntegratedBodyHeight(bool cameraSettingsOpen);
+    static float getIntegratedBodyHeight(const MainComponent& comp);
     static juce::Rectangle<float> getIntegratedHeaderBounds(int compWidth, int compHeight, float sidebarScrollY);
+    static juce::Rectangle<float> getIntegratedBodyBounds(const MainComponent& comp);
     static juce::Rectangle<float> getIntegratedBodyBounds(int compWidth, int compHeight, float sidebarScrollY, bool cameraSettingsOpen);
     static juce::Rectangle<float> getDrumSwitchBounds(int compWidth, int compHeight, float sidebarScrollY, bool cameraSettingsOpen);
     static juce::Rectangle<float> getMicSwitchBounds(int compWidth, int compHeight, float sidebarScrollY, bool cameraSettingsOpen);
