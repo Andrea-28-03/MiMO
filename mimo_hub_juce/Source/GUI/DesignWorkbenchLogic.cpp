@@ -1,4 +1,5 @@
 #include "DesignWorkbenchLogic.h"
+#include "../Data/LibraryManager.h"
 #include "MainComponent.h"
 #include "PresetCatalog.h"
 #include "AutoModuleRenderer.h"
@@ -532,6 +533,155 @@ void DesignWorkbenchLogic::triggerLiveAudition(MainComponent& comp, const mimo::
     comp.audioEngine.triggerSoundById(0, 0.80f);
     outMsg = "Segnale di test inviato al motore audio (aggiungi uno strumento in STUDIO per test timbrico completo).";
     outIsError = false;
+}
+
+juce::File DesignWorkbenchLogic::resolveSaveDirectory(const mimo::data::MimoModManifest& m)
+{
+    if (m.sourceDir.isDirectory())
+        return m.sourceDir;
+
+    juce::String safeId;
+    for (int i = 0; i < m.id.length(); ++i)
+    {
+        const auto ch = m.id[i];
+        if (juce::CharacterFunctions::isLetterOrDigit(ch) || ch == '-' || ch == '_' || ch == '.')
+            safeId += ch;
+        else
+            safeId += '-';
+    }
+    if (safeId.isEmpty())
+        safeId = "custom-module";
+
+    const auto exeDir = juce::File::getSpecialLocation(juce::File::currentApplicationFile).getParentDirectory();
+    const auto cwd = juce::File::getCurrentWorkingDirectory();
+    const std::array<juce::File, 4> projectRoots = {
+        cwd.getChildFile("mimo_hub_juce/Resources/modules"),
+        cwd.getChildFile("Resources/modules"),
+        exeDir.getChildFile("Resources/modules"),
+        exeDir.getParentDirectory().getParentDirectory().getParentDirectory().getChildFile("Resources/modules")
+    };
+    for (const auto& root : projectRoots)
+    {
+        if (root.isDirectory())
+            return root.getChildFile(safeId + ".mimomod");
+    }
+
+    auto fallback = mimo::data::LibraryManager::instance().getRootDirectory().getChildFile("Community");
+    return fallback.getChildFile(safeId + ".mimomod");
+}
+
+bool DesignWorkbenchLogic::saveManifestToProject(mimo::data::MimoModManifest& m, MainComponent& comp, juce::String& outMessage)
+{
+    mimo::data::MimoModParser::validateAndSanitize(m);
+
+    const juce::File targetDir = resolveSaveDirectory(m);
+    if (!targetDir.createDirectory())
+    {
+        outMessage = "Impossibile creare la cartella del modulo: " + targetDir.getFullPathName()
+                   + ". Verifica i permessi di scrittura.";
+        return false;
+    }
+
+    const juce::File manifestFile = targetDir.getChildFile("manifest.json");
+    const juce::File layoutFile = targetDir.getChildFile("layout.json");
+    const juce::String manifestJson = mimo::data::MimoModParser::toManifestJson(m);
+    const juce::String layoutJson = mimo::data::MimoModParser::toLayoutJson(m.layout);
+
+    if (!manifestFile.replaceWithText(manifestJson) || !layoutFile.replaceWithText(layoutJson))
+    {
+        outMessage = "Errore durante la scrittura di manifest.json o layout.json in " + targetDir.getFullPathName();
+        return false;
+    }
+
+    m.sourceDir = targetDir;
+    m.isValid = true;
+    mimo::data::MimoModRegistry::instance().registerManifest(m);
+
+    // Sincronizzazione immediata su eventuali nodi gia presenti nel canvas STUDIO
+    int syncedNodes = 0;
+    for (auto& n : comp.nodes)
+    {
+        if (n.mimoModId == m.id || n.id == m.id || n.id.startsWith(m.id + "-"))
+        {
+            n.label = m.name;
+            n.mimoModId = m.id;
+            std::vector<KnobParam> updatedParams;
+            for (const auto& ps : m.parameters)
+            {
+                KnobParam kp;
+                kp.key = ps.key;
+                kp.label = ps.label;
+                kp.minVal = ps.minVal;
+                kp.maxVal = ps.maxVal;
+                kp.defaultVal = ps.defaultVal;
+                kp.value = ps.defaultVal;
+                kp.unit = ps.unit;
+                kp.isExposed = ps.modulatable;
+                for (const auto& oldKp : n.directParams)
+                {
+                    if (oldKp.key == ps.key)
+                    {
+                        kp.value = juce::jlimit(kp.minVal, kp.maxVal, oldKp.value);
+                        break;
+                    }
+                }
+                updatedParams.push_back(std::move(kp));
+            }
+            n.directParams = std::move(updatedParams);
+            n.size = AutoModuleRenderer::computeCardSize(m, n.showExpertParams);
+            syncedNodes++;
+        }
+    }
+    comp.repaint();
+
+    outMessage = "Salvato in " + targetDir.getFileName()
+               + (syncedNodes > 0 ? (" (" + juce::String(syncedNodes) + " nodi aggiornati in STUDIO).") : ".");
+    return true;
+}
+
+juce::String DesignWorkbenchLogic::buildAiSpecPrompt(const mimo::data::MimoModManifest& m)
+{
+    juce::String s;
+    s << "# Specifica Modulo MiMO Hub V4 " << juce::String::fromUTF8("\xe2\x80\x94 ") << m.name << "\n\n";
+    s << "- **ID Modulo:** `" << m.id << "`\n";
+    s << "- **Famiglia Funzionale:** `" << ThemeManager::familyToString(m.family) << "` ("
+      << ThemeManager::getFamilyLabel(m.family) << ")\n";
+    s << "- **Motore Target:** `" << mimo::data::MimoModParser::engineKindToString(m.engine) << "`\n";
+    if (m.entry.isNotEmpty())
+        s << "- **Entry File:** `" << m.entry << "`\n";
+    s << "- **Descrizione:** " << (m.summary.isNotEmpty() ? m.summary : "-") << "\n\n";
+
+    s << "## Porte I/O (Codifica Forma + Colore Inviolabile)\n";
+    for (const auto& p : m.inputs)
+        s << "- INPUT `" << p.id << "` (kind: `" << p.kind << "`, label: `" << p.label << "`)\n";
+    for (const auto& p : m.outputs)
+        s << "- OUTPUT `" << p.id << "` (kind: `" << p.kind << "`, label: `" << p.label << "`)\n";
+    s << "\n## Parametri & Spiegazioni Funzionali\n";
+    for (const auto& p : m.parameters)
+    {
+        s << "- **`" << p.key << "`** (" << p.label << ") — "
+          << "tier: `" << mimo::data::MimoModParser::paramTierToString(p.tier) << "`, "
+          << "range: `" << juce::String(p.minVal, 2) << " .. " << juce::String(p.maxVal, 2) << " " << p.unit << "`, "
+          << "default: `" << juce::String(p.defaultVal, 2) << "`, "
+          << "modulabile: `" << (p.modulatable ? "true" : "false") << "`"
+          << "\n  - Spiegazione: " << (p.description.isNotEmpty() ? p.description : "-") << "\n";
+    }
+
+    s << "\n## Macro Hardware Rock Pi 3.5\" (Max 8)\n";
+    if (m.rockpiMacros.isEmpty())
+        s << "- Nessuna macro assegnata.\n";
+    else
+        for (int i = 0; i < m.rockpiMacros.size(); ++i)
+            s << "- M" << (i + 1) << ": `" << m.rockpiMacros[i] << "`\n";
+
+    s << "\n## Vincoli Tecnici di Implementazione MiMO\n";
+    s << "- Audio DSP 48 kHz real-time: **zero allocazioni** (`new`, `push_back`) e **zero lock/mutex** nel callback audio.\n";
+    s << "- Compatibilita motore `" << mimo::data::MimoModParser::engineKindToString(m.engine)
+      << "` (Lua 5.4 sandboxed senza `os`/`io`, Cmajor JIT self-contained, oppure ISF/GLSL JSON header).\n\n";
+
+    s << "## `manifest.json`\n```json\n" << mimo::data::MimoModParser::toManifestJson(m) << "\n```\n\n";
+    s << "## `layout.json`\n```json\n" << mimo::data::MimoModParser::toLayoutJson(m.layout) << "\n```\n";
+    return s;
 }
 
 } // namespace mimo

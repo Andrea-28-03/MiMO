@@ -42,6 +42,11 @@ public:
 
     // Prova Suono Live sicura senza allocazioni sul thread audio
     static void triggerLiveAudition(MainComponent& comp, const mimo::data::MimoModManifest& m, juce::String& outMsg, bool& outIsError);
+
+    // V4.3.4: Salvataggio diretto su file (.mimomod), sync live STUDIO & Export Specifica AI
+    static juce::File resolveSaveDirectory(const mimo::data::MimoModManifest& m);
+    static bool saveManifestToProject(mimo::data::MimoModManifest& m, MainComponent& comp, juce::String& outMessage);
+    static juce::String buildAiSpecPrompt(const mimo::data::MimoModManifest& m);
 };
 
 } // namespace mimo

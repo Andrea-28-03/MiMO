@@ -674,9 +674,28 @@ bool DesignWorkbenchView::handleMouseDown(MainComponent& comp, const juce::Point
         comp.repaint();
         return true;
     }
-    if (L.saveBtn.contains(pt) || L.copyAiBtn.contains(pt))
+    if (L.saveBtn.contains(pt))
     {
-        setBanner(comp, "Esportazione file e specifica AI pronte nello step V4.3.4.", false);
+        juce::String msg;
+        if (DesignWorkbenchLogic::saveManifestToProject(m, comp, msg))
+        {
+            st.isDirty = false;
+            st.pendingDiscardConfirm = false;
+            setBanner(comp, msg, false);
+        }
+        else
+        {
+            setBanner(comp, msg, true);
+        }
+        comp.repaint();
+        return true;
+    }
+
+    if (L.copyAiBtn.contains(pt))
+    {
+        const juce::String prompt = DesignWorkbenchLogic::buildAiSpecPrompt(m);
+        juce::SystemClipboard::copyTextToClipboard(prompt);
+        setBanner(comp, juce::String::fromUTF8("Specifica AI copiata negli appunti \xe2\x80\x94 pronta da incollare in Antigravity."), false);
         comp.repaint();
         return true;
     }
@@ -797,6 +816,24 @@ bool DesignWorkbenchView::handleMouseWheel(MainComponent& comp, const juce::Poin
 
 bool DesignWorkbenchView::handleKeyPressed(MainComponent& comp, const juce::KeyPress& key)
 {
+    if (key.getModifiers().isCommandDown() && (key.getKeyCode() == 'S' || key.getKeyCode() == 's'))
+    {
+        auto& st = comp.designState;
+        juce::String msg;
+        if (DesignWorkbenchLogic::saveManifestToProject(st.currentManifest, comp, msg))
+        {
+            st.isDirty = false;
+            st.pendingDiscardConfirm = false;
+            setBanner(comp, msg, false);
+        }
+        else
+        {
+            setBanner(comp, msg, true);
+        }
+        comp.repaint();
+        return true;
+    }
+
     if (DesignWorkbenchInspector::handleKeyPressed(comp, key))
         return true;
 
