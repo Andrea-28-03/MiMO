@@ -90,6 +90,11 @@ void CanvasRenderer::paintCanvasNode(juce::Graphics& g, MainComponent& comp, con
         SamplerModuleUi::paintSingleSamplerNode(g, comp, node, box, seed, isNodeSelected, glow);
         return;
     }
+    else if (SamplerModuleUi::isFolderSamplerId(node.id))
+    {
+        SamplerModuleUi::paintFolderSamplerNode(g, comp, node, box, seed, isNodeSelected, glow);
+        return;
+    }
     else if (node.id.startsWith("buddy-chord"))
     {
         CanvasNodeRenderer_Advanced::paintBuddyChordNode(g, comp, node, box, seed, isNodeSelected, glow);

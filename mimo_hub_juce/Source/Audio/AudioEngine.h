@@ -50,6 +50,7 @@ struct NodeGraphDescriptor
     juce::String luaScriptPath;
     juce::String luaScriptInline;
     juce::String sampleFilePath;
+    juce::StringArray folderSamplePaths;
     int samplerMode = 0;
     bool samplerReverse = false;
     bool samplerLoop = false;

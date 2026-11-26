@@ -135,6 +135,10 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         "Trascina file audio, Colpo/Melodia, Start/End & REC", juce::Colour(0xFFE05A47), false, false, {}
     });
     instrumentCatalog.push_back({
+        "ins-folder-sampler", "Sampler & Audio", "Folder Sampler", "MiMO Folder Sampler",
+        "Cartelle annidate, Scope Lock & rotella Sample modulabile", juce::Colour(0xFFD9534F), false, false, {}
+    });
+    instrumentCatalog.push_back({
         "ins-felt-piano", "Sintesi Fisica & Drum DSP", "Warm Felt Piano", "Faust",
         "Pianoforte Verticale Intimo con Smorzamento in Feltro", colInstKeys.darker(0.06f), false, false,
         { { "b0", "Stadio Uscita", "Controlla il livello d'uscita principale del pianoforte", colInstKeys, false, { 260.0f, 150.0f },

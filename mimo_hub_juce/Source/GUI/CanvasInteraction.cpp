@@ -1021,6 +1021,8 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                     return;
                 if (SamplerModuleUi::isSingleSamplerId(it->id) && SamplerModuleUi::handleMouseDown(comp, *it, worldPt))
                     return;
+                if (SamplerModuleUi::isFolderSamplerId(it->id) && SamplerModuleUi::handleFolderMouseDown(comp, *it, worldPt))
+                    return;
 
                 const bool isLfo = it->id.containsIgnoreCase("lfo") || it->id.containsIgnoreCase("mod_lfo");
                 const bool isCircleSeq = it->id.containsIgnoreCase("circle-sequencer") || it->id.containsIgnoreCase("circle_seq");

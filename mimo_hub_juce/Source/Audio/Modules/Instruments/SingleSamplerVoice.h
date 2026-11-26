@@ -31,6 +31,8 @@ public:
     void setSamplePath(const juce::String& path);
     juce::String getSamplePath() const;
     void setSamplerFlags(int mode, bool reverse, bool loop) noexcept;
+    void setFolderSamplePaths(const juce::StringArray& paths);
+    int getActiveFolderIndex() const noexcept { return activeFolderIdx.load(std::memory_order_acquire); }
 
 private:
     struct Voice
@@ -52,6 +54,9 @@ private:
 
     std::shared_ptr<mimo::audio::SampleSlot> sampleSlot;
     juce::String currentPath;
+    std::vector<std::shared_ptr<mimo::audio::SampleSlot>> folderSlots;
+    std::atomic<int> folderSlotCount { 0 };
+    std::atomic<int> activeFolderIdx { -1 };
 
     double hostSampleRate = 48000.0;
     std::atomic<int> samplerMode { 0 }; // 0 = Colpo (One-Shot), 1 = Melodia

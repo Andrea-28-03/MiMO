@@ -115,6 +115,8 @@ float CanvasGeometry::getNodeCalculatedHeight(const CanvasNode& node)
         return 236.0f;
     if (node.id.startsWithIgnoreCase("ins-single-sampler"))
         return 246.0f;
+    if (node.id.startsWithIgnoreCase("ins-folder-sampler"))
+        return 256.0f;
 
     if (node.id == "hw-drum")
     {
@@ -275,13 +277,13 @@ std::vector<KnobHit> CanvasGeometry::collectCanvasKnobs(const std::vector<Canvas
             }
             if (CanvasStage14Modules::collectKnobs(node, list))
                 continue;
-            if (node.id.startsWithIgnoreCase("ins-single-sampler"))
+            if (node.id.startsWithIgnoreCase("ins-single-sampler") || node.id.startsWithIgnoreCase("ins-folder-sampler"))
             {
                 const int count = static_cast<int>(node.directParams.size());
                 const float marginL = 14.0f;
                 const float marginR = 14.0f;
                 const float slotW = (node.size.x - marginL - marginR) / static_cast<float>(std::max(1, count));
-                const float ky = node.pos.y + 136.0f;
+                const float ky = node.id.startsWithIgnoreCase("ins-folder-sampler") ? (node.pos.y + 144.0f) : (node.pos.y + 136.0f);
                 for (int i = 0; i < count; ++i)
                     list.push_back({ node.id, "direct", node.directParams[static_cast<size_t>(i)].key,
                                      { node.pos.x + marginL + static_cast<float>(i) * slotW, ky, slotW, 92.0f } });
@@ -1404,6 +1406,26 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
             { "cc2", "Macro CC 2", 0.0f, 1.0f, 0.5f, 0.5f, " %", true },
             { "cc3", "Macro CC 3", 0.0f, 1.0f, 0.5f, 0.5f, " %", true },
             { "cc4", "Macro CC 4", 0.0f, 1.0f, 0.5f, 0.5f, " %", true }
+        };
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("ins-folder-sampler"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name.isNotEmpty() ? item.name : "Folder Sampler";
+        node.subtitle = "Sampler & Audio";
+        node.instrumentName = node.label;
+        node.instrumentEngine = "MiMO Folder Sampler";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 304.0f, 256.0f };
+        node.crayonColour = item.colour.isTransparent() ? MiMOLookAndFeel::crayonCherry : item.colour;
+        node.hasInstrument = true;
+        node.directParams = {
+            { "vol",        "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "",    true },
+            { "sample_idx", "Sample", 0.0f, 1.0f, 0.0f, 0.0f, "",    true },
+            { "pitch",      "Pitch", -24.0f, 24.0f, 0.0f, 0.0f, " st", true },
+            { "decay",      "Decay",  0.03f, 4.5f, 0.8f, 0.8f, " s",  true }
         };
         return node;
     }

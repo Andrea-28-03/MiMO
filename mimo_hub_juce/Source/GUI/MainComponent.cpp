@@ -1,6 +1,7 @@
 #include "MainComponent.h"
 #include "PresetCatalog.h"
 #include "CanvasStage14Modules.h"
+#include "SamplerModuleUi.h"
 #include "PluginBridgeUi.h"
 #include "ScriptNodeUi.h"
 #include "PluginEditorWindow.h"
@@ -708,6 +709,8 @@ void MainComponent::syncAudioRoutes()
         d.luaScriptPath = n.luaScriptPath;
         d.luaScriptInline = n.luaScriptInline;
         d.sampleFilePath = n.sampleFilePath;
+        if (SamplerModuleUi::isFolderSamplerId(n.id))
+            d.folderSamplePaths = SamplerModuleUi::getFilteredSamplePaths(n);
         d.samplerMode = n.samplerMode;
         d.samplerReverse = n.samplerReverse;
         d.samplerLoop = n.samplerLoop;

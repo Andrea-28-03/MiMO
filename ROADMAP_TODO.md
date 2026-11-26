@@ -578,7 +578,7 @@
   - Implementare il widget *Scope Lock* riutilizzabile: blocca l'escursione `0%–100%` della rotella su una *Cartella/Sottocartella*, un *Tag* o una *Playlist Preferiti `⭐`* per uso sicuro con webcam ed encoder.
 - [x] **V4.4.2. `Single Sampler` (Drop su Canvas + One-Shot/Melodia + `● REC`)** `[@AUDIO @HUB]`
   - Trascinare un file audio dal PC sul canvas crea automaticamente il modulo carico; commutabile `Colpo` / `Melodia` polifonica, waveform con `Start`/`End`, `Intonazione`, `Decay`, `Reverse`, `Loop`, `● REC` rapido da microfono/ingresso e stato UX `File Mancante → [Ricollega]`.
-- [ ] **V4.4.3. `Folder Sampler` (Cartelle Annidate + Tendina + Rotella Modulabile)** `[@AUDIO @HUB @DATA]`
+- [x] **V4.4.3. `Folder Sampler` (Cartelle Annidate + Tendina + Rotella Modulabile)** `[@AUDIO @HUB @DATA]`
   - Collegato al `LibraryManager` con menu a tendina gerarchico (cartelle/sottocartelle), *Scope Lock* e rotella `Sample` modulabile (`▲`) a zero scricchiolii.
 - [ ] **V4.4.4. `Sample Pad Rack` (4–8 Pad per Piezo), `Beat Slicer` & `Granular Cloud`** `[@AUDIO @HUB @HARDWARE]`
   - `Sample Pad Rack`: 4–8 pad drag-and-drop con volume, pitch e ingressi `◆` per il Modulo Piezo P1.

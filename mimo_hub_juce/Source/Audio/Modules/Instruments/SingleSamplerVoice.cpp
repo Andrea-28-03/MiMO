@@ -41,6 +41,25 @@ void SingleSamplerVoice::setSamplerFlags(int mode, bool reverse, bool loop) noex
     loopFlag.store(loop, std::memory_order_relaxed);
 }
 
+void SingleSamplerVoice::setFolderSamplePaths(const juce::StringArray& paths)
+{
+    std::vector<std::shared_ptr<mimo::audio::SampleSlot>> slots;
+    slots.reserve(static_cast<size_t>(paths.size()));
+    for (const auto& p : paths)
+    {
+        auto slot = std::make_shared<mimo::audio::SampleSlot>();
+        mimo::audio::SampleBufferCache::instance().requestLoadAsync(p, slot);
+        slots.push_back(std::move(slot));
+    }
+    folderSlots = std::move(slots);
+    const int cnt = static_cast<int>(folderSlots.size());
+    folderSlotCount.store(cnt, std::memory_order_release);
+    if (cnt > 0 && activeFolderIdx.load(std::memory_order_acquire) < 0)
+        activeFolderIdx.store(0, std::memory_order_release);
+    else if (cnt == 0)
+        activeFolderIdx.store(-1, std::memory_order_release);
+}
+
 void SingleSamplerVoice::setParameter(const juce::String& paramKey, float normalizedValue)
 {
     const float n = juce::jlimit(0.0f, 1.0f, normalizedValue);
@@ -60,6 +79,15 @@ void SingleSamplerVoice::setParameter(const juce::String& paramKey, float normal
         reverseFlag.store(n >= 0.5f, std::memory_order_relaxed);
     else if (paramKey == "loop")
         loopFlag.store(n >= 0.5f, std::memory_order_relaxed);
+    else if (paramKey == "sample_idx")
+    {
+        const int cnt = folderSlotCount.load(std::memory_order_acquire);
+        if (cnt > 0)
+        {
+            const int idx = juce::jlimit(0, cnt - 1, static_cast<int>(std::floor(n * static_cast<float>(cnt))));
+            activeFolderIdx.store(idx, std::memory_order_release);
+        }
+    }
 }
 
 void SingleSamplerVoice::trigger(int /*voiceIndex*/, float velocity)
@@ -94,7 +122,13 @@ void SingleSamplerVoice::noteOff()
 
 void SingleSamplerVoice::startVoice(int midiNote, float velocity) noexcept
 {
-    const auto* sample = sampleSlot->getActiveSample();
+    const int fIdx = activeFolderIdx.load(std::memory_order_acquire);
+    const int fCnt = folderSlotCount.load(std::memory_order_acquire);
+    const mimo::audio::DecodedSample* sample = nullptr;
+    if (fIdx >= 0 && fIdx < fCnt && fIdx < static_cast<int>(folderSlots.size()))
+        sample = folderSlots[static_cast<size_t>(fIdx)]->getActiveSample();
+    if (sample == nullptr)
+        sample = sampleSlot->getActiveSample();
     if (sample == nullptr || sample->isMissing || sample->numSamples <= 1)
         return;
 
@@ -141,7 +175,13 @@ void SingleSamplerVoice::processBlock(float* left, float* right, int numSamples)
     if (left == nullptr || right == nullptr || numSamples <= 0)
         return;
 
-    const auto* sample = sampleSlot->getActiveSample();
+    const int fIdx = activeFolderIdx.load(std::memory_order_acquire);
+    const int fCnt = folderSlotCount.load(std::memory_order_acquire);
+    const mimo::audio::DecodedSample* sample = nullptr;
+    if (fIdx >= 0 && fIdx < fCnt && fIdx < static_cast<int>(folderSlots.size()))
+        sample = folderSlots[static_cast<size_t>(fIdx)]->getActiveSample();
+    if (sample == nullptr)
+        sample = sampleSlot->getActiveSample();
     if (sample == nullptr || sample->isMissing || sample->numSamples <= 1 || sample->numChannels <= 0)
         return;
 

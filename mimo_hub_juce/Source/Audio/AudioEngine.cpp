@@ -122,6 +122,8 @@ void AudioEngine::syncGraph(const std::vector<NodeGraphDescriptor>& descriptors,
                 {
                     smp->setSamplePath(d.sampleFilePath);
                     smp->setSamplerFlags(d.samplerMode, d.samplerReverse, d.samplerLoop);
+                    if (!d.folderSamplePaths.isEmpty())
+                        smp->setFolderSamplePaths(d.folderSamplePaths);
                 }
                 if (auto* vst = dynamic_cast<dsp::Vst3BridgeProcessor*>(existingNode->processor.get()))
                 {
@@ -190,6 +192,8 @@ void AudioEngine::syncGraph(const std::vector<NodeGraphDescriptor>& descriptors,
                 {
                     smp->setSamplePath(d.sampleFilePath);
                     smp->setSamplerFlags(d.samplerMode, d.samplerReverse, d.samplerLoop);
+                    if (!d.folderSamplePaths.isEmpty())
+                        smp->setFolderSamplePaths(d.folderSamplePaths);
                 }
                 if (auto* vst = dynamic_cast<dsp::Vst3BridgeProcessor*>(node->processor.get()))
                 {
