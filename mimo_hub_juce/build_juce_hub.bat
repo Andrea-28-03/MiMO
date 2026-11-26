@@ -137,6 +137,15 @@ if exist "%~dp0Resources\themes" (
         exit /b 1
     )
 )
+if exist "%~dp0Resources\modules" (
+    if not exist "!DST_DIR!\Resources\modules" mkdir "!DST_DIR!\Resources\modules"
+    xcopy /e /y /i /q "%~dp0Resources\modules\*.*" "!DST_DIR!\Resources\modules\"
+    if errorlevel 1 (
+        echo [ERRORE] Copia Resources\modules fallita in "!DST_DIR!\Resources\modules".
+        if "!NO_PAUSE!"=="0" pause
+        exit /b 1
+    )
+)
 echo [OK] Copie aggiornate in "!ROOT_EXE!", "!DST_EXE!" e Resources\mediapipe
 echo.
 

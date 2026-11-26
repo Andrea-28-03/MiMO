@@ -127,6 +127,8 @@ target_sources(MiMOHub PRIVATE
     Source/Data/CommunityMarketplace.cpp
     Source/Data/LibraryManager.h
     Source/Data/LibraryManager.cpp
+    Source/Data/MimoModSchema.h
+    Source/Data/MimoModSchema.cpp
     Source/GUI/CommunityView.h
     Source/GUI/CommunityView.cpp
     Source/GUI/PresetCatalog.h
