@@ -5,6 +5,7 @@
 #include "ScriptNodeUi.h"
 #include "PluginEditorWindow.h"
 #include "ShortcutsModal.h"
+#include "ColorLegendModal.h"
 #include "../Audio/Modules/Instruments/MiMOSoundBank.h"
 #include "../Audio/Modules/Plugins/PluginHostManager.h"
 #include <BinaryData.h>
@@ -1196,6 +1197,9 @@ void MainComponent::paint(juce::Graphics& g)
 
     if (shortcutsModalOpen)
         ShortcutsModal::paint(g, *this);
+
+    if (colorLegendModalOpen)
+        ColorLegendModal::paint(g, *this);
 }
 
 void MainComponent::resized() {}
@@ -1203,6 +1207,12 @@ void MainComponent::resized() {}
 void MainComponent::mouseDown(const juce::MouseEvent& e)
 {
     currentMousePos = e.position;
+
+    if (colorLegendModalOpen)
+    {
+        if (ColorLegendModal::handleMouseDown(*this, e.position))
+            return;
+    }
 
     if (shortcutsModalOpen)
     {

@@ -44,8 +44,8 @@ void CanvasRenderer::paintGroups(juce::Graphics& g, MainComponent& comp)
         const auto b = grp.bounds;
         if (b.isEmpty()) continue;
 
-        // Sfondo morbido semitrasparente pastello
-        g.setColour(grp.crayonColour.withAlpha(0.12f));
+        // Sfondo morbido 16% tint di famiglia/gruppo (Regola V4 #2)
+        g.setColour(grp.crayonColour.withAlpha(0.16f));
         g.fillRoundedRectangle(b, 14.0f);
 
         // Bordo a tratto tratteggiato sketchbook
@@ -312,31 +312,38 @@ void CanvasRenderer::paintCables(juce::Graphics& g, MainComponent& comp, const s
         const bool isSyncCable = c.isSync || c.sourcePinId.startsWith("sync:") || c.targetPinId.startsWith("sync:");
         const bool isMidiCable = (c.sourcePinId == "midi:out" || c.sourcePinId == "note:out" || c.targetPinId == "midi:in");
         const bool isInstLinkCable = (c.sourcePinId.startsWith("inst:") || c.targetPinId == "inst:in");
+        const bool isVisualCable = (c.sourcePinId.startsWith("visual:") || c.sourcePinId.startsWith("dmx:") || c.targetPinId.startsWith("visual:") || c.targetPinId.startsWith("dmx:"));
         juce::Colour cableColor = c.colour;
-        if (isSyncCable)
+        if (isVisualCable)
         {
-            if (c.sourcePinId.startsWith("sync:step") || c.targetPinId.startsWith("sync:step"))
-                cableColor = MiMOLookAndFeel::crayonLilac;
-            else if (c.sourcePinId.startsWith("sync:chord") || c.targetPinId.startsWith("sync:chord"))
-                cableColor = juce::Colour(0xFF34A853);
+            cableColor = MiMOLookAndFeel::familyVisual;
+        }
+        else if (isSyncCable)
+        {
+            if (c.sourcePinId.startsWith("sync:chord") || c.targetPinId.startsWith("sync:chord"))
+                cableColor = MiMOLookAndFeel::familyMix;
             else
-                cableColor = MiMOLookAndFeel::crayonOchre;
+                cableColor = MiMOLookAndFeel::familyTempo;
         }
-        else if (isInstLinkCable)
+        else if (isInstLinkCable || isMidiCable)
         {
-            cableColor = MiMOLookAndFeel::crayonCherry;
+            cableColor = MiMOLookAndFeel::familyInstrument;
         }
-        else if (isMidiCable)
+        else if (isTrigCable)
         {
-            cableColor = MiMOLookAndFeel::crayonLilac;
+            cableColor = MiMOLookAndFeel::familyTempo;
         }
-        else if (!c.isModulation && !isTrigCable)
+        else if (c.isModulation)
+        {
+            cableColor = MiMOLookAndFeel::familyInput;
+        }
+        else
         {
             for (const auto& n : comp.nodes)
             {
-                if (n.id == c.sourceNodeId && (n.type == NodeType::NestedEffect || n.type == NodeType::InstrumentNode))
+                if (n.id == c.sourceNodeId)
                 {
-                    cableColor = n.crayonColour;
+                    cableColor = MiMOLookAndFeel::familyColour(ThemeManager::classifyNodeFamily(n));
                     break;
                 }
             }
@@ -363,24 +370,29 @@ void CanvasRenderer::paintLiveCable(juce::Graphics& g, MainComponent& comp)
             livePath.lineTo(pt);
         livePath.lineTo(comp.cableCurrentWorld);
 
-        if (comp.cableSourceIsSync || comp.cableSourceShape == MiMOLookAndFeel::PinShapeType::SyncSquare || comp.cableSourcePinId.startsWith("sync:"))
+        if (comp.cableSourceShape == MiMOLookAndFeel::PinShapeType::VisualHexagon || comp.cableSourcePinId.startsWith("visual:") || comp.cableSourcePinId.startsWith("dmx:"))
         {
-            g.setColour(comp.cableSourceColour.withAlpha(0.95f));
+            g.setColour(MiMOLookAndFeel::familyVisual.withAlpha(0.95f));
             g.strokePath(livePath, juce::PathStrokeType(4.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
-        else if (comp.cableSourceShape == MiMOLookAndFeel::PinShapeType::MidiPentagon || comp.cableSourcePinId == "midi:out" || comp.cableSourcePinId == "midi:in")
+        else if (comp.cableSourceIsSync || comp.cableSourceShape == MiMOLookAndFeel::PinShapeType::SyncSquare || comp.cableSourcePinId.startsWith("sync:"))
         {
-            g.setColour(MiMOLookAndFeel::crayonLilac.withAlpha(0.92f));
+            g.setColour(MiMOLookAndFeel::familyTempo.withAlpha(0.95f));
+            g.strokePath(livePath, juce::PathStrokeType(4.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        else if (comp.cableSourceShape == MiMOLookAndFeel::PinShapeType::MidiPentagon || comp.cableSourcePinId == "midi:out" || comp.cableSourcePinId == "midi:in" || comp.cableSourcePinId.startsWith("inst:"))
+        {
+            g.setColour(MiMOLookAndFeel::familyInstrument.withAlpha(0.92f));
             g.strokePath(livePath, juce::PathStrokeType(4.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
         else if (comp.cableSourceIsTrigger)
         {
-            g.setColour(juce::Colour(0xFFFF7A18).withAlpha(0.9f));
+            g.setColour(MiMOLookAndFeel::familyTempo.withAlpha(0.92f));
             g.strokePath(livePath, juce::PathStrokeType(4.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
         else if (comp.cableSourceIsMod)
         {
-            g.setColour(comp.cableSourceColour.withAlpha(0.85f));
+            g.setColour(MiMOLookAndFeel::familyInput.withAlpha(0.88f));
             g.strokePath(livePath, juce::PathStrokeType(5.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
         else if (comp.cableSourceColour != MiMOLookAndFeel::fountainInk && comp.cableSourceColour != juce::Colours::transparentBlack)

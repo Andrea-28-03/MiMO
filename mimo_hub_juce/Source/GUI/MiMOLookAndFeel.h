@@ -76,6 +76,11 @@ public:
                               bool dashed = false,
                               juce::Colour basePaper = paperCard);
 
+    // Regola V4: Card Neutra + Barra/Header Segnale di Famiglia (desaturata se in Bypass)
+    static void drawNeutralFamilyCard(juce::Graphics& g, juce::Rectangle<float> bounds, int seed,
+                                      ModuleFamily family, juce::Colour accentOverride,
+                                      bool isBypassed, bool isSelected, juce::Colour glowColour);
+
     static void drawCrayonHighlight(juce::Graphics& g, juce::Rectangle<float> bounds,
                                     juce::Colour colour, int seed);
 

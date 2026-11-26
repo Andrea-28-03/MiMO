@@ -333,44 +333,31 @@ bool CanvasGeometry::arePinsCompatible(const PinHit& pinA, const PinHit& pinB)
     const juce::String outId = normalizeId(outPin.pinId);
     const juce::String inId  = normalizeId(inPin.pinId);
 
-    // 1. Hardware -> Instrument link (Ciliegia riservato inst:*)
+    // 1. Hardware -> Instrument link (Corallo Strumenti riservato inst:*)
     const bool outIsInst = outId.startsWith("inst:");
     const bool inIsInst  = inId.startsWith("inst:");
     if (outIsInst || inIsInst)
-    {
-        return outIsInst && inIsInst && outId != "inst:in" && inId == "inst:in"
-            && outPin.colour == MiMOLookAndFeel::crayonCherry
-            && inPin.colour == MiMOLookAndFeel::crayonCherry;
-    }
+        return outIsInst && inIsInst && outId != "inst:in" && inId == "inst:in";
 
-    // 2. Tutte le altre famiglie devono condividere identica forma geometrica
+    // 2. Tutte le altre famiglie devono condividere identica forma geometrica (inviolabile tra temi)
     const auto outShape = (outPin.pinId == "note:out") ? MiMOLookAndFeel::PinShapeType::MidiPentagon : outPin.shapeType;
     const auto inShape  = inPin.shapeType;
     if (outShape != inShape)
         return false;
 
-    // 3. SYNC (Quadrato): deve combaciare sottotipo E colore canonico (bpm=Ocra, steps=Lilla, chord=Verde)
+    // 3. SYNC (Quadrato): deve combaciare sottotipo semantico (bpm, steps, chord)
     if (outShape == MiMOLookAndFeel::PinShapeType::SyncSquare)
-    {
-        return outId.startsWith("sync:") && inId == outId
-            && outPin.colour == inPin.colour;
-    }
+        return outId.startsWith("sync:") && inId == outId;
 
-    // 4. MIDI NOTE (Pentagono): solo midi:out <-> midi:in con stesso colore Lilla
+    // 4. MIDI NOTE (Pentagono): solo midi:out / note:out <-> midi:in
     if (outShape == MiMOLookAndFeel::PinShapeType::MidiPentagon)
-    {
-        return outId == "midi:out" && inId == "midi:in"
-            && outPin.colour == inPin.colour;
-    }
+        return (outId == "midi:out" || outId == "note:out") && inId == "midi:in";
 
-    // 5. TRIGGER (Rombo Arancio): solo trigger:* <-> trigger:* con stesso colore Arancio
+    // 5. TRIGGER (Rombo): trigger:* <-> trigger:*
     if (outShape == MiMOLookAndFeel::PinShapeType::TriggerDiamond)
-    {
-        return outId.startsWith("trigger:") && inId.startsWith("trigger:")
-            && outPin.colour == inPin.colour;
-    }
+        return outId.startsWith("trigger:") && inId.startsWith("trigger:");
 
-    // 6. CV / MODULAZIONE (Triangolo): uscite CV pastello <-> ingressi param:* o mod:in
+    // 6. CV / MODULAZIONE (Triangolo): uscite CV <-> ingressi param:* o mod:in
     if (outShape == MiMOLookAndFeel::PinShapeType::ModulationTri)
     {
         const bool outIsCv = outPin.isMod || outId.startsWith("mod:") || outId.startsWith("cv:");
@@ -378,12 +365,17 @@ bool CanvasGeometry::arePinsCompatible(const PinHit& pinA, const PinHit& pinB)
         return outIsCv && inIsCv;
     }
 
-    // 7. AUDIO STEREO (Cerchio): solo audio:* <-> audio:* con stesso colore Inchiostro
-    if (outShape == MiMOLookAndFeel::PinShapeType::AudioCircle)
+    // 7. VISUAL / LUCI (Esagono): visual:* / dmx:* <-> visual:* / dmx:*
+    if (outShape == MiMOLookAndFeel::PinShapeType::VisualHexagon)
     {
-        return outId.startsWith("audio:") && inId.startsWith("audio:")
-            && outPin.colour == inPin.colour;
+        const bool outIsVis = outId.startsWith("visual:") || outId.startsWith("dmx:") || outId.startsWith("video:");
+        const bool inIsVis  = inId.startsWith("visual:") || inId.startsWith("dmx:") || inId.startsWith("video:");
+        return outIsVis && inIsVis;
     }
+
+    // 8. AUDIO STEREO (Cerchio): audio:* <-> audio:*
+    if (outShape == MiMOLookAndFeel::PinShapeType::AudioCircle)
+        return outId.startsWith("audio:") && inId.startsWith("audio:");
 
     return false;
 }
@@ -1165,7 +1157,7 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
         }
     }
 
-    // Pin di ingresso modulazione per ciascuna manopola esposta
+    // Pin di ingresso modulazione per ciascuna manopola esposta (Ciano Input V4)
     for (const auto& kh : collectCanvasKnobs(nodes))
     {
         for (const auto& n : nodes)
@@ -1173,11 +1165,7 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
             if (n.id == kh.nodeId)
             {
                 const juce::String pinId = "param:" + kh.blockId + "." + kh.paramKey;
-                const juce::Colour pinCol = (kh.paramKey == "bank")
-                    ? MiMOLookAndFeel::crayonCyan
-                    : ((kh.paramKey == "program" || kh.paramKey == "mod_wheel" || kh.paramKey == "pitch_bend")
-                        ? MiMOLookAndFeel::crayonOchre
-                        : juce::Colour(0xFFA09B91));
+                const juce::Colour pinCol = MiMOLookAndFeel::familyInput;
 
                 if (kh.blockId == "mixer")
                 {

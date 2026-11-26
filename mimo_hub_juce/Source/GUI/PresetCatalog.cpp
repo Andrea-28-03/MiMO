@@ -16,26 +16,27 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
     auto& soundBank = mimo::dsp::MiMOSoundBank::instance();
     soundBank.rescanIfNeeded();
 
-    const juce::Colour colInstDrum   = juce::Colour(0xFFB8433E); // Terracotta Profondo (Drum Set)
-    const juce::Colour colInstKeys   = juce::Colour(0xFFC95A42); // Rame Caldo (Piano & Keys)
-    const juce::Colour colInstSynth  = juce::Colour(0xFFD67248); // Ambra Rame (Synth Lead)
-    const juce::Colour colInstPhys   = juce::Colour(0xFFE08A54); // Pesca Terracotta (Modelli Fisici)
+    // V4.1.2: Strumenti -> Famiglia Corallo / Rosso Caldo (#E05A47 / #F27464)
+    const juce::Colour colInstDrum   = MiMOLookAndFeel::familyInstrument.darker(0.14f);
+    const juce::Colour colInstKeys   = MiMOLookAndFeel::familyInstrument.darker(0.05f);
+    const juce::Colour colInstSynth  = MiMOLookAndFeel::familyInstrument;
+    const juce::Colour colInstPhys   = MiMOLookAndFeel::familyInstrument.brighter(0.10f);
 
     static const std::array<uint32_t, 14> kCategoryColours = {
-        0xFFC95A42u, // 01 Piano
-        0xFFD9823Bu, // 02 Electric Keys
-        0xFFE39B4Du, // 03 Mallets & Bells
-        0xFFD66B3Du, // 04 Organ & Reed
-        0xFFCC854Au, // 05 Guitars & Harp
-        0xFF8E63A6u, // 06 Bass
-        0xFF5D89B3u, // 07 Strings & Choir
-        0xFFD68D3Cu, // 08 Brass & Winds
-        0xFF6BA37Au, // 09 World & Ethnic
-        0xFFD67248u, // 10 Synth Leads
-        0xFF7B76C4u, // 11 Synth Pads
+        0xFFE05A47u, // 01 Piano (Corallo Base)
+        0xFFE56754u, // 02 Electric Keys
+        0xFFEA7461u, // 03 Mallets & Bells
+        0xFFD9513Eu, // 04 Organ & Reed
+        0xFFE46B58u, // 05 Guitars & Harp
+        0xFFC84636u, // 06 Bass
+        0xFFED7C6Bu, // 07 Strings & Choir
+        0xFFDF5C4Au, // 08 Brass & Winds
+        0xFFE66F5Du, // 09 World & Ethnic
+        0xFFF27464u, // 10 Synth Leads
+        0xFFEB8173u, // 11 Synth Pads
         0xFFB8433Eu, // 12 Drums & Percussion
-        0xFFC77B58u, // 13 Experimental Acoustic
-        0xFFBF5294u  // 14 Experimental Synth
+        0xFFD45242u, // 13 Experimental Acoustic
+        0xFFC94A3Cu  // 14 Experimental Synth
     };
 
     const int totalBankPresets = juce::jmax(200, soundBank.getTotalPresetCount());
@@ -188,12 +189,12 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         }
     }
 
-    // Fase 11.1: Utility & Controllo -> Famiglia Ocra / Bronzo / Ambra Dorata (dal più scuro al più chiaro)
-    const juce::Colour colUtilTrack = juce::Colour(0xFF8C583A); // Bronzo Scuro (Tracce & Clock)
-    const juce::Colour colUtilLoop  = juce::Colour(0xFF9E6640); // Cuoio / Nastro Magnetico
-    const juce::Colour colUtilSeq   = juce::Colour(0xFFB57845); // Ocra Ambrata (Sequencer & Arp)
-    const juce::Colour colUtilHarm  = juce::Colour(0xFFC88B4B); // Senape Caldo (Armonia & Accordi)
-    const juce::Colour colUtilLfo   = juce::Colour(0xFF9A6644); // Marrone/Ocra LFO CV (fedele allo screenshot)
+    // V4.1.2: Tempo & Buddy -> Ocra/Ambra (#D99B26 / #F4B942) | Mix & Uscita -> Smeraldo (#2E9E6B / #4ADE80)
+    const juce::Colour colUtilMix   = MiMOLookAndFeel::familyMix;
+    const juce::Colour colUtilLoop  = MiMOLookAndFeel::familyMix.darker(0.08f);
+    const juce::Colour colUtilSeq   = MiMOLookAndFeel::familyTempo;
+    const juce::Colour colUtilHarm  = MiMOLookAndFeel::familyTempo.brighter(0.10f);
+    const juce::Colour colUtilLfo   = MiMOLookAndFeel::familyTempo.darker(0.08f);
 
     utilityCatalog = {
         { "buddy-bpm",                  "Buddy Companion",       "Buddy Master BPM",              "DSP",     "Controllo Tempo BPM con Potenziometro, Schermo LCD e Frecce", MiMOLookAndFeel::crayonOchre, false, false,
@@ -268,9 +269,9 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         { "util-clocked-master",        "Sequencer & Ritmo",     "Clock Divider (3 Canali)",      "DSP",     "Divisore Clock Sample-Accurate a 3 Uscite, Swing & Tap",     MiMOLookAndFeel::crayonOchre, false, false, {}, "Sequencer & Ritmo" },
         { "mod-env-follower",           "Modulatori CV",         "Dynamic Envelope Follower",     "DSP",     "Estrattore d'Inviluppo Dinamico Audio-to-CV (Peak & RMS)",   colUtilLfo.brighter(0.08f),  false, false, {}, "Armonia & Modulatori" },
         { "mod-lfo-poly",               "Modulatori CV",         "LFO Multi-Onda",                "DSP",     "Oscillatore LFO Multi-Forma d'Onda (Sin, Tri, Saw, S&H)",    colUtilLfo,   false, false, {}, "Armonia & Modulatori" },
-        { "util-phrase-director",       "Composizione & Tracce", "Phrase-Seq Song Director",      "DSP",     "Regia Struttura Brano a Blocchi con Cambio Scene Automatico",MiMOLookAndFeel::crayonSage,  false, false, {}, "Tracce & Canzone" },
-        { "node-song-mixer",            "Composizione & Tracce", "Song Part Mixer",               "DSP",     "Mixer Multi-Traccia con Espansione Sezioni [+] [-]",         colUtilTrack.brighter(0.08f), false, false, {}, "Tracce & Canzone" },
-        { "track-node",                 "Composizione & Tracce", "Traccia Canzone / Pattern",     "DSP",     "Hub Strumenti Rinominabile con Sequencer 8-Step Integrato",   colUtilTrack, false, false, {}, "Tracce & Canzone" },
+        { "util-phrase-director",       "Composizione & Tracce", "Phrase-Seq Song Director",      "DSP",     "Regia Struttura Brano a Blocchi con Cambio Scene Automatico",colUtilSeq,  false, false, {}, "Tracce & Canzone" },
+        { "node-song-mixer",            "Composizione & Tracce", "Song Part Mixer",               "DSP",     "Mixer Multi-Traccia con Espansione Sezioni [+] [-]",         colUtilMix, false, false, {}, "Tracce & Canzone" },
+        { "track-node",                 "Composizione & Tracce", "Traccia Canzone / Pattern",     "DSP",     "Hub Strumenti Rinominabile con Sequencer 8-Step Integrato",   colUtilMix.darker(0.06f), false, false, {}, "Tracce & Canzone" },
         { "ut-looper-tape",             "Looper & Performance",  "Analog Tape Looper",            "DSP",     "Registratore Magnetico a Bobine Rotanti (Rec/Play/Dub/Rev)", colUtilLoop,  false, false, {}, "Tracce & Canzone" },
         { "ext-lua-script",             "Scripting Lua (MIT)",   "Lua 5.4 Sandbox Node",          "Lua",   "Carica o scrivi script Lua real-time per Trigger, MIDI e CV", MiMOLookAndFeel::crayonOchre, false, false, {}, "Moduli Community (Lua)" }
     };
@@ -303,14 +304,14 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
 
     effectCatalog.clear();
 
-    // Fase 11.1 & 10.6: Effetti & Filtri -> Famiglia Verde Salvia / Petrolio / Menta (dal più scuro al più chiaro)
+    // V4.1.2: Effetti Audio -> Famiglia Viola / Indaco (#8B5CF6 / #A78BFA)
     // Volume è SEMPRE la prima manopola esposta a sinistra!
-    const juce::Colour colFxFilterDark = juce::Colour(0xFF3B7A6B); // Verde Petrolio Scuro (Filtri)
-    const juce::Colour colFxFilterMid  = juce::Colour(0xFF478978); // Verde Salvia Intenso (Ladder Filter)
-    const juce::Colour colFxDrive      = juce::Colour(0xFF569985); // Salvia Medio (Dynamics & Drive)
-    const juce::Colour colFxMod        = juce::Colour(0xFF66A892); // Salvia Chiaro (Modulation)
-    const juce::Colour colFxSpace      = juce::Colour(0xFF78B8A0); // Menta Salvia (Time & Space Delay)
-    const juce::Colour colFxReverb     = juce::Colour(0xFF8AC4AE); // Menta Eterea (FDN Reverb)
+    const juce::Colour colFxFilterDark = MiMOLookAndFeel::familyEffect.darker(0.16f); // Indaco Profondo (Filtri)
+    const juce::Colour colFxFilterMid  = MiMOLookAndFeel::familyEffect.darker(0.08f); // Viola Intenso (Ladder Filter)
+    const juce::Colour colFxDrive      = MiMOLookAndFeel::familyEffect;               // Viola Base (Dynamics & Drive)
+    const juce::Colour colFxMod        = MiMOLookAndFeel::familyEffect.brighter(0.08f); // Viola Chiaro (Modulation)
+    const juce::Colour colFxSpace      = MiMOLookAndFeel::familyEffect.brighter(0.15f); // Lavanda (Time & Space Delay)
+    const juce::Colour colFxReverb     = MiMOLookAndFeel::familyEffect.brighter(0.22f); // Lilla Etereo (FDN Reverb)
 
     {
         CatalogItem filtro;
@@ -707,7 +708,7 @@ void PresetCatalog::initDefaultStudioGraph(std::vector<CanvasNode>& nodes,
     rockPi.subtitle = "Rock Pi 4 Plus - Hub I2C + Audio";
     rockPi.pos = { -175.0f, -135.0f };
     rockPi.size = { 350.0f, 218.0f };
-    rockPi.crayonColour = juce::Colour(0xFF425468);
+    rockPi.crayonColour = MiMOLookAndFeel::familyInput;
     nodes.push_back(rockPi);
 
     // 2. Modulo Periferico P1: Modulo Batteria (Posizionato in basso sotto al connettore P1)
@@ -719,7 +720,7 @@ void PresetCatalog::initDefaultStudioGraph(std::vector<CanvasNode>& nodes,
     drum.portBadge = "P1";
     drum.pos = { -280.0f, 175.0f };
     drum.size = { 265.0f, 196.0f };
-    drum.crayonColour = juce::Colour(0xFF4F647B);
+    drum.crayonColour = MiMOLookAndFeel::familyInput;
     drum.modOutputs = {
         { "vel", "Velocity Dinamica", MiMOLookAndFeel::crayonCherry }
     };
@@ -751,7 +752,7 @@ void PresetCatalog::initDefaultStudioGraph(std::vector<CanvasNode>& nodes,
     mixerNode.label = "Song Part Mixer";
     mixerNode.subtitle = "Arrangiamento Canzone & Sommatore";
     mixerNode.pos = { rockPi.pos.x + rockPi.size.x + 115.0f, rockPi.pos.y };
-    mixerNode.crayonColour = MiMOLookAndFeel::crayonSage;
+    mixerNode.crayonColour = MiMOLookAndFeel::familyMix;
     mixerNode.hasInstrument = false;
     MixerChannel openCh("Canale 1", 0.0f, 0.0f, 0.0f, 1.0f, false, false, 0.0f);
     openCh.isAutoMimo = false;

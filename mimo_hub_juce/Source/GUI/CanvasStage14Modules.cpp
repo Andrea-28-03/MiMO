@@ -497,10 +497,9 @@ bool CanvasStage14Modules::paintNodeIfHandled(juce::Graphics& g, MainComponent& 
     if (!isStage14ModuleId(node.id))
         return false;
 
-    g.setColour(MiMOLookAndFeel::paperCard);
-    g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-    MiMOLookAndFeel::drawSketchBox(g, box, seed, node.crayonColour, 0.42f, glow,
-                                   isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+    const auto fam = ThemeManager::classifyNodeFamily(node);
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, fam, node.crayonColour,
+                                           node.isBypassed, isNodeSelected, glow);
 
     if (isHarmonicDirectorId(node.id))
     {

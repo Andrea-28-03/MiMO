@@ -30,9 +30,8 @@ static void drawMuteLedLocal(juce::Graphics& g, float cx, float cy, bool isBypas
 void CanvasNodeRenderer_Advanced::paintMidiKeyboardNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                                        const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    g.setColour(MiMOLookAndFeel::paperCard);
-    g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-    MiMOLookAndFeel::drawSketchBox(g, box, seed, node.crayonColour, 0.45f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::InputSensor, MiMOLookAndFeel::familyInput,
+                                           node.isBypassed, isNodeSelected, glow);
 
     // Header: Badge + LED + Titolo + Close [X]
     juce::Rectangle<float> badge(box.getX() + 10.0f, box.getY() + 10.0f, 36.0f, 20.0f);
@@ -169,9 +168,8 @@ void CanvasNodeRenderer_Advanced::paintMidiControllerNode(juce::Graphics& g, Mai
                                                          const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
     juce::ignoreUnused(comp);
-    g.setColour(MiMOLookAndFeel::paperCard);
-    g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-    MiMOLookAndFeel::drawSketchBox(g, box, seed, node.crayonColour, 0.45f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::InputSensor, MiMOLookAndFeel::familyInput,
+                                           node.isBypassed, isNodeSelected, glow);
 
     juce::Rectangle<float> badge(box.getX() + 10.0f, box.getY() + 10.0f, 32.0f, 20.0f);
     MiMOLookAndFeel::drawSketchBox(g, badge, seed + 1, MiMOLookAndFeel::crayonPeach, 0.55f);
@@ -230,9 +228,8 @@ void CanvasNodeRenderer_Advanced::paintMidiControllerNode(juce::Graphics& g, Mai
 void CanvasNodeRenderer_Advanced::paintSubMasterNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                                     const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    g.setColour(MiMOLookAndFeel::paperCard);
-    g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-    MiMOLookAndFeel::drawSketchBox(g, box, seed, node.crayonColour, 0.48f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::MixOutput, MiMOLookAndFeel::familyMix,
+                                           node.isBypassed, isNodeSelected, glow);
 
     drawMuteLedLocal(g, box.getX() + 18.0f, box.getY() + 19.0f, node.isBypassed);
 
@@ -287,9 +284,8 @@ void CanvasNodeRenderer_Advanced::paintSubMasterNode(juce::Graphics& g, MainComp
 void CanvasNodeRenderer_Advanced::paintCircleSequencerNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                                           const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    g.setColour(MiMOLookAndFeel::paperCard);
-    g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-    MiMOLookAndFeel::drawSketchBox(g, box, seed, node.crayonColour, 0.45f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::TempoBuddy, MiMOLookAndFeel::familyTempo,
+                                           node.isBypassed, isNodeSelected, glow);
 
     drawMuteLedLocal(g, box.getX() + 18.0f, box.getY() + 19.0f, node.isBypassed);
 
@@ -430,9 +426,8 @@ void CanvasNodeRenderer_Advanced::paintCircleSequencerNode(juce::Graphics& g, Ma
 void CanvasNodeRenderer_Advanced::paintDrumGridSequencerNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                                             const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    g.setColour(MiMOLookAndFeel::paperCard);
-    g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-    MiMOLookAndFeel::drawSketchBox(g, box, seed, node.crayonColour, 0.45f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::TempoBuddy, MiMOLookAndFeel::familyTempo,
+                                           node.isBypassed, isNodeSelected, glow);
 
     drawMuteLedLocal(g, box.getX() + 18.0f, box.getY() + 19.0f, node.isBypassed);
 
@@ -521,9 +516,8 @@ void CanvasNodeRenderer_Advanced::paintDrumGridSequencerNode(juce::Graphics& g, 
 void CanvasNodeRenderer_Advanced::paintPianoRollNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                                     const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    g.setColour(MiMOLookAndFeel::paperCard);
-    g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-    MiMOLookAndFeel::drawSketchBox(g, box, seed, node.crayonColour, 0.45f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::TempoBuddy, MiMOLookAndFeel::familyTempo,
+                                           node.isBypassed, isNodeSelected, glow);
 
     drawMuteLedLocal(g, box.getX() + 18.0f, box.getY() + 19.0f, node.isBypassed);
 
@@ -620,9 +614,8 @@ void CanvasNodeRenderer_Advanced::paintPianoRollNode(juce::Graphics& g, MainComp
 void CanvasNodeRenderer_Advanced::paintBuddyBpmNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                                    const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    g.setColour(MiMOLookAndFeel::paperCard);
-    g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-    MiMOLookAndFeel::drawSketchBox(g, box, seed, MiMOLookAndFeel::crayonOchre, 0.40f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::TempoBuddy, MiMOLookAndFeel::familyTempo,
+                                           node.isBypassed, isNodeSelected, glow);
 
     // 1. Header: Badge "BPM" + Beat LED + Titolo + Close [X]
     juce::Rectangle<float> badge(box.getX() + 10.0f, box.getY() + 10.0f, 36.0f, 20.0f);
@@ -783,9 +776,8 @@ void CanvasNodeRenderer_Advanced::paintBuddyBpmNode(juce::Graphics& g, MainCompo
 void CanvasNodeRenderer_Advanced::paintBuddyStepsNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                                      const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    g.setColour(MiMOLookAndFeel::paperCard);
-    g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-    MiMOLookAndFeel::drawSketchBox(g, box, seed, MiMOLookAndFeel::crayonLilac, 0.40f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::TempoBuddy, MiMOLookAndFeel::familyTempo,
+                                           node.isBypassed, isNodeSelected, glow);
 
     // 1. Header: Badge "STEPS" + Step LED + Titolo + Close [X]
     juce::Rectangle<float> badge(box.getX() + 10.0f, box.getY() + 10.0f, 44.0f, 20.0f);
@@ -906,10 +898,9 @@ void CanvasNodeRenderer_Advanced::paintBuddyStepsNode(juce::Graphics& g, MainCom
 void CanvasNodeRenderer_Advanced::paintBuddyChordNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                                       const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    const juce::Colour chordGreen(0xFF34A853);
-    g.setColour(MiMOLookAndFeel::paperCard);
-    g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-    MiMOLookAndFeel::drawSketchBox(g, box, seed, chordGreen, 0.42f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+    const juce::Colour chordGreen = MiMOLookAndFeel::familyTempo;
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::TempoBuddy, chordGreen,
+                                           node.isBypassed, isNodeSelected, glow);
 
     // 1. Header: Badge "CHORD" + Titolo + Close [X]
     juce::Rectangle<float> badge(box.getX() + 10.0f, box.getY() + 10.0f, 48.0f, 20.0f);
@@ -990,10 +981,9 @@ void CanvasNodeRenderer_Advanced::paintBuddyChordNode(juce::Graphics& g, MainCom
 void CanvasNodeRenderer_Advanced::paintBuddyMathNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                                     const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    const juce::Colour mathCyan = MiMOLookAndFeel::crayonCyan;
-    g.setColour(MiMOLookAndFeel::paperCard);
-    g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-    MiMOLookAndFeel::drawSketchBox(g, box, seed, mathCyan, 0.42f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+    const juce::Colour mathCyan = MiMOLookAndFeel::familyTempo;
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::TempoBuddy, mathCyan,
+                                           node.isBypassed, isNodeSelected, glow);
 
     // 1. Header: Badge "MATH" + Titolo + Close [X]
     juce::Rectangle<float> badge(box.getX() + 10.0f, box.getY() + 10.0f, 42.0f, 20.0f);
@@ -1053,10 +1043,9 @@ void CanvasNodeRenderer_Advanced::paintBuddyMathNode(juce::Graphics& g, MainComp
 void CanvasNodeRenderer_Advanced::paintBuddyInvertNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                                       const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    const juce::Colour invPeach = MiMOLookAndFeel::crayonPeach;
-    g.setColour(MiMOLookAndFeel::paperCard);
-    g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-    MiMOLookAndFeel::drawSketchBox(g, box, seed, invPeach, 0.42f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+    const juce::Colour invPeach = MiMOLookAndFeel::familyTempo;
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::TempoBuddy, invPeach,
+                                           node.isBypassed, isNodeSelected, glow);
 
     // Header
     juce::Rectangle<float> badge(box.getX() + 10.0f, box.getY() + 10.0f, 48.0f, 20.0f);
@@ -1114,9 +1103,8 @@ void CanvasNodeRenderer_Advanced::paintBuddyInvertNode(juce::Graphics& g, MainCo
 void CanvasNodeRenderer_Advanced::paintSongMixerNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                                     const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    g.setColour(MiMOLookAndFeel::paperCard);
-    g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-    MiMOLookAndFeel::drawSketchBox(g, box, seed, MiMOLookAndFeel::crayonSage, 0.40f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::MixOutput, MiMOLookAndFeel::familyMix,
+                                           node.isBypassed, isNodeSelected, glow);
 
     // Header: Badge "MIXER" + Titolo + Pulsanti [+] [-] [X]
     juce::Rectangle<float> badge(box.getX() + 10.0f, box.getY() + 8.0f, 44.0f, 18.0f);

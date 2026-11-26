@@ -135,6 +135,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/CanvasContextMenu.cpp
     Source/GUI/ShortcutsModal.h
     Source/GUI/ShortcutsModal.cpp
+    Source/GUI/ColorLegendModal.h
+    Source/GUI/ColorLegendModal.cpp
     Source/GUI/MiMOEyeDrawer.h
     Source/GUI/MiMOEyeDrawer.cpp
     Source/GUI/PluginEditorWindow.h

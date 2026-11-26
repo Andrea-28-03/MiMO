@@ -2280,6 +2280,7 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
     }
 
     if (key.getTextCharacter() == 'n' || key.getTextCharacter() == 'N') { comp.toggleDarkMode(); return true; }
+    if (key.getTextCharacter() == 'l' || key.getTextCharacter() == 'L') { comp.colorLegendModalOpen = !comp.colorLegendModalOpen; comp.settingsOpen = false; comp.repaint(); return true; }
 
     // Tasti Hardware 1..5 (Selezione ed Esecuzione Scene o Assegnazione Rapida)
     const juce::juce_wchar kch = key.getTextCharacter();
@@ -2350,6 +2351,7 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
 
     if (key == juce::KeyPress::escapeKey)
     {
+        if (comp.colorLegendModalOpen) { comp.colorLegendModalOpen = false; comp.repaint(); return true; }
         if (comp.shortcutsModalOpen) { comp.shortcutsModalOpen = false; comp.repaint(); return true; }
         if (comp.visionFullMonitorOpen) { comp.visionFullMonitorOpen = false; comp.repaint(); return true; }
         if (comp.eyeDrawerOpen) { comp.eyeDrawerOpen = false; comp.repaint(); return true; }

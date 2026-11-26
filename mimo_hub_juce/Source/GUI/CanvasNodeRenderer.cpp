@@ -42,7 +42,7 @@ void CanvasRenderer::paintCanvasNode(juce::Graphics& g, MainComponent& comp, con
 
     juce::Graphics::ScopedSaveState sss(g);
     if (node.isBypassed && node.type != NodeType::RockPiCentral)
-        g.setOpacity(0.55f);
+        g.setOpacity(0.58f);
 
     if (node.id.startsWith("hw-midi-keyboard"))
     {
@@ -195,11 +195,9 @@ void CanvasRenderer::paintRockPiNode(juce::Graphics& g, MainComponent& comp, con
 void CanvasRenderer::paintHardwareNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                        const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    g.setColour(MiMOLookAndFeel::paperCard);
-    g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-
-    const juce::Colour fillCol = node.hasInstrument ? node.crayonColour : juce::Colours::transparentBlack;
-    MiMOLookAndFeel::drawSketchBox(g, box, seed, fillCol, node.hasInstrument ? 0.72f : 0.0f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+    const juce::Colour hwSig = node.hasInstrument ? node.crayonColour : MiMOLookAndFeel::familyInput;
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::InputSensor, hwSig,
+                                           node.isBypassed, isNodeSelected, glow);
 
     // Presa fisica superiore verso MiMO
     juce::Rectangle<float> plug(box.getX() + 18.0f, box.getY() - 4.0f, 22.0f, 8.0f);
@@ -895,10 +893,8 @@ void CanvasRenderer::paintHardwareNode(juce::Graphics& g, MainComponent& comp, c
 void CanvasRenderer::paintNestedEffectNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                            const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    g.setColour(MiMOLookAndFeel::paperCard);
-    g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-
-    MiMOLookAndFeel::drawSketchBox(g, box, seed, node.crayonColour, 0.52f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::Effect, node.crayonColour,
+                                           node.isBypassed, isNodeSelected, glow);
 
     if (node.isVerticalFlow)
     {
@@ -1012,36 +1008,34 @@ void CanvasRenderer::paintInstrumentNode(juce::Graphics& g, MainComponent& comp,
 
     if (isLfo)
     {
-        // Fase 10.5: Card LFO Multi-Onda stile riferimento (badge LFO CV, LED verde, etichette CV/TRIG, striscia segnale verde)
-        g.setColour(juce::Colour(0xFF7B573C));
-        g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-        g.setColour(isNodeSelected ? glow : MiMOLookAndFeel::polaroidWhite);
-        g.drawRoundedRectangle(box.reduced(1.0f), 8.0f, isNodeSelected ? 2.8f : 1.8f);
+        // Card LFO Multi-Onda con estetica V4: Card Neutra + Barra Segnale Tempo/Buddy (Ambra)
+        MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::TempoBuddy, MiMOLookAndFeel::familyTempo,
+                                               node.isBypassed, isNodeSelected, glow);
 
         juce::Rectangle<float> badge(box.getX() + 10.0f, box.getY() + 8.0f, 64.0f, 18.0f);
-        g.setColour(juce::Colour(0xFF9C6944)); g.fillRoundedRectangle(badge, 4.0f);
-        g.setColour(juce::Colour(0xFFF59E42)); g.setFont(juce::Font(9.0f, juce::Font::bold));
+        g.setColour(MiMOLookAndFeel::familyTempo.withAlpha(0.22f)); g.fillRoundedRectangle(badge, 4.0f);
+        g.setColour(MiMOLookAndFeel::familyTempo); g.setFont(juce::Font(9.0f, juce::Font::bold));
         g.drawText("LFO CV", badge.toNearestInt(), juce::Justification::centred);
 
-        g.setColour(MiMOLookAndFeel::polaroidWhite); g.setFont(juce::Font(13.5f, juce::Font::bold));
+        g.setColour(MiMOLookAndFeel::fountainInk); g.setFont(juce::Font(13.5f, juce::Font::bold));
         g.drawText(node.label, static_cast<int>(badge.getRight() + 8.0f), static_cast<int>(box.getY() + 8), 135, 18, juce::Justification::centredLeft);
-        g.setColour(juce::Colour(0xFFD6C7BA)); g.setFont(juce::Font(10.0f, juce::Font::plain));
+        g.setColour(MiMOLookAndFeel::inkMuted); g.setFont(juce::Font(10.0f, juce::Font::plain));
         g.drawText(node.subtitle, static_cast<int>(box.getX() + 10), static_cast<int>(box.getY() + 28), 160, 14, juce::Justification::centredLeft);
 
         juce::Rectangle<float> ledBtn(box.getRight() - 48.0f, box.getY() + 8.0f, 18.0f, 18.0f);
-        g.setColour(node.isBypassed ? juce::Colour(0xFF3E352F) : juce::Colour(0xFF34A853));
+        g.setColour(node.isBypassed ? juce::Colour(0xFF3E352F) : MiMOLookAndFeel::familyMix.darker(0.35f));
         g.fillRoundedRectangle(ledBtn, 5.0f);
-        g.setColour(MiMOLookAndFeel::polaroidWhite); g.drawRoundedRectangle(ledBtn, 5.0f, 1.4f);
-        g.setColour(node.isBypassed ? juce::Colour(0xFF888888) : juce::Colour(0xFF69F0AE));
+        g.setColour(MiMOLookAndFeel::fountainInk); g.drawRoundedRectangle(ledBtn, 5.0f, 1.4f);
+        g.setColour(node.isBypassed ? juce::Colour(0xFF888888) : MiMOLookAndFeel::familyMix);
         g.fillEllipse(ledBtn.getCentreX() - 3.5f, ledBtn.getCentreY() - 3.5f, 7.0f, 7.0f);
 
         juce::Rectangle<float> closeBtn(box.getRight() - 25.0f, box.getY() + 8.0f, 18.0f, 18.0f);
-        g.setColour(juce::Colour(0xFF4A3238)); g.fillEllipse(closeBtn);
-        g.setColour(MiMOLookAndFeel::polaroidWhite); g.drawEllipse(closeBtn, 1.4f);
+        MiMOLookAndFeel::drawSketchBox(g, closeBtn, seed + 99, MiMOLookAndFeel::crayonCherry, 0.40f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(9.5f, juce::Font::bold));
         g.drawText("X", closeBtn.toNearestInt(), juce::Justification::centred);
 
-        g.setColour(juce::Colour(0xFFF59E42)); g.setFont(juce::Font(8.5f, juce::Font::bold));
+        g.setColour(MiMOLookAndFeel::familyTempo); g.setFont(juce::Font(8.5f, juce::Font::bold));
         g.drawText("CV", static_cast<int>(box.getRight() - 32), static_cast<int>(box.getY() + 25), 22, 14, juce::Justification::centredRight);
         g.drawText("TRIG", static_cast<int>(box.getRight() - 38), static_cast<int>(box.getY() + 59), 28, 14, juce::Justification::centredRight);
     }
@@ -1049,9 +1043,9 @@ void CanvasRenderer::paintInstrumentNode(juce::Graphics& g, MainComponent& comp,
     {
         const bool showTrigMode = CanvasGraphHelper::supportsTriggerModeSelector(node.id);
         const int titleRightPad = showTrigMode ? 122 : 58;
-        g.setColour(MiMOLookAndFeel::paperCard);
-        g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-        MiMOLookAndFeel::drawSketchBox(g, box, seed, node.crayonColour, 0.58f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+        const auto fam = ThemeManager::classifyNodeFamily(node);
+        MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, fam, node.crayonColour,
+                                               node.isBypassed, isNodeSelected, glow);
 
         // Pallino LED Mute/Bypass (Fase 12.1.2)
         drawMuteLed(g, box.getX() + 16.0f, box.getY() + 17.0f, node.isBypassed, seed);
@@ -1430,10 +1424,8 @@ void CanvasRenderer::paintInstrumentNode(juce::Graphics& g, MainComponent& comp,
 void CanvasRenderer::paintMasterOutNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                         const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    g.setColour(MiMOLookAndFeel::paperCard);
-    g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
-
-    MiMOLookAndFeel::drawSketchBox(g, box, seed, node.crayonColour, 0.45f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::MixOutput, MiMOLookAndFeel::familyMix,
+                                           node.isBypassed, isNodeSelected, glow);
 
     g.setFont(juce::Font(9.5f, juce::Font::bold));
     g.setColour(MiMOLookAndFeel::inkMuted);

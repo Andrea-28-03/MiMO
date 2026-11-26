@@ -208,6 +208,51 @@ void MiMOLookAndFeel::drawSketchBox(juce::Graphics& g, juce::Rectangle<float> bo
     }
 }
 
+void MiMOLookAndFeel::drawNeutralFamilyCard(juce::Graphics& g, juce::Rectangle<float> bounds, int /*seed*/,
+                                            ModuleFamily family, juce::Colour accentOverride,
+                                            bool isBypassed, bool isSelected, juce::Colour glowColour)
+{
+    const float cr = cardCornerRadius;
+    const auto r = bounds.reduced(1.0f);
+
+    juce::Colour sig = (accentOverride.isTransparent() || accentOverride == juce::Colour(0x00000000))
+                         ? familyColour(family)
+                         : accentOverride;
+    if (isBypassed)
+        sig = sig.withSaturation(0.08f).withAlpha(0.50f);
+
+    // Glow selezione / hover
+    if (!glowColour.isTransparent())
+    {
+        g.setColour(glowColour.withAlpha(0.38f));
+        g.drawRoundedRectangle(r.expanded(2.0f), cr + 2.0f, 3.6f);
+    }
+
+    // Corpo card 100% opaco e neutro (occlusione perfetta)
+    g.setColour(paperCard);
+    g.fillRoundedRectangle(r, cr);
+
+    // Header tint leggero (14-18%) + barra superiore 4px di famiglia
+    const float headerH = std::min(36.0f, r.getHeight() * 0.38f);
+    {
+        juce::Graphics::ScopedSaveState clipState(g);
+        juce::Path clipPath;
+        clipPath.addRoundedRectangle(r, cr);
+        g.reduceClipRegion(clipPath);
+
+        g.setColour(sig.withAlpha(isBypassed ? 0.08f : 0.16f));
+        g.fillRect(r.getX(), r.getY(), r.getWidth(), headerH);
+
+        g.setColour(sig.withAlpha(isBypassed ? 0.40f : 0.95f));
+        g.fillRect(r.getX(), r.getY(), r.getWidth(), 4.0f);
+    }
+
+    // Bordo pulito ad alto contrasto su selezione
+    const juce::Colour borderCol = isSelected ? sig : (isBypassed ? borderSubtle : fountainInk.withAlpha(0.72f));
+    g.setColour(borderCol);
+    g.drawRoundedRectangle(r, cr, isSelected ? 2.6f : cardStrokeWidth);
+}
+
 void MiMOLookAndFeel::drawCrayonHighlight(juce::Graphics& g, juce::Rectangle<float> bounds,
                                           juce::Colour colour, int seed)
 {

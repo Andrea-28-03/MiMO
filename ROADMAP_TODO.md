@@ -523,7 +523,7 @@
   - Creare `Source/GUI/ThemeManager.h / .cpp` e il preset base `Resources/themes/default_sketchbook.json`.
   - Spostare colori, raggi, spessori e font di `MiMOLookAndFeel` su token letti da `theme.json` (con fallback identico allo stile attuale).
   - Applicare guard-rail automatici: 6 tinte famiglia obbligatoriamente distinguibili, calcolo contrasto testo `>= 4.5:1` su qualsiasi sfondo e forme dei pin (`▲ ● ◆ ■ ⬟ ⬡`) inviolabili.
-- [ ] **V4.1.2. Migrazione ai 6 Colori Funzionali Ortogonali & Legenda Interattiva** `[@HUB @STANDARDS]`
+- [x] **V4.1.2. Migrazione ai 6 Colori Funzionali Ortogonali & Legenda Interattiva** `[@HUB @STANDARDS]`
   - Allineare nodi, pin, cavi e badge alle 6 famiglie ufficiali:
     - 🔵 Input & Sensori (`#0EA5E9` / `#38BDF8`, `▲` CV)
     - 🔴 Strumenti + Sotto-sezione Sampler (`#E05A47` / `#F27464`, `⬟` Note / `●` Audio)

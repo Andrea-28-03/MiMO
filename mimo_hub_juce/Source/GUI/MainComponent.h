@@ -58,6 +58,7 @@ public:
     friend class CanvasInteraction;
     friend class CanvasContextMenu;
     friend class ShortcutsModal;
+    friend class ColorLegendModal;
     friend struct MiMOEyeDrawerAccess;
     friend void MiMOEyeDrawer::paintCanvasDropdowns(juce::Graphics& g, MainComponent& comp);
     friend void MiMOEyeDrawer::drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp);
@@ -149,6 +150,7 @@ private:
     bool utilitiesSectionOpen = false;
     bool settingsOpen = false;
     bool shortcutsModalOpen = false;
+    bool colorLegendModalOpen = false;
     std::set<juce::String> collapsedSubFolders;
     bool isSubFolderOpen(const juce::String& subCat) const { return collapsedSubFolders.find(subCat) == collapsedSubFolders.end(); }
     void toggleSubFolder(const juce::String& subCat)
