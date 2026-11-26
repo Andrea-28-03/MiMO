@@ -7,6 +7,7 @@ namespace mimo
 {
 
 class MainComponent;
+struct CatalogItem;
 
 enum class DesignPreviewMode
 {
@@ -30,9 +31,28 @@ struct DesignWorkbenchState
     bool inspectorOnModule = true;
     bool newModPickerOpen = false;
 
-    // Guard-rail perdita modifiche (dirty state)
+    // Sidebar sinistra unificata con STUDIO (4 macro-sezioni + custom + sottocartelle + ricerca)
+    bool leftSecOpen[5] = { true, true, false, false, true };
+    juce::StringArray leftOpenSubFolders;
+    juce::String leftSearchQuery;
+    bool leftSearchFocused = false;
+
+    // Cronologia Undo / Redo & Clipboard widget
+    std::vector<mimo::data::MimoModManifest> undoStack;
+    std::vector<mimo::data::MimoModManifest> redoStack;
+    bool dragSnapshotPushed = false;
+
+    bool hasClipboardWidget = false;
+    mimo::data::MimoLayoutWidget clipboardWidget;
+    bool clipboardHasParam = false;
+    mimo::data::MimoParamSpec clipboardParam;
+    bool clipboardWasRockPiMacro = false;
+
+    // Guard-rail perdita modifiche (dirty state) & verifica Ripristina Default
     bool pendingDiscardConfirm = false;
     int pendingLoadIdx = -1;
+    juce::String pendingLoadModId;
+    bool pendingResetConfirm = false;
 
     // Scroll colonne laterali
     float leftScrollY = 0.0f;
@@ -46,6 +66,8 @@ struct DesignWorkbenchState
     int dragOrigY = 0;
     int dragOrigW = 0;
     int dragOrigH = 0;
+    int swapPrevX = 0;
+    int swapPrevY = 0;
 
     // Editing inline campi Inspector
     juce::String editingFieldId;
@@ -66,6 +88,10 @@ class DesignWorkbenchView
 public:
     static DesignWorkbenchState& getState(MainComponent& comp) noexcept;
     static const DesignWorkbenchState& getState(const MainComponent& comp) noexcept;
+    static const std::vector<CatalogItem>& getInstrumentCatalog(const MainComponent& comp) noexcept;
+    static const std::vector<CatalogItem>& getEffectCatalog(const MainComponent& comp) noexcept;
+    static const std::vector<CatalogItem>& getUtilityCatalog(const MainComponent& comp) noexcept;
+    static bool isDarkMode(const MainComponent& comp) noexcept;
 
     static void paint(juce::Graphics& g, MainComponent& comp);
     static bool handleMouseDown(MainComponent& comp, const juce::Point<float>& pt, const juce::MouseEvent& e);

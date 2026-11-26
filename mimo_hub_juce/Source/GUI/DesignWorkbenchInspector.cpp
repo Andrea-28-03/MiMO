@@ -25,6 +25,7 @@ void commitEditingField(DesignWorkbenchState& st)
     if (st.editingFieldId.isEmpty())
         return;
 
+    DesignWorkbenchLogic::pushUndoSnapshot(st);
     auto& m = st.currentManifest;
     const juce::String txt = st.editingText.trim();
     const juce::String fid = st.editingFieldId;
@@ -398,6 +399,7 @@ bool DesignWorkbenchInspector::handleMouseDown(MainComponent& comp, const juce::
         {
             if (lay.famBtns[i].contains(pt))
             {
+                DesignWorkbenchLogic::pushUndoSnapshot(st);
                 DesignWorkbenchLogic::applyFamilyAutomation(m, static_cast<mimo::ModuleFamily>(i));
                 st.isDirty = true;
                 comp.repaint();
@@ -408,6 +410,7 @@ bool DesignWorkbenchInspector::handleMouseDown(MainComponent& comp, const juce::
         {
             if (lay.engBtns[i].contains(pt))
             {
+                DesignWorkbenchLogic::pushUndoSnapshot(st);
                 m.engine = static_cast<mimo::data::MimoEngineKind>(i);
                 st.isDirty = true;
                 comp.repaint();
@@ -416,6 +419,7 @@ bool DesignWorkbenchInspector::handleMouseDown(MainComponent& comp, const juce::
         }
         if (lay.rhythmicBtn.contains(pt))
         {
+            DesignWorkbenchLogic::pushUndoSnapshot(st);
             DesignWorkbenchLogic::setRhythmicAutomation(m, !DesignWorkbenchLogic::isRhythmic(m));
             st.isDirty = true;
             comp.repaint();
@@ -443,6 +447,7 @@ bool DesignWorkbenchInspector::handleMouseDown(MainComponent& comp, const juce::
         {
             if (lay.tierBtn.contains(pt))
             {
+                DesignWorkbenchLogic::pushUndoSnapshot(st);
                 const auto next = (ps->tier == mimo::data::ParamTier::Basic) ? mimo::data::ParamTier::Expert : mimo::data::ParamTier::Basic;
                 DesignWorkbenchLogic::syncParamTierAutomation(m, ps->key, next);
                 st.isDirty = true;
@@ -451,6 +456,7 @@ bool DesignWorkbenchInspector::handleMouseDown(MainComponent& comp, const juce::
             }
             if (lay.modBtn.contains(pt))
             {
+                DesignWorkbenchLogic::pushUndoSnapshot(st);
                 ps->modulatable = !ps->modulatable;
                 st.isDirty = true;
                 comp.repaint();
@@ -458,6 +464,7 @@ bool DesignWorkbenchInspector::handleMouseDown(MainComponent& comp, const juce::
             }
             if (lay.macroBtn.contains(pt))
             {
+                DesignWorkbenchLogic::pushUndoSnapshot(st);
                 if (m.rockpiMacros.contains(ps->key))
                     m.rockpiMacros.removeString(ps->key);
                 else if (m.rockpiMacros.size() < 8)
@@ -470,6 +477,7 @@ bool DesignWorkbenchInspector::handleMouseDown(MainComponent& comp, const juce::
             {
                 if (lay.curveBtns[c].contains(pt))
                 {
+                    DesignWorkbenchLogic::pushUndoSnapshot(st);
                     ps->curve = static_cast<mimo::data::ParamCurve>(c);
                     st.isDirty = true;
                     comp.repaint();
@@ -480,6 +488,7 @@ bool DesignWorkbenchInspector::handleMouseDown(MainComponent& comp, const juce::
 
         if (lay.deleteBtn.contains(pt))
         {
+            DesignWorkbenchLogic::pushUndoSnapshot(st);
             DesignWorkbenchLogic::removeWidgetAndCleanup(m, st.selectedWidgetIdx);
             st.selectedWidgetIdx = -1;
             st.inspectorOnModule = true;

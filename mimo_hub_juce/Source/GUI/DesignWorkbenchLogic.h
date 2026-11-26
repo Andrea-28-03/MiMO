@@ -9,6 +9,7 @@ namespace mimo
 {
 
 class MainComponent;
+struct DesignWorkbenchState;
 
 struct DesignModuleListEntry
 {
@@ -30,7 +31,20 @@ public:
     static mimo::data::MimoModManifest createTemplateManifest(mimo::ModuleFamily family);
 
     static juce::Point<float> computeCanvasCardSize(const mimo::data::MimoModManifest& m, bool showExpert);
-    static void clampAndSnapWidget(const mimo::data::MimoModManifest& m, mimo::data::MimoLayoutWidget& w, bool showExpert);
+    static void clampAndSnapWidget(mimo::data::MimoModManifest& m, mimo::data::MimoLayoutWidget& w, bool showExpert);
+    static void syncCardUnitsToWidgets(mimo::data::MimoModManifest& m);
+    static void resolveWidgetCollisions(mimo::data::MimoModManifest& m, int movedIdx, int& inOutOrigX, int& inOutOrigY);
+
+    // Undo / Redo, Clipboard & Ripristino Default
+    static void pushUndoSnapshot(DesignWorkbenchState& st);
+    static bool performUndo(DesignWorkbenchState& st);
+    static bool performRedo(DesignWorkbenchState& st);
+    static bool copySelectedWidget(DesignWorkbenchState& st);
+    static int  pasteClipboardWidget(DesignWorkbenchState& st);
+    static int  duplicateSelectedWidget(DesignWorkbenchState& st);
+    static bool cutSelectedWidget(DesignWorkbenchState& st);
+    static mimo::data::MimoModManifest buildFactoryDefaultManifest(const MainComponent& comp, const juce::String& modId, mimo::ModuleFamily fallbackFamily);
+    static void resetCurrentToDefault(MainComponent& comp);
 
     // Automazioni intelligenti (V4.3.3)
     static bool isRhythmic(const mimo::data::MimoModManifest& m) noexcept;
