@@ -258,4 +258,34 @@ private:
     std::atomic<float> resultCv { 1.0f };
 };
 
+// ============================================================================
+// BuddyNumberNode ("buddy-number")
+// Generatore numerico CV di precisione lock-free (valore costante 0.0..1.0).
+// ============================================================================
+class BuddyNumberNode : public mimo::audio::NodeAudioProcessor
+{
+public:
+    BuddyNumberNode() = default;
+
+    void reset(double /*sampleRate*/) noexcept override {}
+    void processBlock(float* /*left*/, float* /*right*/, int /*numSamples*/) noexcept override {}
+
+    void setParameter(const juce::String& paramKey, float normalizedValue) override
+    {
+        if (paramKey == "val" || paramKey == "value" || paramKey == "number" || paramKey == "in" || paramKey == "mod:in")
+            value.store(juce::jlimit(0.0f, 1.0f, normalizedValue));
+    }
+
+    float getModulationValue(const juce::String& /*pinId*/) const noexcept override
+    {
+        return value.load();
+    }
+
+    float getValue() const noexcept { return value.load(); }
+    void setValue(float v) noexcept { value.store(juce::jlimit(0.0f, 1.0f, v)); }
+
+private:
+    std::atomic<float> value { 0.5f };
+};
+
 } // namespace mimo::dsp
