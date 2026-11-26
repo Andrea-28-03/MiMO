@@ -18,30 +18,47 @@ struct HandLandmark
     float z = 0.0f;
 };
 
+struct FacePoint
+{
+    float x = 0.5f;
+    float y = 0.5f;
+};
+
+struct ExtraHandOverlay
+{
+    juce::String handedness = "Right";
+    float confidence = 0.0f;
+    float palmX = 0.5f;
+    float palmY = 0.5f;
+    std::array<HandLandmark, 21> landmarks {};
+};
+
 struct HandTrackingState
 {
-    // Mano Primaria (DX o prima mano rilevata)
+    // Mano Destra (DX — STRICTLY Right, mai scambiata con SX)
     bool hasHand = false;
-    juce::String handedness = "Right"; // "Right" o "Left"
+    float dxConfidence = 0.0f;
+    juce::String handedness = "Right";
     std::array<HandLandmark, 21> landmarks {};
     float palmX = 0.5f;
     float palmY = 0.5f;
     float palmZ = 0.5f;
-    float fist = 0.0f;     // 0.0 = mano aperta, 1.0 = pugno chiuso
-    float handTilt = 0.5f; // 0.0 = inclinata a sinistra, 0.5 = verticale, 1.0 = inclinata a destra
+    float fist = 0.0f;
+    float handTilt = 0.5f;
 
     // Flessione individuale delle 5 dita (0.0 = esteso, 1.0 = piegato):
     // [0]=Pollice, [1]=Indice, [2]=Medio, [3]=Anulare, [4]=Mignolo
     std::array<float, 5> fingerFlex { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
 
     // 4 Pinch indipendenti: [0]=Indice, [1]=Medio, [2]=Anulare, [3]=Mignolo
-    std::array<float, 4> pinches { 0.0f, 0.0f, 0.0f, 0.0f };       // 0.0 = aperto, 1.0 = pinch stretto
+    std::array<float, 4> pinches { 0.0f, 0.0f, 0.0f, 0.0f };
     std::array<bool, 4>  pinchActive { false, false, false, false };
-    std::array<bool, 4>  pinchTrigger { false, false, false, false }; // Onset trigger
+    std::array<bool, 4>  pinchTrigger { false, false, false, false };
     std::array<float, 4> pinchVelocity { 0.8f, 0.8f, 0.8f, 0.8f };
 
-    // Mano Secondaria (SX quando presenti entrambe le mani contemporaneamente)
+    // Mano Sinistra (SX — STRICTLY Left, mai scambiata con DX)
     bool hasSecondaryHand = false;
+    float sxConfidence = 0.0f;
     juce::String secondaryHandedness = "Left";
     std::array<HandLandmark, 21> secondaryLandmarks {};
     float secondaryPalmX = 0.5f;
@@ -55,133 +72,345 @@ struct HandTrackingState
     std::array<bool, 4>  secondaryPinchTrigger { false, false, false, false };
     std::array<float, 4> secondaryPinchVelocity { 0.8f, 0.8f, 0.8f, 0.8f };
 
+    // Mani extra (persone 2+ quando num_hands >= 4)
+    std::vector<ExtraHandOverlay> extraHands;
+
     float fps = 0.0f;
     uint32_t frameCount = 0;
     juce::int64 lastTimestamp = 0;
 };
 
+struct FaceTrackingState
+{
+    bool detected = false;
+    bool faceReady = false;
+
+    // Sopracciglia (DX / SX + Asimmetria)
+    float browDxLift = 0.0f;
+    float browDxFurrow = 0.0f;
+    float browSxLift = 0.0f;
+    float browSxFurrow = 0.0f;
+    float browsTilt = 0.5f;
+
+    // Occhi (DX / SX + Sguardo + Spalancamento)
+    float eyeDxOpen = 1.0f;
+    float eyeDxBlink = 0.0f;
+    float eyeSxOpen = 1.0f;
+    float eyeSxBlink = 0.0f;
+    float gazeX = 0.5f;
+    float gazeY = 0.5f;
+    float eyesWide = 0.0f;
+
+    // Sorriso & Bocca
+    float smileAmount = 0.0f;
+    float smileWidth = 0.0f;
+    float mouthOpen = 0.0f;
+    float smileDx = 0.0f;
+    float smileSx = 0.0f;
+
+    // Baffi (Arricciamento & micro-movimenti DX / SX / Centro)
+    float baffiCurl = 0.0f;
+    float baffiWiggle = 0.5f;
+    float baffiDx = 0.0f;
+    float baffiSx = 0.0f;
+
+    // Stati trigger correnti
+    bool trigBrowDxRaise = false;
+    bool trigBrowDxFurrow = false;
+    bool trigBrowSxRaise = false;
+    bool trigBrowSxFurrow = false;
+    bool trigBrowsBoth = false;
+    bool trigEyeDxBlink = false;
+    bool trigEyeSxBlink = false;
+    bool trigEyesDoubleBlink = false;
+    bool trigSmileSnap = false;
+    bool trigMouthPop = false;
+    bool trigBaffiTwitch = false;
+    bool trigBaffiDxSnap = false;
+    bool trigBaffiSxSnap = false;
+
+    // Punti compatti normalizzati [0..1] per anteprima modulare Canvas
+    bool hasOverlay = false;
+    std::array<FacePoint, 5> browDxPts {};
+    std::array<FacePoint, 5> browSxPts {};
+    std::array<FacePoint, 6> eyeDxPts {};
+    std::array<FacePoint, 6> eyeSxPts {};
+    FacePoint irisDx { 0.6f, 0.4f };
+    FacePoint irisSx { 0.4f, 0.4f };
+    std::array<FacePoint, 8> mouthPts {};
+    std::array<FacePoint, 9> mustachePts {};
+    FacePoint subnasale { 0.5f, 0.55f };
+
+    juce::int64 lastTimestamp = 0;
+};
+
+struct BodyTrackingState
+{
+    bool detected = false;
+    bool bodyReady = false;
+
+    // Baricentro, Testa & Busto
+    float bodyX = 0.5f;
+    float bodyY = 0.5f;
+    float bodyZ = 0.5f;
+    float headX = 0.5f;
+    float headY = 0.5f;
+    float torsoLean = 0.5f;
+
+    // Braccio Destro (DX — blocco identita' fisico)
+    float armDxX = 0.62f;
+    float armDxY = 0.50f;
+    float elbowDxX = 0.58f;
+    float elbowDxY = 0.55f;
+    float armDxBend = 0.0f;
+    float armDxRaise = 0.0f;
+    float armDxVis = 0.0f;
+
+    // Braccio Sinistro (SX — blocco identita' fisico)
+    float armSxX = 0.38f;
+    float armSxY = 0.50f;
+    float elbowSxX = 0.42f;
+    float elbowSxY = 0.55f;
+    float armSxBend = 0.0f;
+    float armSxRaise = 0.0f;
+    float armSxVis = 0.0f;
+
+    // Gambe DX / SX
+    float hipDxY = 0.40f;
+    float kneeDxX = 0.55f;
+    float kneeDxY = 0.25f;
+    float ankleDxX = 0.55f;
+    float ankleDxY = 0.10f;
+    float legDxVis = 0.0f;
+
+    float hipSxY = 0.40f;
+    float kneeSxX = 0.45f;
+    float kneeSxY = 0.25f;
+    float ankleSxX = 0.45f;
+    float ankleSxY = 0.10f;
+    float legSxVis = 0.0f;
+
+    // 17 giunti canonici [0:nose, 1:r_sh, 2:l_sh, 3:r_elb, 4:l_elb, 5:r_wri, 6:l_wri,
+    // 7:r_hip, 8:l_hip, 9:r_knee, 10:l_knee, 11:r_ank, 12:l_ank, 13:r_foot, 14:l_foot, 15:r_ear, 16:l_ear]
+    std::array<FacePoint, 17> joints {};
+    std::array<float, 17> jointVis {};
+
+    // Corpi extra (persone 2..3 per interazioni Social Multi-Persona)
+    struct ExtraPoseOverlay
+    {
+        std::array<FacePoint, 17> joints {};
+        std::array<float, 17> jointVis {};
+    };
+    std::vector<ExtraPoseOverlay> extraPoses;
+
+    juce::int64 lastTimestamp = 0;
+};
+
+struct GestureTriggerSpec
+{
+    const char* jsonKey;
+    const char* sourceNodeId;
+    const char* pinId;
+    const char* label;
+    int subVoice;
+};
+
+struct TouchLink
+{
+    float x1 = 0.5f;
+    float y1 = 0.5f;
+    float x2 = 0.5f;
+    float y2 = 0.5f;
+    juce::String kind;
+};
+
+struct GestureTrackingState
+{
+    static constexpr size_t kNumTriggers = 52;
+
+    float gDxConf = 0.0f;
+    float gSxConf = 0.0f;
+    float gHandsSpeed = 0.0f;
+    float gfHeadTilt = 0.5f;
+    float gfHeadYaw = 0.5f;
+    float gfHeadPitch = 0.5f;
+    float gbLeanX = 0.5f;
+    float gbEnergy = 0.0f;
+    float scHandsDist = 0.0f;
+    float scPeopleDist = 0.0f;
+    float scPeopleCount = 0.0f;
+
+    std::vector<TouchLink> touchLinks;
+    std::array<bool, kNumTriggers> activeTriggers {};
+    std::array<juce::int64, kNumTriggers> lastTriggerMs {};
+    juce::int64 lastTimestamp = 0;
+};
+
 /**
- * Server Micro-HTTP + WebSocket + Ricevitore OSC per MiMO Eye.
- * Gestisce l'elaborazione Zero-Install MediaPipe Hands a 21 landmark eseguita
- * sulla GPU dello smartphone (o browser) e trasmette le coordinate in tempo reale a MiMO Hub.
+ * Motore AI Locale MiMO Vision (HandLandmarker + FaceLandmarker + PoseLandmarker + Gestures).
+ * Gestisce il ponte a bassa latenza (Win32 Shared Memory + fallback HTTP) con il worker Python MediaPipe,
+ * mantiene lo stato separato tra DX e SX senza scambi d'identita' e segnala errori e latenza alla UI.
  */
 class MiMOEyeServer : public juce::Thread,
                       public juce::OSCReceiver,
                       public juce::OSCReceiver::ListenerWithOSCAddress<juce::OSCReceiver::MessageLoopCallback>
 {
 public:
-    explicit MiMOEyeServer(int httpPort = 8088, int oscPort = 8089);
+    enum class WorkerState
+    {
+        Idle = 0,
+        Starting = 1,
+        Ready = 2,
+        Error = 3
+    };
+
+    explicit MiMOEyeServer(int httpPort = 47810, int oscPort = 47830);
     ~MiMOEyeServer() override;
 
-    // Controllo ciclo di vita
     void startServer();
     void stopServer();
+    void restartWorker();
 
-    // Stato di connessione
+    // Stato worker AI e diagnostica
     bool isClientConnected() const;
     int getClientFps() const;
-    juce::String getClientTypeDescription() const; // "Smartphone MediaPipe (60 FPS)", "Webcam PC", "In attesa"
+    juce::String getClientTypeDescription() const;
+    WorkerState getWorkerState() const;
+    juce::String getWorkerStatusText() const;
+    bool isHandsModelReady() const { return handsModelReady.load(); }
+    bool isFaceModelReady() const { return faceModelReady.load(); }
+    bool isPoseModelReady() const { return poseModelReady.load(); }
+    bool isShmActive() const { return shmWorkerAttached.load(); }
+    float getInferenceMs() const { return workerInferenceMs.load(); }
+    bool isMediaPipeActive() const;
+    int getHttpPort() const { return httpPort; }
 
-    // Lettura istantanea thread-safe dello stato mano
+    // Lettura istantanea thread-safe dello stato mani, volto, corpo e gesture
     HandTrackingState getLatestState();
+    FaceTrackingState getLatestFaceState();
+    BodyTrackingState getLatestBodyState();
+    GestureTrackingState getLatestGestureState();
+    void clearTrackingStates();
 
-    // Consuma i trigger di pinch (azzerandoli dopo la lettura per non ripeterli)
+    static const std::array<GestureTriggerSpec, GestureTrackingState::kNumTriggers>& getGestureTriggerSpecs();
+
     struct PinchEvent
     {
         int fingerIndex = -1; // 0=Indice, 1=Medio, 2=Anulare, 3=Mignolo
         float velocity = 0.8f;
-        bool isSecondary = false; // false = Mano Primaria, true = Mano Secondaria
+        bool isSecondary = false; // false = DX (Right), true = SX (Left)
     };
     std::vector<PinchEvent> consumePinchTriggers();
 
-    // Rilevamento IP locale Wi-Fi e Tunnel HTTPS per generazione QR Code
-    static juce::String getLocalWifiIpAddress();
-    juce::String getEyeUrl() const;
-    juce::String getLocalEyeUrl() const;
-    bool hasHttpsTunnel() const;
-    void setPublicHttpsUrl(const juce::String& url);
-    int getHttpPort() const { return httpPort; }
+    struct VisionTriggerEvent
+    {
+        juce::String sourceNodeId; // "hw-brows", "hw-eyes", "hw-smile", "hw-mustache", "hw-gest-hands", "hw-gest-face", "hw-gest-body"
+        juce::String triggerPinId; // es. "trigger:brow_dx_raise", "trigger:g_dx_fist", "trigger:gb_tpose"
+        int subVoice = 0;
+        float velocity = 0.85f;
+    };
+    std::vector<VisionTriggerEvent> consumeVisionTriggers();
 
-    // Invio fotogramma video (da Webcam PC o da Smartphone) al motore MediaPipe locale sul PC
-    void pushVideoFrameForAnalysis(const juce::Image& frame, bool fromSmartphone);
-    void updateFromLocalWebcam(const HandTrackingState& webcamState);
+    // Invio fotogramma video dalla videocamera nativa/virtuale (Camo, Phone Link, Webcam) al worker MediaPipe
+    void pushVideoFrameForAnalysis(const juce::Image& frame);
 
-    // Impostazioni di dettaglio analisi mano sul PC
-    // handFilter: 0 = Entrambe, 1 = Solo Mano Destra, 2 = Solo Mano Sinistra
+    // Configurazione dinamica inviata live via SharedMemory + header /frame.jpg
+    void setVisionConfig(bool enableHands, bool enableFace, bool enablePose,
+                         bool mirror, bool invertSides, float pinchSensitivity);
     void setHandFilter(int filterMode) { handFilterMode.store(filterMode); }
     int getHandFilter() const { return handFilterMode.load(); }
     void setPinchTriggerEnabled(bool enabled) { pinchTriggerEnabled.store(enabled); }
-    bool isSmartphoneStreaming() const;
+    void setBackendMode(int mode) { visionBackendMode.store(juce::jlimit(0, 2, mode)); writeSharedMemoryHeaderOnly(); }
+    int getBackendMode() const { return visionBackendMode.load(); }
+    void setKinematicLeadEnabled(bool enabled) { visionKinematicLead.store(enabled); writeSharedMemoryHeaderOnly(); }
+    bool isKinematicLeadEnabled() const { return visionKinematicLead.load(); }
+    bool isBidirectionalShmActive() const { return resShmActive.load(); }
+    juce::String getActiveBackendName() const;
 
-    // Controllo esclusivo sorgente video: se true usa lo smartphone, se false la webcam PC
-    void setSmartphoneExclusive(bool usePhone);
-    bool isSmartphoneExclusive() const;
-
-    // Callback per trigger audio immediato e ricezione frame video dallo smartphone
+    // Callback immediati trigger audio
     std::function<void(int fingerIdx, float velocity, bool isSecondary)> onPinchTrigger;
-    std::function<void(const juce::Image&)> onSmartphoneFrame;
+    std::function<void(const juce::String& sourceNodeId, const juce::String& triggerPinId, int subVoice, float velocity)> onVisionTrigger;
 
-    // Metodo di test manuale (per simulare o testare pinch da mouse/PC)
+    // Test manuali dal pannello Setup/Debug
     void injectTestPinch(int fingerIdx, float velocity = 0.85f);
     void injectTestHandMove(float normX, float normY, float normZ);
+    void injectTestFaceTrigger(const juce::String& sourceNodeId, const juce::String& triggerPinId,
+                               int subVoice, float velocity = 0.85f);
 
-    // Rileva se il motore MediaPipe locale o esterno sta inviando dati attivi
-    bool isMediaPipeActive() const;
-
-    // Ricezione pacchetti OSC (/mimo/eye/...)
+    // Ricezione opzionale pacchetti OSC (/mimo/eye/...)
     void oscMessageReceived(const juce::OSCMessage& message) override;
 
 private:
     void run() override;
-
-    // Gestione connessione HTTP / WebSocket
     void handleIncomingConnection(std::unique_ptr<juce::StreamingSocket> client);
     void handleHttpRequest(juce::StreamingSocket& client, const juce::String& requestHeader);
-    void handleWebSocketSession(juce::StreamingSocket& client, const juce::String& wsKey);
-    void parseIncomingHandJson(const juce::String& jsonText);
+    void parseIncomingVisionJson(const juce::String& jsonText);
 
-    // HTML5 minimale per Smartphone (solo Videocamera) e Worker MediaPipe locale su PC
-    static juce::String getEmbeddedWebAppHtml(int httpPort);
-    static juce::String getLocalPcMediaPipeWorkerHtml();
+    void initSharedMemory();
+    void shutdownSharedMemory();
+    void writeSharedMemoryHeaderOnly();
+    void waitAndConsumeResultSharedMemory(unsigned long waitMs);
 
-    int httpPort = 8088;
-    int oscPort = 8089;
+    void setWorkerHealth(WorkerState state, const juce::String& statusMsg);
+
+    int httpPort = 47810;
+    int oscPort = 47830;
 
     std::unique_ptr<juce::StreamingSocket> serverSocket;
     juce::ThreadPool httpPool { 4 };
 
-    juce::CriticalSection stateLock;
+    mutable juce::CriticalSection stateLock;
     HandTrackingState currentState;
+    FaceTrackingState currentFaceState;
+    BodyTrackingState currentBodyState;
+    GestureTrackingState currentGestureState;
     std::vector<PinchEvent> pendingPinchEvents;
+    std::vector<VisionTriggerEvent> pendingVisionEvents;
     std::array<bool, 4> prevPinchActiveState { false, false, false, false };
     std::array<bool, 4> prevSecondaryPinchActiveState { false, false, false, false };
+    std::array<bool, 13> prevFaceTriggerState {};
+    std::array<bool, GestureTrackingState::kNumTriggers> prevGestureTriggerState {};
 
     juce::CriticalSection frameLock;
     juce::MemoryBlock latestFrameJpeg;
     std::atomic<uint32_t> latestFrameSeq { 0 };
-    std::atomic<juce::int64> lastSmartphoneFrameMs { 0 };
     std::atomic<juce::int64> lastMediaPipeDataMs { 0 };
-    std::atomic<bool> smartphoneExclusive { false };
+    std::atomic<juce::int64> lastHttpFramePullMs { 0 };
+    std::atomic<int> lastFrameW { 0 };
+    std::atomic<int> lastFrameH { 0 };
 
-    std::atomic<int> handFilterMode { 0 }; // 0 = Entrambe, 1 = Destra, 2 = Sinistra
+    void* shmHandle = nullptr;
+    void* shmPtr = nullptr;
+    void* shmEvent = nullptr;
+    void* resShmHandle = nullptr;
+    void* resShmPtr = nullptr;
+    void* resShmEvent = nullptr;
+    uint32_t lastResShmSeq = 0;
+
+    std::atomic<int> handFilterMode { 0 }; // 0 = Entrambe, 1 = Solo DX, 2 = Solo SX
     std::atomic<bool> pinchTriggerEnabled { true };
+    std::atomic<bool> visionHandsEnabled { true };
+    std::atomic<bool> visionFaceEnabled { false };
+    std::atomic<bool> visionPoseEnabled { false };
+    std::atomic<bool> visionMirror { true };
+    std::atomic<bool> visionInvertSides { false };
+    std::atomic<float> visionPinchSensitivity { 1.0f };
+    std::atomic<int> visionBackendMode { 0 }; // 0 = Auto RTX/GPU, 1 = Maxine AR SDK, 2 = MediaPipe VIDEO
+    std::atomic<bool> visionKinematicLead { true }; // Anticipo cinematico +14ms per pinch zero-latency
 
     std::atomic<bool> clientConnected { false };
     std::atomic<int> clientFps { 0 };
-    std::atomic<int> connectionType { 0 }; // 0 = In attesa, 1 = Smartphone Cam, 2 = OSC, 3 = Sim, 4 = Webcam PC MediaPipe
+    std::atomic<float> workerInferenceMs { 0.0f };
+    std::atomic<bool> shmWorkerAttached { false };
+    std::atomic<bool> resShmActive { false };
+    std::atomic<bool> handsModelReady { false };
+    std::atomic<bool> faceModelReady { false };
+    std::atomic<bool> poseModelReady { false };
+    std::atomic<int> workerStateInt { static_cast<int>(WorkerState::Idle) };
+    mutable juce::CriticalSection healthLock;
+    juce::String workerStatusText { "Motore AI fermo" };
+    juce::String activeBackendName { "Auto GPU/VIDEO" };
 
-    mutable juce::CriticalSection urlLock;
-    juce::String publicHttpsUrl;
-
-    // Worker per sessione attiva di streaming WebSocket
-    class WebSocketSessionWorker;
-    std::unique_ptr<WebSocketSessionWorker> activeSession;
-
-    // Worker per Tunnel HTTPS automatico (per bypassare isolamento Wi-Fi e abilitare fotocamera su iOS/Android)
-    class HttpsTunnelWorker;
-    std::unique_ptr<HttpsTunnelWorker> tunnelWorker;
-
-    // Worker MediaPipe HandLandmarker locale sul PC (analizza i frame della Webcam PC e dello Smartphone)
     class LocalMediaPipeWorker;
     std::unique_ptr<LocalMediaPipeWorker> mpWorker;
 

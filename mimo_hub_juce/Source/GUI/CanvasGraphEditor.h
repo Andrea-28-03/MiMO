@@ -20,6 +20,10 @@ public:
     static void toggleDrumInCanvas(MainComponent& comp);
     static void toggleMicInCanvas(MainComponent& comp);
     static void toggleCameraInCanvas(MainComponent& comp);
+
+    static std::vector<NodeOutputGroup> buildVisionOutputGroups(const juce::String& moduleId);
+    static CanvasNode createVisionModuleNode(const juce::String& moduleId, juce::Point<float> pos);
+    static void toggleVisionModuleInCanvas(MainComponent& comp, const juce::String& moduleId);
 };
 
 } // namespace mimo

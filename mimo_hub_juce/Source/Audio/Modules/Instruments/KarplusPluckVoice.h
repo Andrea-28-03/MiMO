@@ -38,9 +38,21 @@ public:
         // Scala pentatonica o accordo naturale basato sul voiceIndex (0..7)
         // C3, D3, E3, G3, A3, C4, D4, E4
         const float scaleFreqs[8] = { 130.81f, 146.83f, 164.81f, 196.00f, 220.00f, 261.63f, 293.66f, 329.63f };
-        const float baseFreq = scaleFreqs[juce::jlimit(0, 7, voiceIndex % 8)] * pitchMultiplier;
+        const float baseFreq = (hasCustomPitch && voiceIndex == 0)
+            ? (65.41f * std::pow(2.0f, customPitchNorm * 4.0f))
+            : (scaleFreqs[juce::jlimit(0, 7, voiceIndex % 8)] * pitchMultiplier);
 
         voices[nextVoiceIdx].pluck(baseFreq, vel, brilliance, dampingDecay, rng);
+        nextVoiceIdx = (nextVoiceIdx + 1) % kMaxPolyphony;
+    }
+
+    void triggerMidiNote(int midiNote, float velocity) noexcept override
+    {
+        const int clamped = juce::jlimit(0, 127, midiNote);
+        targetMidiNote.store(clamped);
+        const float vel = juce::jlimit(0.1f, 1.0f, velocity);
+        const float hz = 440.0f * std::pow(2.0f, (static_cast<float>(clamped) - 69.0f) / 12.0f);
+        voices[nextVoiceIdx].pluck(hz, vel, brilliance, dampingDecay, rng);
         nextVoiceIdx = (nextVoiceIdx + 1) % kMaxPolyphony;
     }
 
@@ -52,11 +64,13 @@ public:
         {
             setOutputGain(v * 1.5f);
         }
-        else if (paramKey == "pitch" || paramKey == "tune")
+        else if (paramKey == "pitch" || paramKey == "tune" || paramKey == "note" || paramKey == "cv:pitch" || paramKey == "midi:in")
         {
             pitchMultiplier = std::pow(2.0f, (v - 0.5f) * 2.0f); // +/- 1 ottava
+            customPitchNorm = v;
+            hasCustomPitch = true;
         }
-        else if (paramKey == "brilliance" || paramKey == "tone")
+        else if (paramKey == "brilliance" || paramKey == "tone" || paramKey == "cutoff")
         {
             brilliance = v;
         }
@@ -177,6 +191,8 @@ private:
     int nextVoiceIdx = 0;
 
     float pitchMultiplier = 1.0f;
+    float customPitchNorm = 0.5f;
+    bool hasCustomPitch = false;
     float brilliance = 0.65f;
     float dampingDecay = 0.985f;
 };

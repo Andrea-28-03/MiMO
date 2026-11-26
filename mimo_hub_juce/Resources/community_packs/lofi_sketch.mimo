@@ -1,0 +1,66 @@
+{
+  "manifest": {
+    "package_id": "mimo-lofi-sketch-pack",
+    "version": "1.0.0",
+    "mimo_min_version": "0.9.0",
+    "created_at": "2026-11-16T00:00:00Z"
+  },
+  "package_info": {
+    "name": "Lo-Fi Sketchbook Live Set",
+    "author": "MiMO Studio",
+    "license": "CC0-1.0",
+    "description": "Pack aperto .mimo con 5 scene progressive per Electric Keys, Beat Lo-Fi e catene calde.",
+    "tags": ["lofi", "keys", "sketch", "starter"]
+  },
+  "instruments": {
+    "port_2": {
+      "sf2_url": "soundfonts/02_Electric_Keys.sf2",
+      "preset_name": "Rhodes Tine Warm",
+      "preset_index": 0,
+      "is_effect": false
+    },
+    "port_3": {
+      "sf2_url": "soundfonts/06_Bass.sf2",
+      "preset_name": "Finger Sub Bass",
+      "preset_index": 0,
+      "is_effect": false
+    }
+  },
+  "semantic_macros": [
+    { "id": "warmth", "name": "Calore", "encoder_target": "INSTRUMENTS", "default_val": 62 },
+    { "id": "tape", "name": "Nastro", "encoder_target": "EFFECTS", "default_val": 45 },
+    { "id": "space", "name": "Spazio", "encoder_target": "WORKSPACE", "default_val": 52 }
+  ],
+  "live_scenes": {
+    "scene_1": {
+      "name": "1. Intro Dusty Keys",
+      "instruments": { "port_2": "02_Electric_Keys.sf2#0" },
+      "effects_state": [ { "effect_id": "fx-delay", "bypass": false, "macro_val": 38 } ]
+    },
+    "scene_2": {
+      "name": "2. Groove Cassettina",
+      "instruments": { "port_1": "12_Drums_Percussion.sf2#0", "port_2": "02_Electric_Keys.sf2#0" },
+      "effects_state": [ { "effect_id": "fx-reverb", "bypass": false, "macro_val": 45 } ]
+    },
+    "scene_3": {
+      "name": "3. Sub Bass Drop",
+      "instruments": { "port_1": "12_Drums_Percussion.sf2#0", "port_2": "02_Electric_Keys.sf2#0", "port_3": "06_Bass.sf2#0" },
+      "effects_state": [ { "effect_id": "fx-comp", "bypass": false, "macro_val": 60 } ]
+    },
+    "scene_4": {
+      "name": "4. Late Night Haze",
+      "instruments": { "port_2": "02_Electric_Keys.sf2#1", "port_4": "11_Synth_Pads.sf2#0" },
+      "effects_state": [ { "effect_id": "fx-shimmer", "bypass": false, "macro_val": 68 } ]
+    },
+    "scene_5": {
+      "name": "5. Fade Out Sketch",
+      "instruments": { "port_2": "02_Electric_Keys.sf2#0" },
+      "effects_state": [ { "effect_id": "fx-reverb", "bypass": false, "macro_val": 82 } ]
+    }
+  },
+  "pro_daw_mapping": {
+    "virtual_midi_port": "MiMO Virtual Out",
+    "scene_change_behavior": "PROGRAM_CHANGE"
+  },
+  "studio_bpm": 86
+}

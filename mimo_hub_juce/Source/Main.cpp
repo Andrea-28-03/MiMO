@@ -1,4 +1,5 @@
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "BinaryData.h"
 #include "GUI/MainComponent.h"
 #include <cstdlib>
 
@@ -14,6 +15,8 @@ public:
                          DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar(true);
+        if (auto logoImg = juce::ImageCache::getFromMemory(BinaryData::mimo_logo_png, BinaryData::mimo_logo_pngSize); logoImg.isValid())
+            setIcon(logoImg);
         setContentOwned(new MainComponent(), true);
 
         #if JUCE_IOS || JUCE_ANDROID

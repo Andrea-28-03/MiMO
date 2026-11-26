@@ -63,9 +63,11 @@ public:
 
     enum class PinShapeType
     {
-        AudioCircle,      // Cerchio: Flusso segnale audio stereo
+        AudioCircle,      // Cerchio: Flusso segnale audio stereo (e link inst:*)
         TriggerDiamond,   // Rombo: Impulso percussivo / trigger colpo
-        ModulationTri     // Triangolo: Control Voltage per manopole / parametri
+        ModulationTri,    // Triangolo: Control Voltage per manopole / parametri
+        SyncSquare,       // Quadrato: Sincronizzazione Tempo / BPM / Steps / Chord
+        MidiPentagon      // Pentagono: Eventi Note MIDI (Note On/Off, Velocity, Accordi)
     };
 
     static void drawPinJack(juce::Graphics& g, juce::Point<float> pos, float radius,
@@ -94,6 +96,12 @@ public:
                                const juce::String& label, const juce::String& valueText,
                                int seed, bool isModulated = false,
                                juce::Colour modColour = crayonOchre);
+
+    static void drawModWheel(juce::Graphics& g, juce::Rectangle<float> bounds,
+                             float normValue, juce::Colour accentColour,
+                             const juce::String& label, const juce::String& valueText,
+                             bool isModulated = false,
+                             juce::Colour modColour = crayonOchre);
 
     // Icone tracciate a mano libera
     static void drawCameraIcon(juce::Graphics& g, juce::Rectangle<float> bounds);

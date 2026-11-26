@@ -375,6 +375,81 @@ void MiMOLookAndFeel::drawPinJack(juce::Graphics& g, juce::Point<float> pos, flo
         g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : fountainInk));
         g.strokePath(tri, juce::PathStrokeType(isSelected ? 2.2f : 1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
+    else if (shapeType == PinShapeType::SyncSquare)
+    {
+        // -------------------------------------------------------------
+        // FORMA: QUADRATO (SINCRONIZZAZIONE BPM / TEMPO)
+        // -------------------------------------------------------------
+        if (isFiringPulse)
+            r *= 1.30f;
+
+        const float halfSide = r * 0.95f;
+        const juce::Rectangle<float> sq(pos.x - halfSide, pos.y - halfSide, halfSide * 2.0f, halfSide * 2.0f);
+
+        // Flash luminoso all'impulso di battito
+        if (isFiringPulse)
+        {
+            g.setColour(colour.withAlpha(0.65f));
+            g.drawRoundedRectangle(sq.expanded(3.0f), 2.5f, 3.0f);
+        }
+
+        // Base opaca scura o carta
+        g.setColour(isDarkMode ? juce::Colour(0xFF1E2126) : juce::Colour(0xFFECE7DE));
+        g.fillRoundedRectangle(sq, 2.0f);
+
+        // Riempimento interno colore giallo/ocra vivo
+        g.setColour(colour);
+        const float innerHalf = halfSide * 0.60f;
+        g.fillRoundedRectangle(juce::Rectangle<float>(pos.x - innerHalf, pos.y - innerHalf, innerHalf * 2.0f, innerHalf * 2.0f), 1.5f);
+
+        // Bordo stilografico scuro o evidenziato
+        g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : fountainInk));
+        g.drawRoundedRectangle(sq, 2.0f, isSelected ? 2.2f : 1.6f);
+    }
+    else if (shapeType == PinShapeType::MidiPentagon)
+    {
+        // -------------------------------------------------------------
+        // FORMA: PENTAGONO (NOTE MIDI IN / OUT)
+        // -------------------------------------------------------------
+        if (isFiringPulse)
+            r *= 1.30f;
+
+        auto makePentagon = [&](float rad)
+        {
+            juce::Path p;
+            for (int k = 0; k < 5; ++k)
+            {
+                const float angle = -juce::MathConstants<float>::halfPi
+                                  + static_cast<float>(k) * (juce::MathConstants<float>::twoPi / 5.0f);
+                const float px = pos.x + rad * std::cos(angle);
+                const float py = pos.y + rad * std::sin(angle);
+                if (k == 0) p.startNewSubPath(px, py);
+                else        p.lineTo(px, py);
+            }
+            p.closeSubPath();
+            return p;
+        };
+
+        const juce::Path pent = makePentagon(r * 1.12f);
+
+        if (isFiringPulse)
+        {
+            g.setColour(colour.withAlpha(0.60f));
+            g.strokePath(pent, juce::PathStrokeType(5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+
+        // Base opaca scura/carta
+        g.setColour(isDarkMode ? juce::Colour(0xFF1E2126) : juce::Colour(0xFFECE7DE));
+        g.fillPath(pent);
+
+        // Contatto interno pastello MIDI
+        g.setColour(colour);
+        g.fillPath(makePentagon(r * 0.62f));
+
+        // Bordo stilografico scuro o evidenziato
+        g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : fountainInk));
+        g.strokePath(pent, juce::PathStrokeType(isSelected ? 2.2f : 1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
     else
     {
         // -------------------------------------------------------------
@@ -532,6 +607,72 @@ void MiMOLookAndFeel::drawCrayonKnob(juce::Graphics& g, juce::Rectangle<float> b
     const int textY = static_cast<int>(centre.y + radius + 3.0f);
     g.setColour(fountainInk);
     g.setFont(juce::Font(12.5f, juce::Font::bold));
+    g.drawFittedText(label, static_cast<int>(bounds.getX()), textY, static_cast<int>(bounds.getWidth()), 14,
+                     juce::Justification::centred, 1);
+
+    g.setColour(inkMuted);
+    g.setFont(juce::Font(11.0f, juce::Font::plain));
+    g.drawFittedText(valueText, static_cast<int>(bounds.getX()), textY + 13, static_cast<int>(bounds.getWidth()), 13,
+                     juce::Justification::centred, 1);
+}
+
+void MiMOLookAndFeel::drawModWheel(juce::Graphics& g, juce::Rectangle<float> bounds,
+                                   float normValue, juce::Colour accentColour,
+                                   const juce::String& label, const juce::String& valueText,
+                                   bool isModulated, juce::Colour modColour)
+{
+    const float clamped = juce::jlimit(0.0f, 1.0f, normValue);
+    const float wheelW = juce::jlimit(18.0f, 26.0f, bounds.getWidth() - 18.0f);
+    const float wheelH = juce::jlimit(28.0f, 52.0f, bounds.getHeight() - 34.0f);
+    const juce::Rectangle<float> wheel(bounds.getCentreX() - wheelW * 0.5f,
+                                       bounds.getY() + 4.0f,
+                                       wheelW, wheelH);
+
+    if (isModulated)
+    {
+        g.setColour(modColour);
+        g.drawRoundedRectangle(wheel.expanded(3.0f), 6.0f, 2.0f);
+    }
+
+    // Alloggiamento incassato della ruota
+    g.setColour(juce::Colour(0xFF14161B));
+    g.fillRoundedRectangle(wheel, 4.5f);
+
+    // Zigrinatura orizzontale della wheel
+    g.setColour(juce::Colours::white.withAlpha(0.11f));
+    for (int rib = 1; rib <= 7; ++rib)
+    {
+        const float ry = wheel.getY() + (wheel.getHeight() * static_cast<float>(rib) / 8.0f);
+        g.drawLine(wheel.getX() + 3.0f, ry, wheel.getRight() - 3.0f, ry, 1.0f);
+    }
+
+    // Riempimento luminoso dal basso verso l'alto
+    if (clamped > 0.005f)
+    {
+        const float fillH = wheel.getHeight() * clamped;
+        const juce::Rectangle<float> activeFill(wheel.getX() + 1.5f, wheel.getBottom() - fillH,
+                                                wheel.getWidth() - 3.0f, fillH);
+        g.setColour(accentColour.withAlpha(0.55f));
+        g.fillRoundedRectangle(activeFill, 3.0f);
+    }
+
+    // Bordo housing
+    g.setColour(fountainInk);
+    g.drawRoundedRectangle(wheel, 4.5f, 1.5f);
+
+    // Tacca cursore luminosa ad alto contrasto
+    const float thumbY = juce::jlimit(wheel.getY() + 3.0f, wheel.getBottom() - 3.0f,
+                                      wheel.getBottom() - clamped * wheel.getHeight());
+    const juce::Rectangle<float> thumb(wheel.getX() + 2.0f, thumbY - 2.5f, wheel.getWidth() - 4.0f, 5.0f);
+    g.setColour(accentColour);
+    g.fillRoundedRectangle(thumb, 2.0f);
+    g.setColour(juce::Colour(0xFF14161B));
+    g.drawRoundedRectangle(thumb, 2.0f, 1.0f);
+
+    // Etichetta e valore allineati al piede come drawCrayonKnob
+    const int textY = static_cast<int>(wheel.getBottom() + 4.0f);
+    g.setColour(fountainInk);
+    g.setFont(juce::Font(12.0f, juce::Font::bold));
     g.drawFittedText(label, static_cast<int>(bounds.getX()), textY, static_cast<int>(bounds.getWidth()), 14,
                      juce::Justification::centred, 1);
 

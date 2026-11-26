@@ -41,6 +41,14 @@ public:
         cycleTriggerPulse.store(false);
     }
 
+    void setBpm(float newBpm) override
+    {
+        const float b = juce::jlimit(30.0f, 300.0f, newBpm);
+        currentBpm.store(b);
+        rateHz = (b / 60.0f) * 0.5f;
+    }
+    float getBpm() const noexcept override { return currentBpm.load(); }
+
     void setParameter(const juce::String& paramKey, float normalizedValue) override
     {
         const float v = juce::jlimit(0.0f, 1.0f, normalizedValue);
@@ -126,6 +134,7 @@ public:
 
 private:
     double sr = 48000.0;
+    std::atomic<float> currentBpm { 120.0f };
     float rateHz = 1.5f;
     float depth = 0.8f;
     WaveShape currentShape = WaveShape::Sine;

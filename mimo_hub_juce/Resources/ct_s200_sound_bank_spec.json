@@ -1,0 +1,265 @@
+{
+  "sound_bank_spec": {
+    "reference_hardware": "Casio Casiotone CT-S200",
+    "total_tones": 400,
+    "extra_dance_music_voices": 12,
+    "recommended_formats": ["sf2", "sfz"],
+    "categories": [
+      {
+        "category_id": 1,
+        "name": "PIANO",
+        "range": [1, 14],
+        "count": 14,
+        "key_instruments": [
+          "Stereo Grand Piano",
+          "Grand Piano",
+          "Bright Piano",
+          "Modern Piano",
+          "Dance Piano",
+          "Honky-Tonk Piano",
+          "Octave Piano",
+          "Strings Piano"
+        ]
+      },
+      {
+        "category_id": 2,
+        "name": "ELECTRIC PIANO",
+        "range": [15, 28],
+        "count": 14,
+        "key_instruments": [
+          "Elec. Piano 1",
+          "Elec. Piano 2",
+          "FM E.Piano",
+          "60's E.Piano (Wurlitzer)",
+          "Chorus E.Piano",
+          "Soft E.Piano",
+          "Clavi 1",
+          "Clavi 2"
+        ]
+      },
+      {
+        "category_id": 3,
+        "name": "CHROMATIC PERC.",
+        "range": [29, 42],
+        "count": 14,
+        "key_instruments": [
+          "Celesta",
+          "Glockenspiel",
+          "Music Box",
+          "Vibraphone",
+          "Marimba",
+          "Xylophone",
+          "Tubular Bells",
+          "Dulcimer"
+        ]
+      },
+      {
+        "category_id": 4,
+        "name": "ORGAN",
+        "range": [43, 64],
+        "count": 22,
+        "key_instruments": [
+          "Drawbar Organ",
+          "Percussive Organ",
+          "Rock Organ",
+          "Church Organ",
+          "Reed Organ",
+          "Accordion",
+          "Harmonica"
+        ]
+      },
+      {
+        "category_id": 5,
+        "name": "GUITAR",
+        "range": [65, 78],
+        "count": 14,
+        "key_instruments": [
+          "Nylon Guitar",
+          "Steel Guitar",
+          "Jazz Guitar",
+          "Clean Guitar",
+          "Muted Guitar",
+          "Overdrive Guitar",
+          "Distortion Guitar",
+          "Feedback Guitar",
+          "Dist. Guitar & Bass"
+        ]
+      },
+      {
+        "category_id": 6,
+        "name": "BASS",
+        "range": [79, 88],
+        "count": 10,
+        "key_instruments": [
+          "Acoustic Bass",
+          "Fingered Bass",
+          "Picked Bass",
+          "Fretless Bass",
+          "Slap Bass 1",
+          "Slap Bass 2",
+          "Synth Bass 1",
+          "Synth Bass 2"
+        ]
+      },
+      {
+        "category_id": 7,
+        "name": "STR/ORCHESTRA",
+        "range": [89, 100],
+        "count": 12,
+        "key_instruments": [
+          "Violin",
+          "Viola",
+          "Cello",
+          "Contrabass",
+          "Tremolo Strings",
+          "Pizzicato Strings",
+          "Orchestral Harp",
+          "Timpani"
+        ]
+      },
+      {
+        "category_id": 8,
+        "name": "ENSEMBLE",
+        "range": [101, 120],
+        "count": 20,
+        "key_instruments": [
+          "String Ensemble 1",
+          "String Ensemble 2",
+          "Synth Strings 1",
+          "Synth Strings 2",
+          "Choir Aahs",
+          "Voice Oohs",
+          "Synth Voice",
+          "Orchestra Hit"
+        ]
+      },
+      {
+        "category_id": 9,
+        "name": "BRASS",
+        "range": [121, 140],
+        "count": 20,
+        "key_instruments": [
+          "Trumpet",
+          "Trombone",
+          "Tuba",
+          "Muted Trumpet",
+          "French Horn",
+          "Brass Section",
+          "Synth Brass 1",
+          "Synth Brass 2"
+        ]
+      },
+      {
+        "category_id": 10,
+        "name": "REED/PIPE",
+        "range": [141, 165],
+        "count": 25,
+        "key_instruments": [
+          "Soprano Sax",
+          "Alto Sax",
+          "Tenor Sax",
+          "Baritone Sax",
+          "Oboe",
+          "Bassoon",
+          "Clarinet",
+          "Piccolo",
+          "Flute",
+          "Pan Flute",
+          "Shakuhachi"
+        ]
+      },
+      {
+        "category_id": 11,
+        "name": "SYNTH-LEAD",
+        "range": [166, 202],
+        "count": 37,
+        "key_instruments": [
+          "Square Lead",
+          "Sawtooth Lead",
+          "Calliope Lead",
+          "Chiff Lead",
+          "Charang Lead",
+          "Voice Lead",
+          "Fifths Lead",
+          "Bass & Lead"
+        ]
+      },
+      {
+        "category_id": 12,
+        "name": "SYNTH-PAD",
+        "range": [203, 242],
+        "count": 40,
+        "key_instruments": [
+          "Fantasy Pad",
+          "Warm Pad",
+          "Polysynth Pad",
+          "Choir Pad",
+          "Bowed Pad",
+          "Metallic Pad",
+          "Halo Pad",
+          "Sweep Pad",
+          "Ethnic Pad",
+          "Chorus Pad"
+        ]
+      },
+      {
+        "category_id": 13,
+        "name": "INDIAN",
+        "range": [243, 253],
+        "count": 11,
+        "key_instruments": [
+          "Sitar",
+          "Tanpura",
+          "Harmonium",
+          "Santoor",
+          "Sarangi",
+          "Bansuri",
+          "Shehnai",
+          "Tabla"
+        ]
+      },
+      {
+        "category_id": 14,
+        "name": "ETHNIC",
+        "range": [254, 266],
+        "count": 13,
+        "key_instruments": [
+          "Banjo",
+          "Shamisen",
+          "Koto",
+          "Kalimba",
+          "Bagpipe",
+          "Fiddle",
+          "Shanai",
+          "Erhu",
+          "Oud"
+        ]
+      },
+      {
+        "category_id": 15,
+        "name": "GM TONES",
+        "range": [267, 394],
+        "count": 128,
+        "standard": "General MIDI Level 1 (Program Change 000-127)",
+        "key_instruments": [
+          "Full GM1 Standard Bank (Acoustic Grand Piano to Gunshot)"
+        ]
+      },
+      {
+        "category_id": 16,
+        "name": "DRUM SET",
+        "range": [395, 400],
+        "count": 6,
+        "is_drum_kit": true,
+        "key_instruments": [
+          "Standard Set 1",
+          "Standard Set 2",
+          "Room Set",
+          "Power Set",
+          "Electronic Set",
+          "Dance/SFX Set"
+        ]
+      }
+    ]
+  }
+}

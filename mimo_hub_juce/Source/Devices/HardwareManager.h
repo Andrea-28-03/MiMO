@@ -24,14 +24,16 @@ public:
     static void startRealCamera(MainComponent& comp);
     static void stopRealCamera(MainComponent& comp);
     static void cycleCameraDevice(MainComponent& comp);
+    static void refreshCameraDevices(MainComponent& comp);
     static void setCameraStatus(MainComponent& comp, HwState st, const juce::String& text);
     static juce::String getCameraStatusText(const MainComponent& comp);
     static juce::String getCameraDeviceLabel(const MainComponent& comp);
 
     static std::vector<VideoSourceItem> getVideoSourceItems(const MainComponent& comp);
-    static void selectVideoSource(MainComponent& comp, bool useSmartphone, int pcDeviceIdx = -1, const juce::String& pcDeviceName = {});
+    static void selectVideoSource(MainComponent& comp, int pcDeviceIdx, const juce::String& pcDeviceName = {});
     static juce::StringArray getCameraDropdownOptions(MainComponent& comp);
     static juce::StringArray getMicDropdownOptions(const MainComponent& comp);
+    static void syncVisionConfig(MainComponent& comp);
     static void syncEyeNodeOutputsWithDetailSettings(MainComponent& comp);
 };
 

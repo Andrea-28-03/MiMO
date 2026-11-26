@@ -31,12 +31,16 @@ public:
         if (paramKey == "cutoff")
         {
             // Frequenza di taglio esponenziale: 20 Hz .. 18000 Hz
-            cutoffHz = 20.0f * std::pow(900.0f, v);
+            baseCutoffHz = 20.0f * std::pow(900.0f, v);
         }
         else if (paramKey == "res" || paramKey == "resonance")
         {
             // Risonanza da 0.0 a 3.9 (auto-oscillazione controllata)
-            resonance = v * 3.9f;
+            baseResonance = v * 3.9f;
+        }
+        else if (paramKey == "mod_wheel" || paramKey == "mod")
+        {
+            modWheel = v;
         }
         else if (paramKey == "drive")
         {
@@ -82,6 +86,8 @@ public:
 private:
     void updateCoeffs() noexcept
     {
+        cutoffHz = baseCutoffHz * std::pow(2.0f, modWheel * 4.0f);
+        resonance = juce::jlimit(0.0f, 3.9f, baseResonance + modWheel * 0.8f);
         const float fc = juce::jlimit(20.0f, static_cast<float>(sr * 0.45), cutoffHz);
         const float wd = static_cast<float>(juce::MathConstants<double>::twoPi * fc / sr);
         g = juce::jlimit(0.001f, 0.999f, wd * 0.5f);
@@ -118,6 +124,9 @@ private:
     }
 
     double sr = 48000.0;
+    float baseCutoffHz = 1200.0f;
+    float baseResonance = 0.5f;
+    float modWheel = 0.0f;
     float cutoffHz = 1200.0f;
     float resonance = 0.5f;
     float driveDb = 6.0f;

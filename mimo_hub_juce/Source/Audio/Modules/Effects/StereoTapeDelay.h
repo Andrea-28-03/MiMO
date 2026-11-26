@@ -56,6 +56,16 @@ public:
         }
     }
 
+    void setBpm(float newBpm) override
+    {
+        const float b = juce::jlimit(30.0f, 300.0f, newBpm);
+        currentBpm = b;
+        const float beatMs = (60.0f / b) * 1000.0f;
+        const float syncTimeMs = beatMs * 0.75f; // Dotted 8th note
+        delayTimeSamples = juce::jlimit(1.0f, static_cast<float>(bufferL.size() - 2), syncTimeMs * 0.001f * static_cast<float>(sr));
+    }
+    float getBpm() const noexcept override { return currentBpm; }
+
     void setParameters(float timeMs, float feedbackPct, float dampingCutoffHz, float wetDryPct) noexcept
     {
         delayTimeSamples = juce::jlimit(1.0f, static_cast<float>(bufferL.size() - 2), timeMs * 0.001f * static_cast<float>(sr));
@@ -112,6 +122,7 @@ public:
 
 private:
     double sr = 48000.0;
+    float currentBpm = 120.0f;
     std::vector<float> bufferL;
     std::vector<float> bufferR;
     int writePos = 0;

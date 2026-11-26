@@ -1,8 +1,12 @@
 #include "CanvasRenderer.h"
 #include "CanvasNodeRenderer_Advanced.h"
+#include "CanvasStage14Modules.h"
+#include "PluginBridgeUi.h"
+#include "ScriptNodeUi.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
 #include "MiMOEyeDrawer.h"
+#include "../Audio/Modules/Instruments/MiMOSoundBank.h"
 #include <algorithm>
 
 namespace mimo
@@ -63,6 +67,34 @@ void CanvasRenderer::paintCanvasNode(juce::Graphics& g, MainComponent& comp, con
     else if (node.id.startsWith("util-piano-roll"))
     {
         CanvasNodeRenderer_Advanced::paintPianoRollNode(g, comp, node, box, seed, isNodeSelected, glow);
+    }
+    else if (node.id.startsWith("buddy-bpm"))
+    {
+        CanvasNodeRenderer_Advanced::paintBuddyBpmNode(g, comp, node, box, seed, isNodeSelected, glow);
+    }
+    else if (node.id.startsWith("buddy-steps"))
+    {
+        CanvasNodeRenderer_Advanced::paintBuddyStepsNode(g, comp, node, box, seed, isNodeSelected, glow);
+    }
+    else if (CanvasStage14Modules::paintNodeIfHandled(g, comp, node, box, seed, isNodeSelected, glow))
+    {
+        return;
+    }
+    else if (node.id.startsWith("buddy-chord"))
+    {
+        CanvasNodeRenderer_Advanced::paintBuddyChordNode(g, comp, node, box, seed, isNodeSelected, glow);
+    }
+    else if (node.id.startsWith("buddy-math"))
+    {
+        CanvasNodeRenderer_Advanced::paintBuddyMathNode(g, comp, node, box, seed, isNodeSelected, glow);
+    }
+    else if (node.id.startsWith("buddy-invert"))
+    {
+        CanvasNodeRenderer_Advanced::paintBuddyInvertNode(g, comp, node, box, seed, isNodeSelected, glow);
+    }
+    else if (node.type == NodeType::SongMixer || node.id.startsWith("node-song-mixer") || node.id.startsWith("mixer"))
+    {
+        CanvasNodeRenderer_Advanced::paintSongMixerNode(g, comp, node, box, seed, isNodeSelected, glow);
     }
     else if (node.type == NodeType::RockPiCentral)
     {
@@ -174,24 +206,15 @@ void CanvasRenderer::paintHardwareNode(juce::Graphics& g, MainComponent& comp, c
     g.setColour(MiMOLookAndFeel::fountainInk);
     g.fillRoundedRectangle(plug, 2.0f);
 
-    // Badge Porta
-    juce::Rectangle<float> badge(box.getX() + 12.0f, box.getY() + 10.0f, 34.0f, 22.0f);
-    const juce::Colour badgeCol = (node.isIntegratedCamera || node.id == "hw-webcam" || node.id == "hw-eye")
-        ? MiMOLookAndFeel::crayonCyan
-        : MiMOLookAndFeel::crayonOchre;
-    MiMOLookAndFeel::drawSketchBox(g, badge, seed + 1, badgeCol, 0.45f);
+    // Pallino LED Mute/Bypass (Fase 12.1.2) — pillola P1/P2 rimossa per pulizia
+    drawMuteLed(g, box.getX() + 18.0f, box.getY() + 18.0f, node.isBypassed, seed);
+
     g.setColour(MiMOLookAndFeel::fountainInk);
-    g.setFont(juce::Font(11.5f, juce::Font::bold));
-    g.drawText(node.portBadge, badge.toNearestInt(), juce::Justification::centred);
-
-    // Pallino LED Mute/Bypass (Fase 12.1.2)
-    drawMuteLed(g, box.getX() + 56.0f, box.getY() + 18.0f, node.isBypassed, seed);
-
     g.setFont(juce::Font(14.0f, juce::Font::bold));
-    g.drawText(node.label, static_cast<int>(box.getX() + 68), static_cast<int>(box.getY() + 8), 125, 20, juce::Justification::centredLeft);
+    g.drawText(node.label, static_cast<int>(box.getX() + 30), static_cast<int>(box.getY() + 8), 165, 20, juce::Justification::centredLeft, true);
     g.setColour(MiMOLookAndFeel::inkMuted);
     g.setFont(juce::Font(11.0f, juce::Font::plain));
-    g.drawText(node.subtitle, static_cast<int>(box.getX() + 68), static_cast<int>(box.getY() + 25), 130, 16, juce::Justification::centredLeft);
+    g.drawText(node.subtitle, static_cast<int>(box.getX() + 30), static_cast<int>(box.getY() + 25), 168, 16, juce::Justification::centredLeft, true);
 
     // Pulsante di eliminazione [X] per TUTTI i moduli hardware
     juce::Rectangle<float> closeBtn(box.getRight() - 25.0f, box.getY() + 8.0f, 18.0f, 18.0f);
@@ -200,18 +223,21 @@ void CanvasRenderer::paintHardwareNode(juce::Graphics& g, MainComponent& comp, c
     g.setFont(juce::Font(10.5f, juce::Font::bold));
     g.drawText("X", closeBtn.toNearestInt(), juce::Justification::centred);
 
-    // Modulo Occhio / Webcam pulsanti QR e VID
-    if (node.isIntegratedCamera || node.id == "hw-webcam" || node.id == "hw-eye")
+    // Moduli Vision AI: pulsanti CFG (Vision Studio) e VID / IA
+    if (node.isAnyVisionNode())
     {
         const auto cfgBtn = MiMOEyeDrawer::getEyeCardConfigButtonBounds(box);
         MiMOLookAndFeel::drawSketchBox(g, cfgBtn, seed + 98, MiMOLookAndFeel::crayonCyan, 0.50f);
-        g.setColour(MiMOLookAndFeel::fountainInk); g.setFont(juce::Font(9.5f, juce::Font::bold));
-        g.drawText("QR", cfgBtn.toNearestInt(), juce::Justification::centred);
+        g.setColour(MiMOLookAndFeel::fountainInk); g.setFont(juce::Font(8.5f, juce::Font::bold));
+        g.drawText("CFG", cfgBtn.toNearestInt(), juce::Justification::centred);
 
         const auto vidBtn = MiMOEyeDrawer::getEyeCardViewToggleButtonBounds(box);
         MiMOLookAndFeel::drawSketchBox(g, vidBtn, seed + 97, comp.eyeShowVideo ? MiMOLookAndFeel::crayonSage : MiMOLookAndFeel::paperBg, comp.eyeShowVideo ? 0.60f : 0.40f);
         g.setColour(MiMOLookAndFeel::fountainInk); g.setFont(juce::Font(8.0f, juce::Font::bold));
-        g.drawText(comp.eyeShowVideo ? "VID" : "SKEL", vidBtn.toNearestInt(), juce::Justification::centred);
+        const juce::String vidLabel = comp.eyeShowVideo
+            ? "VID"
+            : (node.isFaceVisionNode() ? "IA" : (node.isBodyVisionNode() ? "BODY" : "SKEL"));
+        g.drawText(vidLabel, vidBtn.toNearestInt(), juce::Justification::centred);
     }
 
     if (node.isIntegratedMic || node.id == "hw-mic")
@@ -292,57 +318,191 @@ void CanvasRenderer::paintHardwareNode(juce::Graphics& g, MainComponent& comp, c
             my += 28.0f;
         }
     }
-    else if (node.isIntegratedCamera || node.id == "hw-webcam" || node.id == "hw-eye")
+    else if (node.isAnyVisionNode())
     {
-        juce::Rectangle<float> camBox(box.getX() + 12.0f, box.getY() + 46.0f, box.getWidth() - 24.0f, 85.0f);
+        juce::Rectangle<float> camBox(box.getX() + 12.0f, box.getY() + 46.0f, box.getWidth() - 24.0f, CanvasNode::kVisionCamBoxHeight);
         MiMOLookAndFeel::drawSketchBox(g, camBox, seed + 201, MiMOLookAndFeel::paperBg, 0.85f, juce::Colours::transparentBlack, 1.3f);
 
         juce::Image camFrame;
         {
-            juce::ScopedLock sl(comp.cameraLock);
-            if (comp.latestWebcamImage.isValid())
-                camFrame = comp.latestWebcamImage.createCopy();
+            const juce::ScopedLock sl(comp.cameraLock);
+            camFrame = comp.latestWebcamImage;
         }
 
         const auto innerCamBox = camBox.reduced(2.0f);
+        const bool isHand = node.isHandVisionNode();
+        const bool isBody = node.isBodyVisionNode();
+        const bool isGest = node.isGestureVisionNode();
+        const bool hasOverlayData = isHand ? (comp.latestEyeState.hasHand || comp.latestEyeState.hasSecondaryHand)
+                                  : isBody ? comp.latestBodyState.detected
+                                  : isGest ? (comp.latestEyeState.hasHand || comp.latestEyeState.hasSecondaryHand
+                                              || !comp.latestEyeState.extraHands.empty()
+                                              || comp.latestFaceState.detected || comp.latestBodyState.detected
+                                              || !comp.latestGestureState.touchLinks.empty())
+                                           : comp.latestFaceState.detected;
+
+        auto drawOverlayForNode = [&](juce::Rectangle<float> targetArea, bool overVid)
+        {
+            if (isHand || node.id == "hw-gest-hands")
+            {
+                MiMOEyeDrawer::drawHandSkeleton(g, targetArea, comp.latestEyeState, overVid,
+                                                comp.isHandEnabled(false), comp.isHandEnabled(true),
+                                                comp.isHandTriggersEnabled(false), comp.isHandTriggersEnabled(true));
+                MiMOEyeDrawer::drawSocialTouchOverlay(g, targetArea, comp.latestGestureState, overVid);
+            }
+            else if (isBody || node.id == "hw-gest-body")
+            {
+                MiMOEyeDrawer::drawBodySkeletonOverlay(g, targetArea, comp.latestBodyState, overVid);
+            }
+            else if (node.id == "hw-gest-social")
+            {
+                MiMOEyeDrawer::drawBodySkeletonOverlay(g, targetArea, comp.latestBodyState, overVid);
+                MiMOEyeDrawer::drawHandSkeleton(g, targetArea, comp.latestEyeState, overVid,
+                                                true, true, false, false);
+                MiMOEyeDrawer::drawSocialTouchOverlay(g, targetArea, comp.latestGestureState, overVid);
+            }
+            else if (node.id == "hw-gest-face")
+            {
+                MiMOEyeDrawer::drawFaceModuleOverlay(g, targetArea, "hw-eyes", comp.latestFaceState, overVid);
+                MiMOEyeDrawer::drawFaceModuleOverlay(g, targetArea, "hw-smile", comp.latestFaceState, overVid);
+            }
+            else
+            {
+                MiMOEyeDrawer::drawFaceModuleOverlay(g, targetArea, node.id, comp.latestFaceState, overVid);
+            }
+        };
+
+        const bool camErrored = (comp.cameraState.load() == static_cast<int>(HwState::Error));
+        const bool workerErrored = (comp.eyeServer != nullptr &&
+                                    comp.eyeServer->getWorkerState() == mimo::MiMOEyeServer::WorkerState::Error);
 
         if (comp.eyeShowVideo && camFrame.isValid())
         {
             const float imgW = static_cast<float>(camFrame.getWidth());
             const float imgH = static_cast<float>(camFrame.getHeight());
-            const auto videoBox = juce::RectanglePlacement(juce::RectanglePlacement::centred | juce::RectanglePlacement::onlyReduceInSize)
+            const auto videoBox = juce::RectanglePlacement(juce::RectanglePlacement::centred)
                 .appliedTo(juce::Rectangle<float>(0.0f, 0.0f, imgW, imgH), innerCamBox);
 
             g.saveState();
             g.reduceClipRegion(innerCamBox.toNearestInt());
-            g.setColour(juce::Colour(0xff181a20));
+            g.setColour(juce::Colour(0xff14161c));
             g.fillRect(innerCamBox);
-            g.drawImage(camFrame, videoBox, juce::RectanglePlacement::centred);
-            MiMOEyeDrawer::drawHandSkeleton(g, videoBox, comp.latestEyeState, true,
-                                           comp.isHandEnabled(false), comp.isHandEnabled(true),
-                                           comp.isHandTriggersEnabled(false), comp.isHandTriggersEnabled(true));
+            g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
+            g.drawImageWithin(camFrame,
+                              static_cast<int>(innerCamBox.getX()), static_cast<int>(innerCamBox.getY()),
+                              static_cast<int>(innerCamBox.getWidth()), static_cast<int>(innerCamBox.getHeight()),
+                              juce::RectanglePlacement::centred);
+            drawOverlayForNode(videoBox, true);
             g.restoreState();
         }
-        else if (comp.latestEyeState.hasHand)
+        else if (hasOverlayData)
         {
             g.saveState();
             g.reduceClipRegion(innerCamBox.toNearestInt());
-            MiMOEyeDrawer::drawHandSkeleton(g, innerCamBox, comp.latestEyeState, false,
-                                           comp.isHandEnabled(false), comp.isHandEnabled(true),
-                                           comp.isHandTriggersEnabled(false), comp.isHandTriggersEnabled(true));
+            drawOverlayForNode(innerCamBox, false);
             g.restoreState();
         }
         else
         {
-            g.setColour(MiMOLookAndFeel::inkMuted);
-            g.setFont(juce::Font(10.0f, juce::Font::italic));
-            g.drawText(comp.getCameraStatusText(), camBox.reduced(6.0f).toNearestInt(), juce::Justification::centred);
+            g.setColour(camErrored ? MiMOLookAndFeel::crayonCherry : MiMOLookAndFeel::inkMuted);
+            g.setFont(juce::Font(9.5f, camErrored ? juce::Font::bold : juce::Font::italic));
+            const juce::String msg = (workerErrored && !camErrored)
+                ? comp.eyeServer->getWorkerStatusText()
+                : comp.getCameraStatusText();
+            g.drawFittedText(msg, camBox.reduced(6.0f).toNearestInt(), juce::Justification::centred, 3);
         }
+
+        if (workerErrored && camFrame.isValid())
+        {
+            const juce::Rectangle<float> warnStrip(innerCamBox.getX() + 3.0f, innerCamBox.getY() + 3.0f,
+                                                   innerCamBox.getWidth() - 6.0f, 15.0f);
+            g.setColour(MiMOLookAndFeel::crayonCherry.withAlpha(0.88f));
+            g.fillRoundedRectangle(warnStrip, 3.0f);
+            g.setColour(juce::Colours::white);
+            g.setFont(juce::Font(8.2f, juce::Font::bold));
+            g.drawText("AI Errore: clicca CFG per dettagli", warnStrip.toNearestInt(), juce::Justification::centred);
+        }
+
+        // Barra info risoluzione/latenza + pulsante ESPANDI FULL sotto l'anteprima
+        const float stripY = box.getY() + 153.0f;
+        juce::Rectangle<float> infoStrip(box.getX() + 12.0f, stripY, box.getWidth() - 110.0f, 19.0f);
+        const int fpsVal = (comp.eyeServer != nullptr) ? comp.eyeServer->getClientFps() : 0;
+        const float infMs = (comp.eyeServer != nullptr) ? comp.eyeServer->getInferenceMs() : 0.0f;
+        juce::String infoTxt = camFrame.isValid()
+            ? (juce::String(camFrame.getWidth()) + "x" + juce::String(camFrame.getHeight()) + " · "
+               + (infMs > 0.1f ? (juce::String(juce::roundToInt(infMs)) + "ms ") : juce::String())
+               + (fpsVal > 0 ? (juce::String(fpsVal) + "fps") : "LIVE"))
+            : "Camera in attesa...";
+        g.setColour(MiMOLookAndFeel::paperBg.withAlpha(0.6f));
+        g.fillRoundedRectangle(infoStrip, 3.0f);
+        g.setColour(MiMOLookAndFeel::inkMuted);
+        g.setFont(juce::Font(8.5f, juce::Font::bold));
+        g.drawText(infoTxt, infoStrip.reduced(5.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, true);
+
+        const auto fullBtn = MiMOEyeDrawer::getEyeCardFullMonitorButtonBounds(box);
+        MiMOLookAndFeel::drawSketchBox(g, fullBtn, seed + 209, MiMOLookAndFeel::crayonCyan, 0.42f, juce::Colours::transparentBlack, 1.0f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(8.4f, juce::Font::bold));
+        g.drawText("ESPANDI FULL", fullBtn.toNearestInt(), juce::Justification::centred);
 
         // Render uscite modulo
         if (!node.outputGroups.empty())
         {
-            float curY = box.getY() + 168.0f;
+            auto drawOutputItemRow = [&](const NodeOutputDef& item, juce::Rectangle<float> row, bool groupActive)
+            {
+                const bool itemActive = groupActive && item.isEnabled;
+                const bool trigPulse = item.isTrigger && itemActive
+                                       && (comp.lastTriggerPinId == item.pinId)
+                                       && (comp.triggerPulseAlpha.load() > 0.08f);
+
+                g.setColour(trigPulse ? juce::Colour(0xFFFF7A18).withAlpha(0.45f)
+                                      : item.colour.withAlpha(itemActive ? 0.18f : 0.05f));
+                g.fillRoundedRectangle(row, 3.0f);
+                g.setColour(comp.isDarkMode ? juce::Colours::white.withAlpha(itemActive ? 0.16f : 0.05f)
+                                            : juce::Colours::black.withAlpha(itemActive ? 0.12f : 0.04f));
+                g.drawRoundedRectangle(row, 3.0f, 0.8f);
+
+                const float labelMaxW = row.getWidth() - (node.isAnyVisionNode() ? 72.0f : 44.0f);
+                g.setFont(juce::Font(9.5f, juce::Font::bold));
+                g.setColour(itemActive ? MiMOLookAndFeel::fountainInk : MiMOLookAndFeel::inkMuted);
+                g.drawText(item.label, static_cast<int>(row.getX() + 6), static_cast<int>(row.getY()),
+                           static_cast<int>(std::max(40.0f, labelMaxW)), static_cast<int>(row.getHeight()),
+                           juce::Justification::centredLeft, true);
+
+                if (node.isAnyVisionNode())
+                {
+                    juce::Rectangle<float> itemSw(row.getRight() - 66.0f, row.getY() + 3.0f, 24.0f, 16.0f);
+                    g.setColour(itemActive ? juce::Colour(0xFF2E8540) : juce::Colour(0xFF3A3F4B));
+                    g.fillRoundedRectangle(itemSw, 4.0f);
+                    g.setColour(itemActive ? juce::Colour(0xFF6CF08B).withAlpha(0.55f) : juce::Colours::white.withAlpha(0.14f));
+                    g.drawRoundedRectangle(itemSw, 4.0f, 0.8f);
+                    g.setColour(itemActive ? juce::Colours::white : juce::Colour(0xFFB4BAC6));
+                    g.setFont(juce::Font(7.4f, juce::Font::bold));
+                    g.drawText(item.isEnabled ? "ON" : "OFF", itemSw.toNearestInt(), juce::Justification::centred);
+                }
+
+                bool isConn = false;
+                for (const auto& c : comp.cables)
+                {
+                    if (c.sourceNodeId == node.id && c.sourcePinId == item.pinId)
+                    {
+                        isConn = true;
+                        break;
+                    }
+                }
+
+                if (isConn)
+                {
+                    juce::Rectangle<float> discBtn(row.getRight() - 38.0f, row.getY() + 3.0f, 16.0f, 16.0f);
+                    g.setColour(MiMOLookAndFeel::crayonCherry.withAlpha(0.70f));
+                    g.fillRoundedRectangle(discBtn, 2.0f);
+                    g.setColour(MiMOLookAndFeel::polaroidWhite);
+                    g.setFont(juce::Font(9.0f, juce::Font::bold));
+                    g.drawText("X", discBtn.toNearestInt(), juce::Justification::centred);
+                }
+            };
+
+            float curY = box.getY() + CanvasNode::kVisionOutputsTopOffset;
             for (size_t gIdx = 0; gIdx < node.outputGroups.size(); ++gIdx)
             {
                 const auto& grp = node.outputGroups[gIdx];
@@ -507,35 +667,7 @@ void CanvasRenderer::paintHardwareNode(juce::Graphics& g, MainComponent& comp, c
                                 for (const auto& item : sub.items)
                                 {
                                     juce::Rectangle<float> row(box.getX() + 20.0f, curY, box.getWidth() - 36.0f, 22.0f);
-                                    g.setColour(item.colour.withAlpha(subEnabled ? 0.18f : 0.06f));
-                                    g.fillRoundedRectangle(row, 3.0f);
-                                    g.setColour(comp.isDarkMode ? juce::Colours::white.withAlpha(subEnabled ? 0.16f : 0.05f) : juce::Colours::black.withAlpha(subEnabled ? 0.12f : 0.04f));
-                                    g.drawRoundedRectangle(row, 3.0f, 0.8f);
-
-                                    g.setFont(juce::Font(9.5f, juce::Font::bold));
-                                    g.setColour(subEnabled ? MiMOLookAndFeel::fountainInk : MiMOLookAndFeel::inkMuted);
-                                    g.drawText(item.label, static_cast<int>(row.getX() + 6), static_cast<int>(row.getY()), 135, static_cast<int>(row.getHeight()), juce::Justification::centredLeft);
-
-                                    bool isConn = false;
-                                    for (const auto& c : comp.cables)
-                                    {
-                                        if (c.sourceNodeId == node.id && c.sourcePinId == item.pinId)
-                                        {
-                                            isConn = true;
-                                            break;
-                                        }
-                                    }
-
-                                    if (isConn)
-                                    {
-                                        juce::Rectangle<float> discBtn(row.getRight() - 40.0f, row.getY() + 3.0f, 16.0f, 16.0f);
-                                        g.setColour(MiMOLookAndFeel::crayonCherry.withAlpha(0.70f));
-                                        g.fillRoundedRectangle(discBtn, 2.0f);
-                                        g.setColour(MiMOLookAndFeel::polaroidWhite);
-                                        g.setFont(juce::Font(9.0f, juce::Font::bold));
-                                        g.drawText("X", discBtn.toNearestInt(), juce::Justification::centred);
-                                    }
-
+                                    drawOutputItemRow(item, row, subEnabled);
                                     curY += 24.0f;
                                 }
                             }
@@ -549,39 +681,12 @@ void CanvasRenderer::paintHardwareNode(juce::Graphics& g, MainComponent& comp, c
                         for (const auto& item : grp.items)
                         {
                             juce::Rectangle<float> row(box.getX() + 14.0f, curY, box.getWidth() - 28.0f, 22.0f);
-                            g.setColour(item.colour.withAlpha(handOn ? 0.20f : 0.07f));
-                            g.fillRoundedRectangle(row, 3.0f);
-                            g.setColour(comp.isDarkMode ? juce::Colours::white.withAlpha(handOn ? 0.18f : 0.06f) : juce::Colours::black.withAlpha(handOn ? 0.14f : 0.04f));
-                            g.drawRoundedRectangle(row, 3.0f, 0.8f);
-
-                            g.setFont(juce::Font(10.0f, juce::Font::bold));
-                            g.setColour(handOn ? MiMOLookAndFeel::fountainInk : MiMOLookAndFeel::inkMuted);
-                            g.drawText(item.label, static_cast<int>(row.getX() + 6), static_cast<int>(row.getY()), 140, static_cast<int>(row.getHeight()), juce::Justification::centredLeft);
-
-                            bool isConn = false;
-                            for (const auto& c : comp.cables)
-                            {
-                                if (c.sourceNodeId == node.id && c.sourcePinId == item.pinId)
-                                {
-                                    isConn = true;
-                                    break;
-                                }
-                            }
-
-                            if (isConn)
-                            {
-                                juce::Rectangle<float> discBtn(row.getRight() - 40.0f, row.getY() + 3.0f, 16.0f, 16.0f);
-                                g.setColour(MiMOLookAndFeel::crayonCherry.withAlpha(0.70f));
-                                g.fillRoundedRectangle(discBtn, 2.0f);
-                                g.setColour(MiMOLookAndFeel::polaroidWhite);
-                                g.setFont(juce::Font(9.0f, juce::Font::bold));
-                                g.drawText("X", discBtn.toNearestInt(), juce::Justification::centred);
-                            }
-
+                            drawOutputItemRow(item, row, handOn);
                             curY += 24.0f;
                         }
                     }
                 }
+                curY += 4.0f;
             }
         }
     }
@@ -663,7 +768,7 @@ void CanvasRenderer::paintHardwareNode(juce::Graphics& g, MainComponent& comp, c
                 g.drawRoundedRectangle(velRow, 3.0f, 1.0f);
                 g.setColour(MiMOLookAndFeel::fountainInk);
                 g.setFont(juce::Font(9.0f, juce::Font::bold));
-                g.drawText("Velocità Dinamica", static_cast<int>(velRow.getX() + 6), static_cast<int>(velRow.getY()), 110, static_cast<int>(velRow.getHeight()), juce::Justification::centredLeft);
+                g.drawText(juce::String(juce::CharPointer_UTF8("Velocità Dinamica")), static_cast<int>(velRow.getX() + 6), static_cast<int>(velRow.getY()), 110, static_cast<int>(velRow.getHeight()), juce::Justification::centredLeft);
                 g.setColour(MiMOLookAndFeel::inkMuted);
                 g.setFont(juce::Font(8.0f, juce::Font::italic));
                 g.drawText("(verso manopola)", static_cast<int>(velRow.getRight() - 95), static_cast<int>(velRow.getY()), 90, static_cast<int>(velRow.getHeight()), juce::Justification::centredRight);
@@ -672,14 +777,18 @@ void CanvasRenderer::paintHardwareNode(juce::Graphics& g, MainComponent& comp, c
                 juce::Rectangle<float> rawRow(box.getX() + 20.0f, py, box.getWidth() - 32.0f, 22.0f);
                 g.setColour(MiMOLookAndFeel::paperBg);
                 g.fillRoundedRectangle(rawRow, 3.0f);
-                g.setColour(MiMOLookAndFeel::crayonSage.withAlpha(0.6f));
+                g.setColour(MiMOLookAndFeel::crayonSage.withAlpha(0.75f));
                 g.drawRoundedRectangle(rawRow, 3.0f, 1.0f);
+                g.setColour(MiMOLookAndFeel::crayonSage);
+                g.fillRoundedRectangle(rawRow.getX() + 4.0f, rawRow.getY() + 4.0f, 22.0f, 14.0f, 2.5f);
                 g.setColour(MiMOLookAndFeel::fountainInk);
+                g.setFont(juce::Font(8.0f, juce::Font::bold));
+                g.drawText("P" + juce::String(i + 1), static_cast<int>(rawRow.getX() + 4.0f), static_cast<int>(rawRow.getY() + 4.0f), 22, 14, juce::Justification::centred);
                 g.setFont(juce::Font(9.0f, juce::Font::bold));
-                g.drawText("Audio RAW", static_cast<int>(rawRow.getX() + 6), static_cast<int>(rawRow.getY()), 110, static_cast<int>(rawRow.getHeight()), juce::Justification::centredLeft);
+                g.drawText("Audio RAW " + juce::String(i + 1), static_cast<int>(rawRow.getX() + 30), static_cast<int>(rawRow.getY()), 95, static_cast<int>(rawRow.getHeight()), juce::Justification::centredLeft);
                 g.setColour(MiMOLookAndFeel::inkMuted);
                 g.setFont(juce::Font(8.0f, juce::Font::italic));
-                g.drawText("(audio puro piezo)", static_cast<int>(rawRow.getRight() - 95), static_cast<int>(rawRow.getY()), 90, static_cast<int>(rawRow.getHeight()), juce::Justification::centredRight);
+                g.drawText("(canale isolato piezo)", static_cast<int>(rawRow.getRight() - 102), static_cast<int>(rawRow.getY()), 96, static_cast<int>(rawRow.getHeight()), juce::Justification::centredRight);
                 py += 26.0f;
             }
         }
@@ -755,13 +864,13 @@ void CanvasRenderer::paintHardwareNode(juce::Graphics& g, MainComponent& comp, c
     }
 
     // Tendina selettore dispositivo per moduli integrati
-    if (node.isIntegratedMic || node.isIntegratedCamera || node.id == "hw-mic" || node.id == "hw-webcam" || node.id == "hw-eye")
+    if (node.isIntegratedMic || node.id == "hw-mic" || node.isAnyVisionNode())
     {
         const auto devRow = MainComponent::getIntegratedDeviceRowBounds(box);
         const bool isMicNode = (node.isIntegratedMic || node.id == "hw-mic");
         const bool isOpen = isMicNode ? comp.micDropdownOpen : comp.camDropdownOpen;
-        const juce::String activeCamLabel = comp.useSmartphoneEye ? juce::String("Smartphone (QR AI)") : comp.getCameraDeviceLabel();
-        const juce::String devLabel = isMicNode ? ("Mic: " + comp.getMicDeviceLabel()) : ("Cam: " + activeCamLabel);
+        const juce::String devLabel = isMicNode ? ("Mic: " + comp.getMicDeviceLabel())
+                                                : ("Cam: " + comp.getCameraDeviceLabel());
 
         MiMOLookAndFeel::drawSketchBox(g, devRow, seed + 303,
                                        isOpen ? MiMOLookAndFeel::crayonCyan : MiMOLookAndFeel::paperBg,
@@ -825,7 +934,7 @@ void CanvasRenderer::paintNestedEffectNode(juce::Graphics& g, MainComponent& com
     g.setFont(juce::Font(10.5f, juce::Font::bold));
     g.drawText("X", closeBtn.toNearestInt(), juce::Justification::centred);
 
-    // Tasto Bypass [PWR] e Sub-Canvas [TAB]
+    // Tasto Bypass [PWR]
     juce::Rectangle<float> pwrBtn(box.getRight() - 48.0f, box.getY() + 8.0f, 18.0f, 18.0f);
     MiMOLookAndFeel::drawSketchBox(g, pwrBtn, seed + 98, node.isBypassed ? MiMOLookAndFeel::paperBg : MiMOLookAndFeel::crayonSage,
                                    node.isBypassed ? 0.35f : 0.70f);
@@ -833,10 +942,8 @@ void CanvasRenderer::paintNestedEffectNode(juce::Graphics& g, MainComponent& com
     g.setFont(juce::Font(9.0f, juce::Font::bold));
     g.drawText(node.isBypassed ? "BYP" : "ON", pwrBtn.toNearestInt(), juce::Justification::centred);
 
-    juce::Rectangle<float> tabBtn(box.getRight() - 79.0f, box.getY() + 8.0f, 27.0f, 18.0f);
-    MiMOLookAndFeel::drawSketchBox(g, tabBtn, seed + 97, MiMOLookAndFeel::crayonCyan, 0.40f);
-    g.setFont(juce::Font(8.5f, juce::Font::bold));
-    g.drawText("TAB", tabBtn.toNearestInt(), juce::Justification::centred);
+    if (PluginBridgeUi::isVst3Node(node))
+        PluginBridgeUi::paintVst3Controls(g, comp, node, box, seed);
 
     // Manopole dei parametri
     const auto canvasKnobs = comp.collectCanvasKnobs();
@@ -854,7 +961,10 @@ void CanvasRenderer::paintNestedEffectNode(juce::Graphics& g, MainComponent& com
                 const juce::String targetPin = "param:" + b.id + "." + p.key;
                 for (const auto& c : comp.cables)
                     if (c.targetNodeId == node.id && (c.targetPinId == targetPin || c.targetPinId == ("mod:" + p.key))) { isModulated = true; modCol = c.colour; break; }
-                MiMOLookAndFeel::drawCrayonKnob(g, kh.worldBounds, p.getNormalized(), node.crayonColour, p.label, p.getFormattedValue(), (node.id + p.key).hashCode(), isModulated, modCol);
+                if (p.key == "mod_wheel")
+                    MiMOLookAndFeel::drawModWheel(g, kh.worldBounds, p.getNormalized(), MiMOLookAndFeel::crayonOchre, p.label, p.getFormattedValue(), isModulated, modCol);
+                else
+                    MiMOLookAndFeel::drawCrayonKnob(g, kh.worldBounds, p.getNormalized(), node.crayonColour, p.label, p.getFormattedValue(), (node.id + p.key).hashCode(), isModulated, modCol);
                 found = true; break;
             }
             if (found) break;
@@ -865,9 +975,13 @@ void CanvasRenderer::paintNestedEffectNode(juce::Graphics& g, MainComponent& com
             {
                 if (p.key != kh.paramKey) continue;
                 bool isModulated = false; juce::Colour modCol = MiMOLookAndFeel::crayonCyan;
+                const juce::String targetPin = "param:direct." + p.key;
                 for (const auto& c : comp.cables)
-                    if (c.targetNodeId == node.id && c.targetPinId == ("mod:" + p.key)) { isModulated = true; modCol = c.colour; break; }
-                MiMOLookAndFeel::drawCrayonKnob(g, kh.worldBounds, p.getNormalized(), node.crayonColour, p.label, p.getFormattedValue(), (node.id + p.key).hashCode(), isModulated, modCol);
+                    if (c.targetNodeId == node.id && (c.targetPinId == targetPin || c.targetPinId == ("mod:" + p.key))) { isModulated = true; modCol = c.colour; break; }
+                if (p.key == "mod_wheel")
+                    MiMOLookAndFeel::drawModWheel(g, kh.worldBounds, p.getNormalized(), MiMOLookAndFeel::crayonOchre, p.label, p.getFormattedValue(), isModulated, modCol);
+                else
+                    MiMOLookAndFeel::drawCrayonKnob(g, kh.worldBounds, p.getNormalized(), node.crayonColour, p.label, p.getFormattedValue(), (node.id + p.key).hashCode(), isModulated, modCol);
                 break;
             }
         }
@@ -885,11 +999,16 @@ void CanvasRenderer::paintInstrumentNode(juce::Graphics& g, MainComponent& comp,
                                          const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
     const bool isLfo = node.id.containsIgnoreCase("lfo") || node.id.containsIgnoreCase("mod_lfo");
+    const bool isCircleSeq = node.id.containsIgnoreCase("circle-sequencer") || node.id.containsIgnoreCase("circle_seq");
+    const bool isDrumGrid = node.id.containsIgnoreCase("drum-grid") || node.id.containsIgnoreCase("drum_grid");
+    const bool isPianoRoll = node.id.containsIgnoreCase("piano-roll") || node.id.containsIgnoreCase("piano_roll");
+    const bool isStepSeq = node.id.containsIgnoreCase("sequencer") && !isCircleSeq && !isDrumGrid && !isPianoRoll;
     const bool isFullDrumKit = node.id.containsIgnoreCase("drum_analog") || node.id.containsIgnoreCase("drum-analog") ||
                                (node.id.containsIgnoreCase("drum") && !node.id.containsIgnoreCase("drum_voice_") && !node.id.containsIgnoreCase("drum-voice-"));
     const bool isUtilityNoMidi = isLfo || node.id.containsIgnoreCase("clock") || node.id.containsIgnoreCase("looper") ||
                                  node.id.containsIgnoreCase("tape_loop") || node.id.containsIgnoreCase("sequencer") ||
-                                 node.id.containsIgnoreCase("arpeggiator") || node.id.containsIgnoreCase("chord");
+                                 node.id.containsIgnoreCase("arpeggiator") || node.id.containsIgnoreCase("chord") ||
+                                 ScriptNodeUi::isLuaNode(node);
 
     if (isLfo)
     {
@@ -928,6 +1047,8 @@ void CanvasRenderer::paintInstrumentNode(juce::Graphics& g, MainComponent& comp,
     }
     else
     {
+        const bool showTrigMode = CanvasGraphHelper::supportsTriggerModeSelector(node.id);
+        const int titleRightPad = showTrigMode ? 122 : 58;
         g.setColour(MiMOLookAndFeel::paperCard);
         g.fillRoundedRectangle(box.reduced(1.0f), 8.0f);
         MiMOLookAndFeel::drawSketchBox(g, box, seed, node.crayonColour, 0.58f, glow, isNodeSelected ? 3.0f : 2.0f, false, MiMOLookAndFeel::paperCard);
@@ -936,46 +1057,167 @@ void CanvasRenderer::paintInstrumentNode(juce::Graphics& g, MainComponent& comp,
         drawMuteLed(g, box.getX() + 16.0f, box.getY() + 17.0f, node.isBypassed, seed);
 
         g.setColour(MiMOLookAndFeel::fountainInk); g.setFont(juce::Font(14.0f, juce::Font::bold));
-        g.drawText(node.label, static_cast<int>(box.getX() + 28), static_cast<int>(box.getY() + 8), static_cast<int>(box.getWidth() - 85), 18, juce::Justification::centredLeft);
+        g.drawText(node.label, static_cast<int>(box.getX() + 28), static_cast<int>(box.getY() + 8), static_cast<int>(box.getWidth() - titleRightPad), 18, juce::Justification::centredLeft);
         g.setColour(MiMOLookAndFeel::inkMuted); g.setFont(juce::Font(10.5f, juce::Font::plain));
-        g.drawText(node.subtitle, static_cast<int>(box.getX() + 28), static_cast<int>(box.getY() + 24), static_cast<int>(box.getWidth() - 85), 14, juce::Justification::centredLeft);
+        g.drawText(node.subtitle, static_cast<int>(box.getX() + 28), static_cast<int>(box.getY() + 24), static_cast<int>(box.getWidth() - titleRightPad), 14, juce::Justification::centredLeft);
+
+        if (showTrigMode)
+        {
+            const auto pill = CanvasGraphHelper::getTriggerModePillBounds(box);
+            const juce::Colour pCol = node.triggerInResetMode ? juce::Colour(0xFFFF7A18) : MiMOLookAndFeel::crayonOchre;
+            MiMOLookAndFeel::drawSketchBox(g, pill, seed + 77, pCol, node.triggerInResetMode ? 0.55f : 0.30f);
+            g.setColour(MiMOLookAndFeel::fountainInk);
+            g.setFont(juce::Font(8.5f, juce::Font::bold));
+            g.drawText(node.triggerInResetMode ? "IN: RST" : "IN: STP", pill.toNearestInt(), juce::Justification::centred);
+        }
 
         juce::Rectangle<float> closeBtn(box.getRight() - 25.0f, box.getY() + 8.0f, 18.0f, 18.0f);
         MiMOLookAndFeel::drawSketchBox(g, closeBtn, seed + 99, MiMOLookAndFeel::crayonCherry, 0.40f);
         g.setColour(MiMOLookAndFeel::fountainInk); g.setFont(juce::Font(10.5f, juce::Font::bold));
         g.drawText("X", closeBtn.toNearestInt(), juce::Justification::centred);
-
-        juce::Rectangle<float> tabBtn(box.getRight() - 56.0f, box.getY() + 8.0f, 27.0f, 18.0f);
-        MiMOLookAndFeel::drawSketchBox(g, tabBtn, seed + 97, MiMOLookAndFeel::crayonCyan, 0.40f);
-        g.setFont(juce::Font(8.5f, juce::Font::bold));
-        g.drawText("TAB", tabBtn.toNearestInt(), juce::Justification::centred);
     }
 
-    // Etichette Pin Input per Strumenti e Batteria (Senza nodo OUT laterale)
+    // Etichette Pin Input/Output sincronizzate con CanvasGraph::collectAllPins
     if (isFullDrumKit)
     {
         static const char* drumLbls[5] = { "KICK", "SNARE", "CLAP", "HAT", "TOM" };
         g.setFont(juce::Font(8.0f, juce::Font::bold));
-        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setColour(MiMOLookAndFeel::crayonCherry.darker(0.15f));
+        g.drawText("INST", static_cast<int>(box.getX() + 8), static_cast<int>(box.getY() + 11.0f), 32, 14, juce::Justification::centredLeft);
+        g.setColour(juce::Colour(0xFFFF7A18));
         for (int d = 0; d < 5; ++d)
             g.drawText(drumLbls[d], static_cast<int>(box.getX() + 8), static_cast<int>(box.getY() + 35.0f + static_cast<float>(d) * 24.0f), 42, 14, juce::Justification::centredLeft);
-        g.setColour(MiMOLookAndFeel::crayonCyan.darker(0.25f));
+        g.setColour(MiMOLookAndFeel::crayonLilac.darker(0.25f));
         g.drawText("MIDI", static_cast<int>(box.getX() + 8), static_cast<int>(box.getY() + 159.0f), 36, 14, juce::Justification::centredLeft);
+        if (!node.hasHardwareInstLink)
+        {
+            g.setColour(MiMOLookAndFeel::inkMuted);
+            g.drawText("OUT", static_cast<int>(box.getRight() - 32), static_cast<int>(box.getY() + 17.0f), 24, 14, juce::Justification::centredRight);
+        }
     }
     else if (!isLfo)
     {
-        g.setFont(juce::Font(8.0f, juce::Font::bold));
-        g.setColour(MiMOLookAndFeel::inkMuted);
-        g.drawText("TRIG", static_cast<int>(box.getX() + 8), static_cast<int>(box.getY() + 45.0f), 30, 14, juce::Justification::centredLeft);
-        if (!isUtilityNoMidi)
+        const bool isGrids = node.id.containsIgnoreCase("grids");
+        const bool isMarbles = node.id.containsIgnoreCase("marbles");
+        const bool isStochas = node.id.containsIgnoreCase("stochas");
+        const bool isParsimonious = node.id.containsIgnoreCase("parsimonious");
+        const bool isScale = node.id.containsIgnoreCase("scale") || node.id.containsIgnoreCase("quantiz");
+        const bool isFollower = node.id.containsIgnoreCase("follower") || node.id.containsIgnoreCase("env");
+        const bool isLooper = node.id.containsIgnoreCase("looper") || node.id.containsIgnoreCase("tape_loop");
+        const bool isArp = node.id.containsIgnoreCase("arpeggiat");
+        const bool isChordGen = node.id.containsIgnoreCase("chord") && !isParsimonious;
+        const bool isClock = node.id.containsIgnoreCase("clock");
+
+        g.setFont(juce::Font(7.8f, juce::Font::bold));
+        auto drawLeft = [&](float py, const char* txt, juce::Colour col)
         {
-            g.setColour(MiMOLookAndFeel::crayonCyan.darker(0.25f));
-            g.drawText("MIDI", static_cast<int>(box.getX() + 8), static_cast<int>(box.getY() + 73.0f), 30, 14, juce::Justification::centredLeft);
+            g.setColour(col);
+            g.drawText(txt, static_cast<int>(box.getX() + 8), static_cast<int>(box.getY() + py - 7.0f), 32, 14, juce::Justification::centredLeft);
+        };
+        auto drawRight = [&](float py, const char* txt, juce::Colour col)
+        {
+            g.setColour(col);
+            g.drawText(txt, static_cast<int>(box.getRight() - 34), static_cast<int>(box.getY() + py - 7.0f), 26, 14, juce::Justification::centredRight);
+        };
+
+        if (isGrids)
+        {
+            drawLeft(28.0f, "TRG", juce::Colour(0xFFFF7A18));
+            drawLeft(56.0f, "BPM", MiMOLookAndFeel::crayonOchre.darker(0.20f));
+            drawLeft(84.0f, "STP", MiMOLookAndFeel::crayonLilac.darker(0.25f));
+            drawLeft(112.0f, "CRD", juce::Colour(0xFF34A853));
+            drawRight(24.0f, "AUD", MiMOLookAndFeel::inkMuted);
+            drawRight(54.0f, "KCK", juce::Colour(0xFFFF7A18));
+            drawRight(84.0f, "SNR", juce::Colour(0xFFFF7A18));
+            drawRight(114.0f, "HAT", juce::Colour(0xFFFF7A18));
+            drawRight(144.0f, "ACC", MiMOLookAndFeel::crayonCyan.darker(0.25f));
         }
-        else if (node.id.containsIgnoreCase("looper") || node.id.containsIgnoreCase("chord"))
+        else if (isMarbles || isStochas)
         {
-            g.setColour(MiMOLookAndFeel::inkMuted);
-            g.drawText("OUT", static_cast<int>(box.getRight() - 32), static_cast<int>(box.getY() + 21.0f), 24, 14, juce::Justification::centredRight);
+            drawLeft(28.0f, "TRG", juce::Colour(0xFFFF7A18));
+            drawLeft(56.0f, "BPM", MiMOLookAndFeel::crayonOchre.darker(0.20f));
+            drawLeft(84.0f, "STP", MiMOLookAndFeel::crayonLilac.darker(0.25f));
+            drawLeft(112.0f, "CRD", juce::Colour(0xFF34A853));
+            drawRight(24.0f, "AUD", MiMOLookAndFeel::inkMuted);
+            drawRight(54.0f, "MIDI", MiMOLookAndFeel::crayonLilac.darker(0.25f));
+            drawRight(84.0f, "TRG", juce::Colour(0xFFFF7A18));
+            drawRight(114.0f, "CV", MiMOLookAndFeel::crayonCyan.darker(0.25f));
+            drawRight(144.0f, "GATE", MiMOLookAndFeel::crayonSage.darker(0.25f));
+        }
+        else if (isParsimonious)
+        {
+            drawLeft(28.0f, "TRG", juce::Colour(0xFFFF7A18));
+            drawLeft(56.0f, "BPM", MiMOLookAndFeel::crayonOchre.darker(0.20f));
+            drawLeft(84.0f, "CRD", juce::Colour(0xFF34A853));
+            drawRight(24.0f, "AUD", MiMOLookAndFeel::inkMuted);
+            drawRight(54.0f, "MIDI", MiMOLookAndFeel::crayonLilac.darker(0.25f));
+            drawRight(84.0f, "TRG", juce::Colour(0xFFFF7A18));
+            drawRight(114.0f, "CRD", MiMOLookAndFeel::crayonLilac.darker(0.25f));
+        }
+        else if (isScale)
+        {
+            drawLeft(36.0f, "CV", MiMOLookAndFeel::crayonMint.darker(0.30f));
+            drawLeft(72.0f, "CRD", juce::Colour(0xFF34A853));
+            drawRight(36.0f, "CV", MiMOLookAndFeel::crayonMint.darker(0.30f));
+        }
+        else if (isFollower)
+        {
+            drawLeft(28.0f, "IN", MiMOLookAndFeel::inkMuted);
+            drawRight(36.0f, "CV", MiMOLookAndFeel::crayonOchre.darker(0.25f));
+        }
+        else if (isLooper)
+        {
+            drawLeft(28.0f, "IN", MiMOLookAndFeel::inkMuted);
+            drawLeft(58.0f, "TRG", juce::Colour(0xFFFF7A18));
+            drawLeft(88.0f, "BPM", MiMOLookAndFeel::crayonOchre.darker(0.20f));
+            drawRight(28.0f, "OUT", MiMOLookAndFeel::inkMuted);
+        }
+        else if (isStepSeq || isArp)
+        {
+            float ly = 28.0f;
+            if (isArp) { drawLeft(ly, "MIDI", MiMOLookAndFeel::crayonLilac.darker(0.25f)); ly += 28.0f; }
+            drawLeft(ly, "TRG", juce::Colour(0xFFFF7A18)); ly += 28.0f;
+            drawLeft(ly, "BPM", MiMOLookAndFeel::crayonOchre.darker(0.20f)); ly += 28.0f;
+            drawLeft(ly, "STP", MiMOLookAndFeel::crayonLilac.darker(0.25f)); ly += 28.0f;
+            drawLeft(ly, "CRD", juce::Colour(0xFF34A853));
+            drawRight(28.0f, "MIDI", MiMOLookAndFeel::crayonLilac.darker(0.25f));
+            drawRight(58.0f, "TRG", juce::Colour(0xFFFF7A18));
+            drawRight(88.0f, "CV", MiMOLookAndFeel::inkMuted);
+        }
+        else if (isChordGen)
+        {
+            drawLeft(28.0f, "TRG", juce::Colour(0xFFFF7A18));
+            drawLeft(56.0f, "BPM", MiMOLookAndFeel::crayonOchre.darker(0.20f));
+            drawLeft(84.0f, "CRD", juce::Colour(0xFF34A853));
+            drawRight(24.0f, "AUD", MiMOLookAndFeel::inkMuted);
+            drawRight(54.0f, "MIDI", MiMOLookAndFeel::crayonLilac.darker(0.25f));
+            drawRight(84.0f, "CV", MiMOLookAndFeel::crayonLilac.darker(0.25f));
+        }
+        else if (isClock)
+        {
+            drawLeft(28.0f, "TRG", juce::Colour(0xFFFF7A18));
+            drawLeft(56.0f, "BPM", MiMOLookAndFeel::crayonOchre.darker(0.20f));
+            drawRight(28.0f, "TRG", juce::Colour(0xFFFF7A18));
+            drawRight(58.0f, "CV", MiMOLookAndFeel::crayonSage.darker(0.25f));
+        }
+        else if (ScriptNodeUi::isLuaNode(node))
+        {
+            drawLeft(32.0f,  "MIDI", MiMOLookAndFeel::crayonLilac.darker(0.25f));
+            drawLeft(62.0f,  "TRG",  juce::Colour(0xFFFF7A18));
+            drawLeft(92.0f,  "RST",  juce::Colour(0xFFFF7A18));
+            drawLeft(122.0f, "BPM",  MiMOLookAndFeel::crayonOchre.darker(0.20f));
+            drawRight(32.0f, "MIDI", MiMOLookAndFeel::crayonLilac.darker(0.25f));
+            drawRight(62.0f, "TRG",  juce::Colour(0xFFFF7A18));
+            drawRight(92.0f, "ACC",  juce::Colour(0xFFFF7A18));
+            drawRight(122.0f,"CV",   MiMOLookAndFeel::crayonMint.darker(0.30f));
+        }
+        else
+        {
+            drawLeft(24.0f, "INST", MiMOLookAndFeel::crayonCherry.darker(0.15f));
+            drawLeft(52.0f, "TRG", juce::Colour(0xFFFF7A18));
+            drawLeft(80.0f, "MIDI", MiMOLookAndFeel::crayonLilac.darker(0.25f));
+            if (!node.hasHardwareInstLink)
+                drawRight(24.0f, "OUT", MiMOLookAndFeel::inkMuted);
         }
     }
 
@@ -1028,7 +1270,7 @@ void CanvasRenderer::paintInstrumentNode(juce::Graphics& g, MainComponent& comp,
             g.drawText(btnLabels[b], br.toNearestInt(), juce::Justification::centred);
         }
     }
-    else if (node.id.containsIgnoreCase("sequencer"))
+    else if (isStepSeq)
     {
         juce::Rectangle<float> playBtn(box.getX() + 12.0f, box.getY() + 42.0f, 84.0f, 20.0f);
         MiMOLookAndFeel::drawSketchBox(g, playBtn, seed + 501, MiMOLookAndFeel::crayonSage, 0.65f);
@@ -1036,10 +1278,13 @@ void CanvasRenderer::paintInstrumentNode(juce::Graphics& g, MainComponent& comp,
         g.drawText("PLAY / STOP", playBtn.toNearestInt(), juce::Justification::centred);
 
         const int curStep = comp.audioEngine.getSequencerStepForNode(node.id);
-        const float stepsX = box.getX() + 12.0f, stepsY = box.getY() + 66.0f, stepsW = box.getWidth() - 24.0f, stepsH = 48.0f, barW = (stepsW - 7.0f * 4.0f) / 8.0f;
-        for (int s = 0; s < 8; ++s)
+        const int numSteps = juce::jlimit(1, 64, comp.audioEngine.getSequencerStepCountForNode(node.id));
+        const float stepsX = box.getX() + 12.0f, stepsY = box.getY() + 66.0f, stepsW = box.getWidth() - 24.0f, stepsH = 48.0f;
+        const float gap = (numSteps > 8) ? 2.0f : 4.0f;
+        const float barW = (stepsW - static_cast<float>(numSteps - 1) * gap) / static_cast<float>(numSteps);
+        for (int s = 0; s < numSteps; ++s)
         {
-            const float val = comp.audioEngine.getSequencerStepValue(node.id, s), bx = stepsX + static_cast<float>(s) * (barW + 4.0f);
+            const float val = comp.audioEngine.getSequencerStepValue(node.id, s), bx = stepsX + static_cast<float>(s) * (barW + gap);
             juce::Rectangle<float> barBg(bx, stepsY, barW, stepsH);
             g.setColour(MiMOLookAndFeel::paperBg); g.fillRoundedRectangle(barBg, 3.0f);
             const float fillH = std::max(4.0f, stepsH * val);
@@ -1049,16 +1294,109 @@ void CanvasRenderer::paintInstrumentNode(juce::Graphics& g, MainComponent& comp,
             g.drawRoundedRectangle(barBg, 3.0f, (s == curStep) ? 1.8f : 1.0f);
         }
     }
+    else if (ScriptNodeUi::isLuaNode(node))
+    {
+        ScriptNodeUi::paintLuaControls(g, comp, node, box, seed);
+    }
     else if (!isLfo)
     {
-        const float btnX = isFullDrumKit ? (box.getX() + 52.0f) : (box.getX() + 38.0f);
-        const float btnW = isFullDrumKit ? (box.getWidth() - 84.0f) : (box.getWidth() - 70.0f);
+        const bool isCtTone = CanvasGraphHelper::supportsCt200ToneSelector(node);
+        const bool isVst3Inst = PluginBridgeUi::isVst3Node(node);
+        const bool isWideLeft = isCtTone || isVst3Inst;
+        const float noteBadgeW = 38.0f;
+        const bool showNoteBadge = !isFullDrumKit && !node.id.containsIgnoreCase("clock") && !node.id.containsIgnoreCase("looper");
+        const float btnX = isFullDrumKit ? (box.getX() + 52.0f) : (isWideLeft ? (box.getX() + 42.0f) : (box.getX() + 38.0f));
+        const float btnW = (isFullDrumKit ? (box.getWidth() - 84.0f) : (isWideLeft ? (box.getWidth() - 74.0f) : (box.getWidth() - 70.0f))) - (showNoteBadge ? (noteBadgeW + 4.0f) : 0.0f);
         juce::Rectangle<float> testBtn(btnX, box.getY() + 36.0f, btnW, 18.0f);
         MiMOLookAndFeel::drawSketchBox(g, testBtn, seed + 106, node.crayonColour, 0.35f);
         g.setColour(MiMOLookAndFeel::fountainInk); g.setFont(juce::Font(9.0f, juce::Font::bold));
         const juce::String btnTxt = node.id.containsIgnoreCase("clock") ? "TAP TEMPO / SYNC CLOCK"
                                   : (node.id.containsIgnoreCase("chord") ? "SUONA ACCORDO POLIFONICO" : "SUONA NOTA / TEST");
         g.drawText(btnTxt, testBtn.toNearestInt(), juce::Justification::centred);
+
+        if (showNoteBadge)
+        {
+            juce::Rectangle<float> noteBadge(testBtn.getRight() + 4.0f, box.getY() + 36.0f, noteBadgeW, 18.0f);
+            MiMOLookAndFeel::drawSketchBox(g, noteBadge, seed + 107, MiMOLookAndFeel::crayonCyan, 0.40f);
+            g.setFont(juce::Font(8.5f, juce::Font::bold));
+            static const char* noteNames[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+            const int midiNote = node.targetNote > 0 ? node.targetNote : 60;
+            const int oct = (midiNote / 12) - 2;
+            const juce::String noteNameStr = juce::String(noteNames[midiNote % 12]) + juce::String(oct);
+            g.drawText(noteNameStr, noteBadge.toNearestInt(), juce::Justification::centred);
+        }
+
+        if (isCtTone)
+        {
+            auto& bank = mimo::dsp::MiMOSoundBank::instance();
+            const int lockedCatId = CanvasGraphHelper::getLockedCategoryId(node);
+            const bool hasCustomSf2 = comp.audioEngine.isNodeUsingCustomSoundFont(node.id);
+            const bool hasSf2 = comp.audioEngine.isNodeUsingSoundFont(node.id);
+
+            juce::String lcdText;
+            if (hasCustomSf2)
+            {
+                const int idx = juce::jmax(1, node.toneNumber);
+                const juce::String customName = comp.audioEngine.getNodeSoundFontName(node.id);
+                lcdText = "[EXT #" + juce::String(idx).paddedLeft('0', 2) + "] " + (customName.isNotEmpty() ? customName : node.label);
+            }
+            else if (bank.isAvailable())
+            {
+                if (lockedCatId > 0)
+                {
+                    const auto* cat = bank.findCategory(lockedCatId);
+                    const int cnt = (cat != nullptr) ? juce::jmax(1, static_cast<int>(cat->presets.size())) : 1;
+                    const int localNum = juce::jlimit(1, cnt, node.toneNumber > 0 ? node.toneNumber : 1);
+                    const auto* pr = bank.findCategoryPreset(lockedCatId, localNum - 1);
+                    lcdText = "[" + juce::String(localNum).paddedLeft('0', 2) + "/" + juce::String(cnt).paddedLeft('0', 2) + "] "
+                            + (pr ? pr->displayName : node.label);
+                }
+                else
+                {
+                    const int total = juce::jmax(1, bank.getTotalPresetCount());
+                    const int gIdx = juce::jlimit(1, total, node.toneNumber > 0 ? node.toneNumber : 1);
+                    const auto* pr = bank.findGlobalPreset(gIdx);
+                    const auto* cat = (pr != nullptr) ? bank.findCategory(pr->categoryId) : nullptr;
+                    const juce::String shortCat = (cat != nullptr && cat->shortName.isNotEmpty()) ? cat->shortName : "ALL";
+                    lcdText = "[" + shortCat + " #" + juce::String(gIdx).paddedLeft('0', 3) + "] "
+                            + (pr ? pr->displayName : node.label);
+                }
+            }
+            else
+            {
+                const int toneNum = juce::jlimit(1, mimo::dsp::ct200::kTotalTones, node.toneNumber > 0 ? node.toneNumber : 1);
+                const auto& entry = mimo::dsp::ct200::findTone(toneNum);
+                lcdText = "[" + mimo::dsp::ct200::formatToneCode(entry.toneNumber) + "] " + juce::String(entry.name);
+            }
+
+            const auto prevB = CanvasGraphHelper::getTonePrevButtonBounds(box);
+            const auto lcdB  = CanvasGraphHelper::getToneLcdBounds(box);
+            const auto nextB = CanvasGraphHelper::getToneNextButtonBounds(box);
+            const auto sf2B  = CanvasGraphHelper::getSf2LoadButtonBounds(box);
+
+            MiMOLookAndFeel::drawSketchBox(g, prevB, seed + 201, MiMOLookAndFeel::paperBg, 0.65f);
+            MiMOLookAndFeel::drawSketchBox(g, nextB, seed + 202, MiMOLookAndFeel::paperBg, 0.65f);
+            MiMOLookAndFeel::drawSketchBox(g, lcdB, seed + 203, node.crayonColour.withAlpha(0.7f), 0.25f);
+            const juce::Colour sf2Col = hasCustomSf2
+                ? juce::Colour(0xFF34A853)
+                : (hasSf2 ? MiMOLookAndFeel::crayonSage : MiMOLookAndFeel::crayonOchre);
+            MiMOLookAndFeel::drawSketchBox(g, sf2B, seed + 204, sf2Col, hasCustomSf2 ? 0.65f : (hasSf2 ? 0.45f : 0.30f));
+
+            g.setColour(MiMOLookAndFeel::fountainInk);
+            g.setFont(juce::Font(10.0f, juce::Font::bold));
+            g.drawText("<", prevB.toNearestInt(), juce::Justification::centred);
+            g.drawText(">", nextB.toNearestInt(), juce::Justification::centred);
+
+            g.setFont(juce::Font(9.0f, juce::Font::bold));
+            g.drawText(lcdText, lcdB.reduced(4.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, true);
+
+            g.setFont(juce::Font(8.0f, juce::Font::bold));
+            g.drawText(hasCustomSf2 ? "EXT" : (hasSf2 ? "SF2" : "DSP"), sf2B.toNearestInt(), juce::Justification::centred);
+        }
+        else if (isVst3Inst)
+        {
+            PluginBridgeUi::paintVst3Controls(g, comp, node, box, seed);
+        }
     }
 
     // Manopole parametri strumento
@@ -1083,7 +1421,7 @@ void CanvasRenderer::paintInstrumentNode(juce::Graphics& g, MainComponent& comp,
         sigRatio = node.isBypassed ? 0.04f : juce::jlimit(0.08f, 1.0f, comp.audioEngine.getNodeModulationValue(node.id, "mod:out"));
     else if (node.id.containsIgnoreCase("looper") || node.id.containsIgnoreCase("tape_loop"))
         sigRatio = juce::jlimit(0.08f, 1.0f, std::max(0.12f, comp.audioEngine.getLooperPlayheadForNode(node.id)));
-    else if (node.id.containsIgnoreCase("sequencer"))
+    else if (isStepSeq)
         sigRatio = juce::jlimit(0.12f, 1.0f, static_cast<float>(comp.audioEngine.getSequencerStepForNode(node.id) + 1) / 8.0f);
     g.setColour(sigRatio > 0.82f && !isLfo ? MiMOLookAndFeel::crayonCherry : juce::Colour(0xFF4ADE80));
     g.fillRoundedRectangle(sigBar.withWidth(sigBar.getWidth() * sigRatio), 2.0f);

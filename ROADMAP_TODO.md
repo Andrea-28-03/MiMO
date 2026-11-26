@@ -1,7 +1,8 @@
-# MiMO Hub — Roadmap Operativa & Taskboard delle Funzionalità (V3)
+# MiMO Hub — Roadmap Operativa & Taskboard delle Funzionalità (V3 -> V4)
 
 > **Tracker Ufficiale di Avanzamento, Routing Architetturale & Sound Design**
 >
+> 🏛️ **Costituzione Architetturale & UX (V4):** [12_MIMO_V4_MASTER_VISION.md](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/Architecture/12_MIMO_V4_MASTER_VISION.md)
 > 📖 **Documento Tecnico di Riferimento:** [01_CATALOGO_MODULI_DSP.md](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/_DSP_REFERENCES/01_CATALOGO_MODULI_DSP.md)
 > Tutti i moduli, algoritmi di sintesi, voci percussive, blocchi di controllo e componenti micro-DSP fanno riferimento alle specifiche matematiche e bibliografiche del catalogo ufficiale.
 >
@@ -297,12 +298,325 @@
 ### 🌀 12.3. Nuova Suite Sequencer Avanzati
 - [x] **12.3.1. Sequencer Circolare Poliritmico (Stile Bespoke `circlesequencer`):** `[@LOGIC @HUB @AUDIO]`
   - 4 anelli concentrici colorati pastello con scansione radiale rotante a lancetta.
-  - Controlli per ciascun anello: numero di divisioni/step, offset di fase, nota/pitch e trigger.
-  - Uscite trigger indipendenti per ciascun anello poliritmico.
+  - **Aggiunta & Rimozione Dinamica Punti:** supporto fino a 32 step per anello con pulsanti `[+]` e `[-]`, badge contatore interattivo a ciclo rapido preset (`2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32 pt`), e click diretto sulla circonferenza dell'anello per inserire un nuovo punto nella posizione desiderata.
+  - Halo di pulsazione luminosa sullo step attivo quando viene attraversato dalla testina di scansione.
+  - Uscite trigger indipendenti per ciascun anello poliritmico (`trigger:ring1..4`).
 - [x] **12.3.2. Drum Sequencer a Griglia:** `[@LOGIC @HUB]`
   - Sequencer dedicato a passi per grancassa, rullante, clap e hi-hat con controllo velocity per step.
 - [x] **12.3.3. Note Canvas / Piano Roll Libero:** `[@LOGIC @HUB]`
   - Modulo con canvas a note per disegnare melodie e pattern liberi.
+
+---
+
+## 🏛️ FASE 13: Ecosistema Moduli A (Core Nativi, Sintesi Headless DaisySP, Utility Bespoke & M-VAVE FM-1)
+*Obiettivo: Integrare i motori sonori di fabbrica ultra-rapidi, stabili a 60 FPS e a zero carico CPU sul PC, collegando anche il sintetizzatore tascabile economico M-VAVE FM-1.*
+
+- [x] **13.1. Integrazione DSP Headless da DaisySP (Batteria Analogica, Karplus Pluck, ReverbSC)** `[@AUDIO @STANDARDS]`
+  - **Sorgente Open Source:** [DaisySP (Electro-Smith)](https://github.com/electro-smith/DaisySP) (Licenza MIT).
+  - **Implementazione:** Wrapper `NodeAudioProcessor` C++ nativo privo di dipendenze esterne:
+    - *Analog Drums 808/909:* `daisysp::AnalogBassDrum`, `daisysp::AnalogSnareDrum`, `daisysp::HiHat` con macro One-Knob su card pastello salvia (`DaisyDrumVoice.h`).
+    - *Acoustic Pluck Karplus-Strong:* `daisysp::StringVoice` per suoni di chitarre acustiche, arpe e koto pilotati da MediaPipe/Piezo.
+    - *Studio ReverbSC:* Algoritmo Dattorro/Costello stereo denso e privo di risonanze metalliche, con 3 macro pastello: `[Spazio]`, `[Colore]`, `[Mix]`.
+- [x] **13.2. Modulo Hardware Bridge: M-VAVE FM-1 USB Pocket Synth** `[@COMMS @AUDIO @HARDWARE @HUB]`
+  - **Sorgenti Open Source:** [m-vave/fm1_open](https://github.com/m-vave/fm1_open), [joakimeriksson/fm1-dock](https://github.com/joakimeriksson/fm1-dock), [aroum/fm1-custom-fw](https://github.com/aroum/fm1-custom-fw).
+  - **Implementazione:**
+    - Riconoscimento automatico del dispositivo via USB-MIDI in `MvaveFm1Bridge.h`.
+    - Card pastello dedicata nel canvas con silhouette dell'FM-1: le manopole macro e i gesti MediaPipe inviano messaggi MIDI CC (CC 74 Cutoff, CC 71 Resonance, CC 72 Decay, CC 1 FM Mod, CC 91 Reverb) per rimodulare in tempo reale i motori hardware.
+    - Ritorno audio stereo dall'ingresso di linea del PC direttamente nel grafo di MiMO.
+    - Salvataggio patch dump integrato nel catalogo preset e nel routing del grafo audio.
+- [x] **13.3. Suite Utility Fondamentali da BespokeSynth** `[@AUDIO @LOGIC @HUB]`
+  - **Sorgente Open Source:** [BespokeSynth](https://github.com/BespokeSynth/BespokeSynth) (Licenza GPLv3, presente in `Codice progetti simili/BespokeSynth-main`).
+  - **Implementazione:**
+    - *Autotune Vocale / Pitch Correction (`Autotalent.cpp`):* Correzione intonazione in tempo reale per voce microfonica o theremin 3D agganciata allo Scale Lock (`AutotunePitchNode.h`).
+    - *BufferShuffler & Glitch (`BufferShuffler.cpp`):* Ripetizioni ritmiche, beat-repeat e stutter pastello (`BufferShufflerNode.h`).
+    - *Bitcrush & Waveshaper (`BitcrushEffect.cpp`, `Waveshaper.cpp`):* Distorsione digitale armonica controllata (`BitcrushNode.h`).
+    - *Scale Quantizer & Note Filter (`WhiteKeys.cpp`, `Scale.cpp`):* Filtraggio armonico immediato per prevenire note stonate (`ScaleLock.h`).
+
+---
+
+## 🤖 FASE 14: Suite Avanzata Componenti "Buddy" (Musical Companions & Assistenti Intelligenti)
+*Obiettivo: Dotare MiMO di compagni musicali generativi di livello superiore che assistano il musicista (e il neofita) nella generazione istantanea di ritmi organici, melodie orecchiabili e progressioni armoniche perfette.*
+
+- [x] **14.0. Buddy Master BPM & Rete di Sincronizzazione Tempo (`PinShapeType::SyncSquare` Ocra/Giallo)** `[@AUDIO @LOGIC @HUB]`
+  - **Pin di Sincronizzazione Quadrato Giallo (`PinShapeType::SyncSquare`, `crayonOchre`):**
+    - Aggiunto pin jack quadrato giallo/ocra sul **lato sinistro** di tutti i moduli dipendenti dal tempo: *Sequencer Circolare Radiale, Step Sequencer 8/16, Drum Grid Sequencer, Note Canvas / Piano Roll, Arpeggiatore, Tape Looper a Bobine, Generatore Accordi, Buddy Grids Drummer, Buddy Marbles Melody, Buddy Stochas Sequencer, Buddy Parsimonious Chord, Multi-Wave LFO, Track Node, Buffer Shuffler FX, Stereo Tape Delay FX*.
+    - Tipizzazione semantica rigorosa: i pin quadrati gialli si collegano solo ad altri pin quadrati gialli con cavo dedicato color ocra/giallo, con supporto al fan-in (un singolo master distribuisce il tempo a tutti i moduli collegati).
+  - **Nuovo Modulo Companion: "Buddy Master BPM" (`buddy-bpm`):**
+    - Card pastello sketchbook in tinta `crayonOchre` nel catalogo laterale *"Buddy Companion"*.
+    - *Potenziometro Rotativo Pastello:* Controllo fluido e continuo del tempo da 30.0 a 300.0 BPM con indicatore circolare graduato.
+    - *Schermo LCD Digitale Interattivo:* Visualizzazione leggibile del valore BPM corrente.
+    - *Digitazione Diretta da Tastiera:* Cliccando con il mouse direttamente sullo schermo LCD, si attiva l'editing testuale (il valore lampeggia), permettendo di digitare il numero esatto (es. `128`, `140.5`) e confermare con `Invio` (oppure `Esc` per annullare).
+    - *Frecce di Incremento/Decremento:* Pulsanti tattili `[ < ]` e `[ > ]` a sinistra e a destra dello schermo per variare il tempo a scatti di 1 BPM (o 5 BPM tenendo premuto Shift).
+    - *Pin Jack di Uscita:* Pin quadrato giallo `sync:bpm` sul lato destro e pin a rombo `trigger:clock` per pilotaggio di clock pulse a 24 PPQN / quarti.
+    - *Metronomo Ritmico Visivo:* Indicatore a 4 punti LED pulsanti in tempo reale sul beat della battuta.
+  - **Audio DSP Thread-Safe (`BuddyBpmNode.h` & `AudioEngine.h`):**
+    - Valore atomico di clock a zero lock nel callback audio real-time.
+    - Propagazione istantanea del BPM a cascata su tutti i nodi connessi non appena il valore viene modificato o il cavo viene innestato.
+
+- [x] **14.1. Rhythmic Buddy: Topographic Drummer (Mutable Instruments GRIDS)** `[@AUDIO @LOGIC @HUB]`
+  - **Sorgente Open Source:** [pichenettes/eurorack/grids](https://github.com/pichenettes/eurorack/tree/master/grids) (Licenza MIT).
+  - **Concetto Chiave:** Generatore ritmico basato su una mappa bidimensionale interpolata di pattern registrati da batteristi umani (funk, rock, hip-hop, afrobeat, techno).
+  - **Card Pastello nel Canvas:**
+    - Pad tattile 2D con coordinate `[Mappa X]` e `[Mappa Y]` (pilotabile via mouse o da mano MediaPipe 3D a mezz'aria).
+    - Slider pastello di `Densità` per Cassa, Rullante e Hi-Hat + manopola `Caos` (variazioni umane).
+    - Uscite Jack discrete: `trig:bd`, `trig:sd`, `trig:hh` + `cv:accent` (`GridsDrummerNode.h`).
+- [x] **14.2. Melodic Buddy: Compositore Generativo con "Déjà Vu" (Mutable Instruments MARBLES)** `[@AUDIO @LOGIC @HUB]`
+  - **Sorgente Open Source:** [pichenettes/eurorack/marbles](https://github.com/pichenettes/eurorack/tree/master/marbles) (Licenza MIT).
+  - **Concetto Chiave:** Generatore procedurale di melodie e ritmi organici legati a scale musicali consonanti.
+  - **La Funzione Magica "Déjà Vu":**
+    - Manopola a sinistra: genera costantemente nuove idee melodiche senza mai ripetersi.
+    - Manopola a destra: "cattura" l'idea ascoltata e la blocca in un loop ciclico perfetto (4, 8 o 16 battute), creando all'istante il riff o il ritornello del brano.
+  - **Uscite Jack:** `clock:out`, `gate:out`, `trig:out` e uscite di pitch melodico `cv:pitch` quantizzato (`MarblesMelodyNode.h`).
+- [x] **14.3. Polyrhythmic Buddy: Sequencer Multi-Traccia Probabilistico (Surge STOCHAS)** `[@LOGIC @HUB]`
+  - **Sorgente Open Source:** [surge-synthesizer/stochas](https://github.com/surge-synthesizer/stochas) (Licenza GPLv3, C++ / JUCE puro).
+  - **Implementazione:**
+    - Sequencer avanzato a lunghezze asimmetriche (da 1 a 16 step) per poliritmie ipnotiche continue.
+    - Probabilità percentuale su ciascun colpo (es. 80% colpo base, 20% ghost note/fill) e controllo di swing pastello.
+    - Micro-timing e groove humanize nativo sincronizzato al sample-rate (`StochasSequencerNode.h`).
+- [x] **14.4. Harmonic Buddy: Assistente Accordale a Voice Leading Perfetto (PARSIMONIOUS)** `[@LOGIC @AUDIO @HUB]`
+  - **Sorgente Open Source:** [AyazEarley/Parsimonious](https://github.com/AyazEarley/Parsimonious) (Licenza MIT, C++ / JUCE).
+  - **Concetto Chiave:** Calcolo armonico basato su teoria dei grafi e relazioni neo-Riemanniane (*Tonnetz*).
+  - **Implementazione:** Generatore di progressioni accordali ricche (Pop, Neo-Soul, Ambient Modal, Cinematic) con conduzione voci a spostamento minimo di semitono per evitare salti paralleli, voicing Drop-2 o Wide, e sintesi polifonica interna (`ParsimoniousChordNode.h`).
+
+---
+
+## ⚡ FASE PRIORITARIA (IMMEDIATA): Song Part Mixer, Routing Audio Reale, Zero Auto-Wiring, Gruppi Ctrl+G, Buddy Steps, Note Precise & Organizzazione Moduli
+*Priorità assoluta: Richiesta utente immediata da implementare prima delle successive fasi pianificate.*
+
+- [x] **P.1. Disconnessione Audio Rigorosa (Zero Suoni senza Connessione al Master)** `[@AUDIO @STANDARDS]`
+  - I componenti audio (strumenti, effetti, utility) che non hanno un percorso attivo di cavi collegato al nodo `MASTER OUT` rimangono completamente muti.
+  - Eliminazione totale della somma forzata automatica "fantasma" all'interno del callback `audioDeviceIOCallbackWithContext`.
+  - Solo i nodi il cui segnale raggiunge effettivamente `master-out` (direttamente o attraverso catene di effetti, mixer o tracce) generano output sui diffusori.
+- [x] **P.2. Rimozione di Tutti i Collegamenti Automatici al Drop** `[@HUB @STANDARDS]`
+  - Quando un componente viene trascinato dalla libreria o rilasciato sul canvas, viene posizionato pulito e scollegato, senza creare cavi automatici verso Rock Pi o moduli centrali.
+  - Pieno controllo tattile e manuale dell'utente su ciascun collegamento patch via cavo.
+- [x] **P.3. Audit & Eliminazione Componenti Duplicati** `[@DATA @HUB]`
+  - Revisione del catalogo per rimuovere doppioni o componenti obsoleti (es. fusione di `util-master-clock` in `buddy-bpm`, harmonizzazione di `node-submaster` col nuovo mixer a canali, pulizia delle voci percussive).
+  - Conservazione e valorizzazione solo dei componenti migliori e più performanti.
+- [x] **P.4. Sottocartelle & Sezioni Gerarchiche nella Sidebar Destra** `[@HUB @DATA]`
+  - Riorganizzazione della barra laterale in comode sottocartelle collassabili/espandibili (📁) per categoria:
+    - *Strumenti:* Tastiere & Corde, Sintetizzatori, Batteria & Percussioni.
+    - *Effetti:* Filtri & EQ, Dinamica & Saturazione, Spazio & Modulazione, Pitch & Glitch.
+    - *Utility:* Sequencer & Ritmo, Armonia & Modulazione, Performance & Canzone.
+    - *Buddy Companion:* Master Clock & Steps, Assistenti Generativi.
+- [x] **P.5. Modulo di Controllo Passi & Componente "Buddy Master Steps" (`buddy-steps`)** `[@LOGIC @AUDIO @HUB]`
+  - Nuovo modulo companion con estetica sketchbook e potenziometro dedicato al numero di passi (1-32 / 64).
+  - Schermo LCD digitale interattivo con digitazione diretta da tastiera (click sullo schermo, digitazione del numero, Invio per confermare, Esc per annullare).
+  - Frecce `[ < ]` e `[ > ]` a sinistra e destra per incrementare/decrementare a scatti unitari.
+  - Pin quadrato di sincronizzazione passi (`sync:steps`) collegabile all'ingresso dei sequencer (Circolare, Drum Grid, Step, Stochas) per controllarne la lunghezza in tempo reale.
+- [x] **P.6. Aggiornamento Module Designer Web con Salvataggio Diff Modifiche** `[@HUB @DATA @DEVOPS]`
+  - Aggiornamento di `mimo_module_designer.html` e `mimo_designer_library.js` con i nuovi componenti (Mixer, Buddy BPM, Buddy Steps, ecc.).
+  - Implementazione pulsante "Salva Modifiche" che genera e scarica un file compatto (`mimo_designer_changes.json`) contenente solo le proprietà e i componenti modificati dall'utente, per una rapida trasposizione in C++.
+- [x] **P.7. Presa di Uscita Audio (`audio:out`) su Tutti gli Strumenti** `[@AUDIO @HUB]`
+  - Aggiunto il pin jack circolare `audio:out` sul lato destro di tutti gli strumenti sonori (`InstrumentNode`).
+  - Consente di collegare lo strumento al mixer, a un effetto in serie (come un filtro ZDF o un riverbero) o direttamente al master output.
+- [x] **P.8. Sostituzione Filtro Iniziale con "Song Part Mixer" Multi-Canale** `[@AUDIO @HUB @LOGIC]`
+  - All'avvio del programma, al posto del vecchio filtro fisso `ZDF State Variable Filter`, viene istanziato un Mixer a canali dinamici collegato al `MASTER OUT`.
+  - Pulsanti `[+]` e `[-]` per aggiungere o togliere canali a piacimento in base alle parti della canzone da arrangiare.
+  - Manopole standard per ciascun canale: Volume/Gain, Pan, Mute, Solo, EQ a 3 bande o Send.
+  - Etichetta testuale modificabile sopra ciascun canale per denominare la parte musicale (es. *"Batteria"*, *"Basso"*, *"Chitarra"*, *"Lead"*, *"Pad"*).
+- [x] **P.9. Shortcut `Ctrl + G` per Raggruppamento Visivo (Nome & Ridimensionamento)** `[@HUB @STANDARDS]`
+  - Premendo `Ctrl + G` con uno o più nodi selezionati nel canvas viene creato un gruppo visivo stile sketchbook.
+  - Riquadro pastello con bordo tratteggiato che racchiude i nodi, testata con nome modificabile (doppio click), maniglia di ridimensionamento in basso a destra e trascinamento unificato dell'intero gruppo.
+- [x] **P.10. Intonazione Precisa degli Strumenti & Selezione Nota sui Nodi Trigger** `[@AUDIO @LOGIC]`
+  - Calibrazione delle frequenze degli strumenti su note musicali precise (standard MIDI pitch / scala temperata).
+  - Possibilità di selezionare la nota musicale target (es. C3, D#3, A4) per i nodi trigger e sul pulsante "SUONA NOTA / TEST" di ciascun modulo.
+
+---
+
+## Fase P.11 — Refactor Filtri (Alternativa A), Inventario & Nuovi Filtri DSP ad Alto Impatto `[@AUDIO @HUB @LOGIC]`
+
+- [x] **P.11.1. Architettura "Alternativa A" per Tutti i Moduli Effetto/Filtro** `[@AUDIO @HUB]`
+  - Rimozione definitiva di `TAB` e `innerBlocks` dagli effetti: tutti i filtri espongono direttamente le proprie manopole (`directParams`) sul nodo del canvas, senza limite fisso sul numero di manopole (dimensionate in modo personalizzato per ciascun filtro).
+  - **100% Manopole Modulabili:** ogni singola manopola di ogni filtro (sia esistenti che nuovi) deve avere un proprio pin di modulazione dedicato (`mod:<key>`) sul nodo per essere controllata da LFO, inviluppi, sequencer o Buddy.
+  - **Auto-Splice & Auto-Reconnect:** rilasciando un filtro sopra un cavo o un nodo audio si inserisce automaticamente in serie; eliminando il filtro dal canvas, il segnale audio si ricollega automaticamente al nodo precedente/successivo.
+
+### Inventario Filtri & Effetti Già Implementati (`Source/Audio/Modules/Effects/` & `PresetCatalog.cpp`)
+1. `fx-filtro-svf` — **ZDF State Variable Filter** (`SVFFilter.h`): filtro 12dB/oct pulito. Manopole attuali: `vol`, `mix`, `cutoff`, `res` *(da verificare/esporre `mode` LP/BP/HP per renderlo chiaramente udibile e distinto dal Ladder)*.
+2. `fx-moog-ladder` — **Transistor Ladder Filter 24dB** (`MoogLadderFilter.h`): filtro caldo 4-poli passa-basso con saturazione a transistor. Manopole: `vol`, `drive`, `mix`, `cutoff`, `res`.
+3. `fx-saturazione-soft` — **Tape Saturator & Overdrive** (`SoftSaturator.h`): distorsione armonica calda a nastro/triodo. Manopole: `vol`, `mix`, `drive`, `tone`.
+4. `fx-bitcrush` — **Vintage Lofi Bitcrusher** (`BitcrushNode.h`): riduzione bit-depth e sample rate. Manopole: `vol`, `mix`, `crush`, `downsample`.
+5. `fx-autotune` — **Vocal Auto-Pitch Correction** (`AutotunePitchNode.h`): quantizzazione pitch su scala. Manopole: `vol`, `mix`, `speed`, `scale`.
+6. `fx-shuffler` — **Buffer Shuffler & Beat Repeat** (`BufferShufflerNode.h`): glitch, stutter e ripetizioni probabilistiche. Manopole: `vol`, `mix`, `grid`, `repeats`, `chance`.
+7. `fx-chorus-bbd` — **BBD Stereo Ensemble Chorus** (`BBDChorus.h`): modulazione stereo analogica a doppio LFO. Manopole: `vol`, `mix`, `rate`, `depth`.
+8. `fx-eco-nastro` — **Tape Echo & Ping-Pong Delay** (`StereoTapeDelay.h`): delay stereo con flutter e filtro nel feedback. Manopole: `vol`, `mix`, `time`, `fb`.
+9. `fx-riverbero-fdn` — **Lush FDN Reverb** (`LushReverb.h`): riverbero ad alta densità FDN. Manopole: `vol`, `mix`, `room`, `damp`.
+
+### Candidati Open-Source Esaminati & Analisi Anti-Ripetizione
+- **Candidati valutati:**
+  - *DaisySP (`libs/DaisySP/Source/Filters/`, MIT):* `Soap` (`soap.h` — filtro risonante allpass/bandpass del 2° ordine), `OnePole` (`onepole.h` — 6dB/oct).
+  - *Mutable Instruments (MIT):* Modal / Comb Resonator (`Rings` / `Elements`), Dual-Peak / Morph Filter (`Ripples`).
+  - *Airwindows (MIT):* `Capacitor2` (LP/HP non lineare analogico a condensatore), Formant / Vowel Filter.
+  - *ChowDSP (BSD-3-Clause):* Korg MS-20 Sallen-Key / Diode Acid Filter (WDF).
+  - *Signalsmith DSP (MIT):* Precision Parametric / Tilt EQ (`Biquad`).
+- **Scartati per evitare ripetizioni:**
+  - ❌ *DaisySP `OnePole` (6dB/oct)*: effetto troppo sottile rispetto a `SVFFilter` (12dB) e `MoogLadderFilter` (24dB).
+  - ❌ *Signalsmith `Biquad` generico*: ridondante rispetto a `SVFFilter` e all'EQ 3-bande già presente nel Mixer.
+- **Selezionati (5 nuovi filtri ad alto impatto sonoro, zero sovrapposizioni):**
+  - Tutti i seguenti filtri producono una trasformazione timbrica immediata e inconfondibile, con manopole custom (tutte attive sul DSP e ciascuna dotata di nodo `mod:<key>`):
+
+- [x] **P.11.2. MS-20 Sallen-Key / Diode Acid Filter (`fx-ms20-acid`, da ChowDSP WDF)** `[@AUDIO @HUB]`
+  - **Carattere sonoro:** aggressivo, risonante, con auto-oscillazione a diodi e saturazione asimmetrica (opposto al carattere morbido del Moog Ladder).
+  - **Manopole + Nodi `mod:<key>`:** `Cutoff LP` (`cutoff_lp`), `Cutoff HP` (`cutoff_hp`), `Peak / Res` (`res`), `Diode Drive` (`drive`), `Mix` (`mix`), `Volume` (`vol`).
+- [x] **P.11.3. Formant / Vocal Vowel Filter (`fx-formant-vowel`, da Airwindows / banchi risonanti paralleli)** `[@AUDIO @HUB]`
+  - **Carattere sonoro:** trasforma qualsiasi synth, basso o batteria in formanti vocali cantate (`A - E - I - O - U`).
+  - **Manopole + Nodi `mod:<key>`:** `Vowel Morph` (`vowel`), `Formant Shift` (`shift`), `Resonance Q` (`res`), `Vocal Drive` (`drive`), `Mix` (`mix`), `Volume` (`vol`).
+- [x] **P.11.4. Tuned Comb / Modal Resonator (`fx-comb-resonator`, da Mutable Instruments `Rings`-style)** `[@AUDIO @HUB]`
+  - **Carattere sonoro:** trasforma percussioni, rumore o segnali brevi in corde pizzicate, tubi metallici e risonanze armoniche accordate.
+  - **Manopole + Nodi `mod:<key>`:** `Pitch / Freq` (`pitch`), `Decay / Feedback` (`decay`), `Damping` (`damp`), `Structure / Inharm` (`structure`), `Mix` (`mix`), `Volume` (`vol`).
+- [x] **P.11.5. Resonant Allpass Phaser (`fx-soap-phaser`, da DaisySP `soap.h`)** `[@AUDIO @HUB]`
+  - **Carattere sonoro:** movimento stereo a tacche risonanti (phaser/notch sweep) con LFO interno, distinto dal `BBDChorus`.
+  - **Manopole + Nodi `mod:<key>`:** `Center Freq` (`freq`), `Bandwidth / Q` (`bw`), `LFO Rate` (`rate`), `Depth` (`depth`), `Feedback` (`fb`), `Mix` (`mix`), `Volume` (`vol`).
+- [x] **P.11.6. DJ Analog Tilt / Capacitor2 Isolator (`fx-capacitor-tilt`, da Airwindows `Capacitor2`)** `[@AUDIO @HUB]`
+  - **Carattere sonoro:** sweep bipolare istantaneo (`Passa-Basso <- Neutro -> Passa-Alto`) con calore non lineare a condensatore per build-up e transizioni DJ.
+  - **Manopole + Nodi `mod:<key>`:** `Tilt / Sweep` (`tilt`), `Resonance` (`res`), `Warmth / Drive` (`drive`), `Mix` (`mix`), `Volume` (`vol`).
+
+---
+
+## Fase P.12 — Architettura Strumenti Casio Casiotone CT-S200 (400 Timbri / SF2-SFZ) `[@AUDIO @HUB @DATA]`
+- **Specifica Salvata:** [`ct_s200_sound_bank_spec.json`](mimo_hub_juce/Resources/ct_s200_sound_bank_spec.json) (400 timbri + 12 Dance Music Voices, 16 categorie da `PIANO` a `DRUM SET`).
+- [x] **P.12.1. Motore SoundFont SF2/SFZ (`TinySoundFont` / `tsf.h` header-only):** `[@AUDIO]`
+  - Integrare `TinySoundFont` nel DSP JUCE con supporto polifonico, Bank Select + MIDI Program Change (`000-127` per GM1 + banchi dedicati 1..400) e fallback procedurale `MelodicSynthVoice` / `AnalogDrumKit` se nessun `.sf2` è caricato.
+- [x] **P.12.2. Riorganizzazione Catalogo Strumenti (16 Categorie CT-S200):** `[@HUB @DATA]`
+  - Ristrutturare le categorie della sidebar `Strumenti` rispecchiando le 16 famiglie CT-S200 (`PIANO`, `ELECTRIC PIANO`, `CHROMATIC PERC.`, `ORGAN`, `GUITAR`, `BASS`, `STR/ORCHESTRA`, `ENSEMBLE`, `BRASS`, `REED/PIPE`, `SYNTH-LEAD`, `SYNTH-PAD`, `INDIAN`, `ETHNIC`, `GM TONES`, `DRUM SET`) + selettore rapido numero timbro (`001–400`) sul nodo strumento.
+- [x] **P.12.3. Mappatura MIDI Program Change & Dance Voices:** `[@AUDIO @HUB]`
+  - Esporre `Program Change` / `Bank` modulabile e collegabile dalla `Tastiera MIDI USB` (`hw-midi-keyboard`) e dai Companion/Sequencer.
+- [ ] **P.12.4. Futuro Modulo Simulato `M-VAVE FM-1 Synth`:** `[@HARDWARE @HUB @AUDIO]`
+  - Rimosso temporaneamente dalla Sidebar finché non si dispone dell'hardware fisico; pianificata futura reintroduzione con simulazione DSP dedicata e riproposizione grafica fedele dello chassis M-VAVE FM-1.
+
+---
+
+- [x] **14.5. Harmonic Intelligence & Scale Awareness (da HELIO WORKSTATION)** `[@LOGIC @DATA]`
+  - **Sorgente Open Source:** [helio-fm/helio-workstation](https://github.com/helio-fm/helio-workstation) (Licenza GPLv3, C++20 / JUCE).
+  - **Implementazione:** Algoritmi di consapevolezza armonica capaci di suggerire le note e gli accordi più consonanti in base alla memoria melodica del brano.
+- [x] **14.6. Master Clock & Song Director (da IMPROMPTU MODULAR)** `[@LOGIC @HUB]`
+  - **Sorgente Open Source:** [MarcBoule/ImpromptuModular](https://github.com/MarcBoule/ImpromptuModular) (Licenza GPLv3).
+  - **Moduli da Estrarre:**
+    - *Clocked:* Generatore di clock master sample-accurate a jitter zero con divisori metrici (1/2, 1/4, 1/8, terzine, shuffle).
+    - *Phrase-Seq:* Sequencer strutturale a blocchi di brano (*Intro -> Strofa -> Ritornello -> Outro*) che scambia automaticamente le scene e i preset del canvas MiMO in base all'avanzamento della canzone.
+
+---
+
+## 🔮 FASE 15: Prospettiva Futura — Moduli B (Host VST3/CLAP & Marketplace) & Moduli C (Scripting Community)
+*Nota Operativa: Questa fase verrà analizzata e pianificata in dettaglio insieme una volta completata e validata operativamente la suite dei Moduli A.*
+
+- [x] **15.1. Architettura Moduli B: Host Trasparente VST3/CLAP ("Plugin Bridge")** `[@AUDIO @HUB]`
+  - Incapsulamento di `juce::AudioPluginFormatManager` per caricare plugin esterni acquistati o gratuiti (Serum, FabFilter, Kontakt, Vital).
+  - Auto-Skinning pastello a 4 macro manopole con pulsante opzionale `[Mostra GUI Originale]` per sound design profondo.
+- [x] **15.2. Pannello "Marketplace dei Plugin" (Settings / Dock Inferiore)** `[@DATA @HUB]`
+  - Piattaforma integrata in MiMO Hub per la scoperta, l'installazione e la gestione di plugin e banchi sonori open-source verificati dalla community.
+- [x] **15.3. Architettura Moduli C: Scripting Engine / Formati Aperti per la Community** `[@LOGIC @DEVOPS]`
+  - Motore di interpretazione leggero per caricare al volo script di controllo o algoritmi sonori senza necessità di ricompilare l'eseguibile di MiMO.
+
+---
+
+## 🚀 PIANO IMPLEMENTAZIONI MIMO V4 (Migrazione Incrementale Zero-Rotture)
+*Riferimento Normativo:* [12_MIMO_V4_MASTER_VISION.md](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/Architecture/12_MIMO_V4_MASTER_VISION.md)
+> **Vincolo *Strangler Fig*:** nessuna demolizione della GUI o dell'audio attuale. Ogni fase si affianca al codice esistente, compila in `Release` con codice di uscita `0` e lascia `MiMO Hub.exe` testabile dal vivo.
+
+---
+
+### 🎨 FASE V4.1: Theme Engine (Fase A), 6 Colori Funzionali & Library Manager
+*Obiettivo: Dare un significato funzionale immediato ai colori (Light/Dark), centralizzare il tema in JSON e dotare MiMO di un gestore cartelle ordinato senza toccare i moduli audio esistenti.*
+
+- [ ] **V4.1.1. Theme Engine Fase A (`theme.json` + Token Semantici)** `[@HUB @DATA @STANDARDS]`
+  - Creare `Source/GUI/ThemeManager.h / .cpp` e il preset base `Resources/themes/default_sketchbook.json`.
+  - Spostare colori, raggi, spessori e font di `MiMOLookAndFeel` su token letti da `theme.json` (con fallback identico allo stile attuale).
+  - Applicare guard-rail automatici: 6 tinte famiglia obbligatoriamente distinguibili, calcolo contrasto testo `>= 4.5:1` su qualsiasi sfondo e forme dei pin (`▲ ● ◆ ■ ⬟ ⬡`) inviolabili.
+- [ ] **V4.1.2. Migrazione ai 6 Colori Funzionali Ortogonali & Legenda Interattiva** `[@HUB @STANDARDS]`
+  - Allineare nodi, pin, cavi e badge alle 6 famiglie ufficiali:
+    - 🔵 Input & Sensori (`#0EA5E9` / `#38BDF8`, `▲` CV)
+    - 🔴 Strumenti + Sotto-sezione Sampler (`#E05A47` / `#F27464`, `⬟` Note / `●` Audio)
+    - 🟣 Effetti Audio (`#8B5CF6` / `#A78BFA`, `●` Audio)
+    - 🟡 Tempo & Buddy (`#D99B26` / `#F4B942`, `■` Sync / `◆` Trigger)
+    - 🟢 Mix & Uscita (`#2E9E6B` / `#4ADE80`, `●` Master)
+    - 🩷 Visual & Luci (`#EC4899` / `#F472B6`, `⬡` Video/DMX)
+  - Applicare la regola *Card Neutra / Colore come Segnale* (saturazione = attivo, desaturato = Mute/Bypass, tinta 15–20% = gruppi/sottocartelle) e inserire una Legenda Colore accessibile in-app.
+- [ ] **V4.1.3. Gestore Cartelle Globale (`LibraryManager`) & Setup Guidato** `[@DATA @HUB]`
+  - Creare `Source/Data/LibraryManager.h / .cpp` con rilevamento cartelle `VST3` di sistema, creazione gerarchica `Documenti/MiMO/` (`Samples`, `SoundFonts`, `MIDI`, `ImpulseResponses`, `Visuals`, `Community`, `Themes`), pannello *Impostazioni → 📁 Librerie & Cartelle* (multi-cartella per tipo + riscansione) e wizard 1-click al primo avvio.
+- [ ] **V4.1.4. Verifica Build Release & Regressione Zero-Rotture** `[@DEVOPS @HUB]`
+  - Compilazione CMake/MSVC `Release` (exit `0`) e controllo visivo di tutti i moduli, pin e cavi esistenti in Light e Dark mode.
+
+---
+
+### 🧱 FASE V4.2: Passaporto Unico `.mimomod`, Kit Mattoncini UI & De-Monolitizzazione
+*Obiettivo: Unificare l'identità dei moduli (GUI + Audio + Rock Pi + AI) eliminando la scrittura manuale di ogni card in 5 file C++ diversi.*
+
+- [ ] **V4.2.1. Schema & Parser `.mimomod` (`manifest.json` + `layout.json`)** `[@DATA @STANDARDS]`
+  - Creare `Source/Data/MimoModSchema.h / .cpp` per leggere identità, famiglia, motore (`native_cpp`, `vst3_clap_bridge`, `lua_script`, `cmajor_dsp`, `isf_glsl_shader`), porte I/O, parametri (`tier: "basic" | "expert"`, `min/max/default/unit/curve`, `description`), slot `rockpi_macros` (1..8) e layout su griglia `8px` (`1U–4U`).
+- [ ] **V4.2.2. Kit Mattoncini UI & Auto-Renderer Data-Driven** `[@HUB @STANDARDS]`
+  - Creare `Source/GUI/AutoModuleRenderer.h / .cpp` con i mattoncini standard accessibili: `Manopola` (reset doppio-click + valore numerico + pin `▲`), `Slider`, `Toggle/Switch`, `Tendina`, `LCD numerico`, `Waveform`, `Pad`, `VU-Meter`, `Gruppo` e interruttore *Base / Esperto* (*Progressive Disclosure*).
+  - Affiancare `AutoModuleRenderer` ai renderer esistenti in `CanvasNodeRenderer` senza rompere i moduli legacy.
+- [ ] **V4.2.3. Snellimento Modulare di `AudioEngine.h` e `CanvasNodeRenderer.cpp` (< 1.000 righe)** `[@STANDARDS @AUDIO @HUB]`
+  - Estrarre `Source/Audio/NodeProcessorFactory.h / .cpp` da `AudioEngine.h` e suddividere i renderer legacy secondo la regola Anti-Monolite (`11_CODEBASE_STRUCTURE_STANDARDS.md`).
+- [ ] **V4.2.4. Migrazione Pilota su `.mimomod` (1 Strumento, 1 Effetto, 1 Buddy)** `[@AUDIO @HUB @DATA]`
+  - Validare parità sonora/grafica, modulazioni CV, Undo/Redo, salvataggio patch e compilazione `Release`.
+
+---
+
+### 🛠 FASE V4.3: 4ª Tab `DESIGN` (Workbench a Griglia Vincolata & Ponte AI)
+*Obiettivo: Portare la progettazione e ispezione dei moduli direttamente dentro MiMO Hub con vincoli intelligenti, automazioni e scambio diretto con Antigravity o AI esterne.*
+
+- [ ] **V4.3.1. 4ª Tab `🛠 DESIGN` & Toggle *Modalità Creatore* nelle Impostazioni** `[@HUB @LOGIC]`
+  - Aggiungere `ActiveTab::Design` e `Source/GUI/DesignWorkbenchView.h / .cpp` (attiva in sviluppo; nascosta di default per utenti finali e attivabile da *Impostazioni → Modalità Creatore*).
+- [ ] **V4.3.2. Workbench a 3 Colonne, Griglia `8px` (`1U–4U`) & Anteprima Multi-Vista** `[@HUB @STANDARDS]`
+  - **Sinistra:** apertura di qualsiasi modulo esistente (con spiegazione di ogni controllo), creazione nuovo modulo da template di famiglia e tavolozza mattoncini.
+  - **Centro:** banco a griglia rigida `8px` con testata fissa obbligatoria (LED Bypass + Titolo + Badge Famiglia), spaziature minime protette (`>= 32px` desktop / `>= 44px` live), switch anteprima *Studio Base / Espansa / Rock Pi 3.5" (480×320)* e tasto `▶ Prova Suono Live`.
+- [ ] **V4.3.3. Inspector, Spiegazioni Funzionali & Automazioni Intelligenti** `[@HUB @LOGIC @DATA]`
+  - Aggiungere una Manopola genera automaticamente pin `▲ mod:<key>`, doppio-click reset, voce in `manifest.json` e slot Macro se marcata *Base*; cambiare Famiglia aggiorna colore, porte I/O standard e `Mix Dry/Wet`; marcare come ritmico aggancia `■ sync:bpm`.
+- [ ] **V4.3.4. Salvataggio Diretto su File & `🤖 Copia Specifica per AI`** `[@DATA @HUB]`
+  - `💾 Salva nei File del Progetto` aggiorna `layout.json` / `manifest.json` con aggiornamento immediato in `STUDIO`.
+  - `🤖 Copia Specifica per AI` esporta negli appunti il prompt completo (layout + spiegazioni + specifiche `Lua`/`Cmajor`/`ISF`) pronto per Antigravity o AI esterne.
+
+---
+
+### 🎙️ FASE V4.4: Suite Sampling (`🔴 Strumenti → Sampler & Audio`), Moduli Paralleli & *Scope Lock*
+*Obiettivo: Rendere il sampling immediato per principianti ed espressivo per live con webcam/piezo, mantenendo il sistema a 6 colori.*
+
+- [ ] **V4.4.1. Motore Sample Lock-Free & Recinto sulla Rotella (*Scope Lock*)** `[@AUDIO @HUB @DATA]`
+  - Creare `Source/Audio/SampleBufferCache.h / .cpp` (decodifica `.wav/.mp3/.flac/.ogg` su worker thread in background e swap atomico zero-glitch nel callback audio).
+  - Implementare il widget *Scope Lock* riutilizzabile: blocca l'escursione `0%–100%` della rotella su una *Cartella/Sottocartella*, un *Tag* o una *Playlist Preferiti `⭐`* per uso sicuro con webcam ed encoder.
+- [ ] **V4.4.2. `Single Sampler` (Drop su Canvas + One-Shot/Melodia + `● REC`)** `[@AUDIO @HUB]`
+  - Trascinare un file audio dal PC sul canvas crea automaticamente il modulo carico; commutabile `Colpo` / `Melodia` polifonica, waveform con `Start`/`End`, `Intonazione`, `Decay`, `Reverse`, `Loop`, `● REC` rapido da microfono/ingresso e stato UX `File Mancante → [Ricollega]`.
+- [ ] **V4.4.3. `Folder Sampler` (Cartelle Annidate + Tendina + Rotella Modulabile)** `[@AUDIO @HUB @DATA]`
+  - Collegato al `LibraryManager` con menu a tendina gerarchico (cartelle/sottocartelle), *Scope Lock* e rotella `Sample` modulabile (`▲`) a zero scricchiolii.
+- [ ] **V4.4.4. `Sample Pad Rack` (4–8 Pad per Piezo), `Beat Slicer` & `Granular Cloud`** `[@AUDIO @HUB @HARDWARE]`
+  - `Sample Pad Rack`: 4–8 pad drag-and-drop con volume, pitch e ingressi `◆` per il Modulo Piezo P1.
+  - `Beat Slicer`: taglio automatico transienti in 4–16 fette sincronizzate al BPM (`■`) + `● REC`.
+  - `Granular Cloud`: sintesi granulare 3D (`Posizione`, `Densità`, `Dimensione Grano`, `Freeze` + `● REC`) nativa per Modulo Occhio.
+- [ ] **V4.4.5. Moduli Paralleli a Libreria (`MIDI Groove & Chord Player`, `Space / IR Convolver`, `Wavetable Morph Synth`)** `[@AUDIO @LOGIC @HUB]`
+  - Applicare la stessa ergonomia *Cartella + Tendina + Rotella con Scope Lock* a pattern `.mid` (🟡 Tempo & Buddy), *Impulse Response* `.wav` via `juce::dsp::Convolution` (🟣 Effetti) e wavetable `.wav` (🔴 Strumenti).
+
+---
+
+### 🔌 FASE V4.5: Plugin Esterni Fluidi (VST3/CLAP), Community Zero-Server (7 Categorie) & `Cmajor` JIT
+*Obiettivo: Eliminare ogni attrito sui plugin di terze parti e collegare la Community a database aperti gratuiti a costo server zero.*
+
+- [ ] **V4.5.1. Flusso VST3/CLAP "Libreria Diretta → Guscio MiMO → Finestra Nativa → Tocca e Collega"** `[@AUDIO @HUB]`
+  - Esporre i plugin scansionati per nome direttamente nelle categorie della libreria (eliminando la card vuota *"VST3 Bridge"*), con Guscio MiMO (4–8 Macro modulabili, bypass, VU-meter), apertura GUI originale a 1 click, auto-learn `+ Collega parametro` e predisposizione formato **CLAP**.
+- [ ] **V4.5.2. Tab `COMMUNITY` a 7 Categorie Simmetriche & `.mimopack` Self-Contained** `[@DATA @HUB]`
+  - Riorganizzare `CommunityView` / `CommunityMarketplace` nelle 7 categorie (Strumenti, Effetti, Tempo & Buddy, Sample & Kit, Visual & Luci, Patch & Scene, Temi & Skin), export/import `.mimopack` con sample impacchettati e **Degradazione Elegante** (sostituzione guidata se manca un VST3 commerciale).
+- [ ] **V4.5.3. API Gratuite Commercial-Safe & Auto-Smistamento Download** `[@COMMS @DATA @HUB]`
+  - Integrare connettori **Freesound.org API (filtro CC0 + pre-ascolto)**, **Registro Open su GitHub (`index.json` + Releases)** e directory **OpenAIR (IR) / VST3-CLAP-SF2 open-source**.
+  - Smistare automaticamente ogni file scaricato nella sottocartella corretta del `LibraryManager` in base a Tag e Categoria.
+- [ ] **V4.5.4. Prototipo Motore Audio JIT `Cmajor` per Plugin Utenti/AI** `[@AUDIO @DEVOPS]`
+  - Valutare e integrare il runtime sandboxed `Cmajor` dentro `.mimomod` per compilare al volo in memoria DSP audio scritti da utenti o AI senza compilatori esterni.
+
+---
+
+### 🩷 FASE V4.6: 3° Binario Visual & Luci, Ponte Rock Pi 3.5" & Theme Engine Fase B
+*Obiettivo: Estendere MiMO a visual generativi e luci da palco senza impattare l'audio, completare il ponte hardware live e abilitare i futuri asset grafici disegnati a mano.*
+
+- [ ] **V4.6.1. Binario 3 Disaccoppiato (Visual & Light Engine + Pin Esagono `⬡` Magenta)** `[@HUB @AUDIO @STANDARDS]`
+  - Creare thread/loop grafico-rete dedicato a 60 FPS che legge solo telemetria atomica dal thread audio (Peak, Beat, Pitch, Gate, Landmark 3D) a zero impatto sulla latenza audio.
+- [ ] **V4.6.2. `Camera / Video In`, `Visual & Clip Folder Deck` & Shader `ISF / GLSL`** `[@HUB @HARDWARE @DATA]`
+  - Riutilizzo feed webcam già attivo, sfoglio cartelle video/GIF/immagini/shader con *Scope Lock*, e parser JSON **ISF (Interactive Shader Format — MIT)** con generazione automatica delle manopole modulabili.
+- [ ] **V4.6.3. Uscite Palco (`Stage Projector Out`, `WLED` Wi-Fi & `Art-Net / DMX`)** `[@HUB @COMMS]`
+  - Seconda finestra fullscreen pulita per proiettore/TV (predisposta per Spout/Syphon) + invio dati luci verso strisce LED `WLED` (UDP/HTTP) e fari `Art-Net DMX`.
+- [ ] **V4.6.4. Ponte Macro Unificato Rock Pi 3.5" (& Avviso Offline *MiMO Lite*)** `[@HARDWARE @COMMS @LOGIC]`
+  - Mappatura automatica delle 4–8 `rockpi_macros` di qualsiasi `.mimomod` / VST3 / Sampler su display SPI 480×320 ed encoder fisici (con PC nascosto ai live), più avviso trasparente se una Scena offline richiede PC/VST3.
+- [ ] **V4.6.5. Theme Engine Fase B (Asset Pack Disegnati a Mano)** `[@HUB @DATA]`
+  - Estendere `theme.json` con cartella `assets/` per manopole e icone **SVG vettoriali**, cornici/texture **9-Slice** in cache a 60 FPS e sticker personalizzabili sul canvas senza degrado allo zoom.
 
 ---
 
@@ -314,5 +628,6 @@
 | **DSP, Sintesi, Filtri ZDF, Oscillatori, Audio Engine** | `[@AUDIO @STANDARDS]` | Zero allocazioni (`new`, `push_back`) e nessun mutex nel callback audio real-time. |
 | **Sequencer, Clock, Arpeggiatori, Macchine a Stati** | `[@LOGIC @AUDIO]` | Sync atomico lock-free al buffer audio; trigger deterministici sample-accurate. |
 | **Sensori Fisici, Camera 3D, Microfono ADC, Piezo P1** | `[@HARDWARE @COMMS @AUDIO]` | Smoothing dati a 60 FPS; gestione soglie interattive; mapping espressivo continuo. |
-| **Cataloghi, Preset, Formati JSON, Undo/Redo, Serializzazione**| `[@DATA @HUB]` | Strutture dati immutabili o snapshot atomici; compatibilità schema V3. |
+| **Cataloghi, Preset, Formati JSON, Undo/Redo, Serializzazione**| `[@DATA @HUB]` | Strutture dati immutabili o snapshot atomici; compatibilità schema V3 -> V4. |
+| **Visual, Shader ISF/GLSL, WLED/DMX, Theme Engine & Tab `DESIGN`** | `[@HUB @COMMS @DATA @STANDARDS]` | Binario 3 disaccoppiato dall'audio; 6 colori funzionali protetti + contrasto `>= 4.5:1`; griglia `8px`. |
 | **Nuovi File, Refactoring, Header, Nomenclatura** | `[@STANDARDS @HUB]` | File sotto 1000 righe; 4 Pilastri (`Models`, `Core`, `Interaction`, `Components`). |

@@ -26,7 +26,29 @@ public:
         Chromatic = 6
     };
 
-    void reset(double /*sampleRate*/) noexcept override {}
+    void reset(double /*sampleRate*/) noexcept override
+    {
+        midiTriggered.store(false);
+    }
+
+    void triggerMidiNote(int midiNote, float velocity) noexcept override
+    {
+        if (midiNote < 0)
+            return;
+        const int q = juce::jlimit(0, 127, juce::roundToInt(quantizeMidi(static_cast<float>(midiNote))));
+        pendingQuantizedMidi.store(q, std::memory_order_release);
+        pendingQuantizedVel.store(juce::jlimit(0.1f, 1.0f, velocity), std::memory_order_release);
+        midiTriggered.store(true, std::memory_order_release);
+    }
+
+    bool pullQuantizedMidiNote(int& outNote, float& outVel) noexcept
+    {
+        if (!midiTriggered.exchange(false, std::memory_order_acq_rel))
+            return false;
+        outNote = pendingQuantizedMidi.load(std::memory_order_acquire);
+        outVel = pendingQuantizedVel.load(std::memory_order_acquire);
+        return (outNote >= 0);
+    }
 
     void setParameter(const juce::String& paramKey, float normalizedValue) override
     {
@@ -35,19 +57,28 @@ public:
         {
             const int idx = juce::roundToInt(v * 6.0f);
             currentScale = static_cast<ScaleType>(juce::jlimit(0, 6, idx));
+            updateQuantizedOutput();
         }
         else if (paramKey == "root")
         {
             rootNote = juce::roundToInt(v * 11.0f);
+            updateQuantizedOutput();
         }
         else if (paramKey == "octaves" || paramKey == "range")
         {
             octaveSpan = 1 + juce::roundToInt(v * 3.0f);
+            updateQuantizedOutput();
         }
-        else if (paramKey == "mod:in" || paramKey == "in")
+        else if (paramKey == "mod:in" || paramKey == "in" || paramKey == "pitch" || paramKey == "cv:pitch")
         {
-            lastQuantizedHz = quantizeNormalizedToHz(v);
+            lastInputNorm = v;
+            updateQuantizedOutput();
         }
+    }
+
+    float getModulationValue(const juce::String& /*pinId*/) const noexcept override
+    {
+        return lastQuantizedCv.load();
     }
 
     void processBlock(float* /*left*/, float* /*right*/, int /*numSamples*/) noexcept override
@@ -71,6 +102,29 @@ public:
     {
         baseMidi = juce::jlimit(12, 96, minOctave * 12);
         octaveSpan = juce::jlimit(1, 5, numOctaves);
+    }
+
+    void setChord(int newRootNote, int typeIdx) override
+    {
+        mimo::audio::NodeAudioProcessor::setChord(newRootNote, typeIdx);
+        rootNote = (newRootNote % 12 + 12) % 12;
+        switch (juce::jlimit(0, 7, typeIdx))
+        {
+            case 1:
+            case 3:
+                currentScale = ScaleType::NaturalMinor;
+                break;
+            case 4:
+                currentScale = ScaleType::Dorian;
+                break;
+            case 5:
+                currentScale = ScaleType::Blues;
+                break;
+            default:
+                currentScale = ScaleType::Major;
+                break;
+        }
+        updateQuantizedOutput();
     }
 
     // Prende un valore continuo normalizzato (0.0 .. 1.0, es. Asse X mano) e restituisce la frequenza in Hz
@@ -124,11 +178,25 @@ private:
         }
     }
 
+    void updateQuantizedOutput() noexcept
+    {
+        const float midiContinuous = static_cast<float>(baseMidi) + juce::jlimit(0.0f, 1.0f, lastInputNorm) * static_cast<float>(octaveSpan * 12);
+        const float quantizedMidi = quantizeMidi(midiContinuous);
+        lastQuantizedHz = 440.0f * std::pow(2.0f, (quantizedMidi - 69.0f) / 12.0f);
+        const float normOut = juce::jlimit(0.0f, 1.0f, (quantizedMidi - static_cast<float>(baseMidi)) / 48.0f);
+        lastQuantizedCv.store(normOut);
+    }
+
     int rootNote = 0; // 0 = Do (C)
     ScaleType currentScale = ScaleType::PentatonicMajor;
     int baseMidi = 36; // C2 (65.4 Hz)
     int octaveSpan = 4; // 4 ottave
+    float lastInputNorm = 0.5f;
     float lastQuantizedHz = 220.0f;
+    std::atomic<float> lastQuantizedCv { 0.5f };
+    std::atomic<int> pendingQuantizedMidi { -1 };
+    std::atomic<float> pendingQuantizedVel { 0.85f };
+    std::atomic<bool> midiTriggered { false };
 };
 
 } // namespace mimo::dsp

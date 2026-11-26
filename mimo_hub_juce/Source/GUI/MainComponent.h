@@ -15,6 +15,7 @@
 #include "SidebarComponent.h"
 #include "BottomDock.h"
 #include "LiveAlbumView.h"
+#include "CommunityView.h"
 #include "CanvasInteraction.h"
 #include "CanvasUndoManager.h"
 #include "../Devices/HardwareWorkers.h"
@@ -29,30 +30,40 @@
 namespace mimo
 {
 
+struct MiMOEyeDrawerAccess;
+
 class MainComponent : public juce::Component,
                       private juce::Timer,
                       public juce::AudioIODeviceCallback,
                       public juce::CameraDevice::Listener,
+                      public juce::MidiInputCallback,
                       public juce::DarkModeSettingListener
 {
 public:
     friend class MicWorker;
     friend class CameraWorker;
     friend class HardwareManager;
-    friend class HandTracker;
     friend class PresetCatalog;
     friend class CanvasGraphEditor;
     friend class CanvasAnimation;
     friend class CanvasRenderer;
     friend class CanvasNodeRenderer_Advanced;
+    friend class CanvasStage14Modules;
+    friend class PluginBridgeUi;
+    friend class ScriptNodeUi;
     friend class SidebarComponent;
     friend class BottomDock;
     friend class LiveAlbumView;
+    friend class CommunityView;
     friend class CanvasInteraction;
     friend class CanvasContextMenu;
     friend class ShortcutsModal;
+    friend struct MiMOEyeDrawerAccess;
+    friend void MiMOEyeDrawer::paintCanvasDropdowns(juce::Graphics& g, MainComponent& comp);
     friend void MiMOEyeDrawer::drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp);
     friend bool MiMOEyeDrawer::handleMouseDown(MainComponent& comp, const juce::Point<float>& pt);
+    friend void MiMOEyeDrawer::drawFullCameraMonitor(juce::Graphics& g, MainComponent& comp);
+    friend bool MiMOEyeDrawer::handleFullMonitorMouseDown(MainComponent& comp, const juce::Point<float>& pt);
 
     // Type aliases per compatibilità retroattiva
     using VideoSourceItem = mimo::VideoSourceItem;
@@ -127,6 +138,7 @@ private:
     // Grafo corrente nel Workspace STUDIO
     std::vector<CanvasNode> nodes;
     std::vector<CanvasCable> cables;
+    std::vector<CanvasGroup> groups; // Gruppi visivi stile Miro/Figma (P.9)
 
     // Sidebar destra a scomparsa
     bool sidebarOpen = true;
@@ -137,10 +149,21 @@ private:
     bool utilitiesSectionOpen = false;
     bool settingsOpen = false;
     bool shortcutsModalOpen = false;
+    std::set<juce::String> collapsedSubFolders;
+    bool isSubFolderOpen(const juce::String& subCat) const { return collapsedSubFolders.find(subCat) == collapsedSubFolders.end(); }
+    void toggleSubFolder(const juce::String& subCat)
+    {
+        if (isSubFolderOpen(subCat))
+            collapsedSubFolders.insert(subCat);
+        else
+            collapsedSubFolders.erase(subCat);
+    }
     std::vector<CatalogItem> instrumentCatalog;
     std::vector<CatalogItem> effectCatalog;
     std::vector<CatalogItem> utilityCatalog;
     float sidebarScrollY = 0.0f;
+    juce::String sidebarSearchQuery;
+    bool sidebarSearchFocused = false;
 
     // Moduli Integrati
     float micSensitivity = 0.65f;
@@ -199,6 +222,18 @@ private:
     std::atomic<int> lastTriggerSourceCode { 0 };
     std::atomic<int> lastTriggerFingerIdx { -1 };
     std::atomic<bool> lastTriggerIsSecondary { false };
+    juce::SpinLock triggerPinLock;
+    juce::String lastTriggerPinId;
+    void setLastTriggerPin(const juce::String& pinId)
+    {
+        const juce::SpinLock::ScopedLockType sl(triggerPinLock);
+        lastTriggerPinId = pinId;
+    }
+    juce::String getLastTriggerPin()
+    {
+        const juce::SpinLock::ScopedLockType sl(triggerPinLock);
+        return lastTriggerPinId;
+    }
     static juce::String getSoundNameForId(int soundId);
 
     // Sintetizzatore percussivo / sonoro interno
@@ -251,39 +286,51 @@ private:
     bool isDrumInCanvas() const;
     bool isMicInCanvas() const;
     bool isCameraInCanvas() const;
+    bool isAnyHandModuleInCanvas() const;
+    bool isAnyFaceModuleInCanvas() const;
+    bool isAnyBodyModuleInCanvas() const;
     bool isHandEnabled(bool isSecondary) const;
     bool isHandTriggersEnabled(bool isSecondary) const;
     bool isGroupEnabled(const juce::String& groupId) const;
+    bool isPinEnabled(const juce::String& nodeId, const juce::String& pinId) const;
     void updateHardwareDeviceStates() { HardwareManager::updateHardwareDeviceStates(*this); }
     void startRealMicrophone() { HardwareManager::startRealMicrophone(*this); }
     void stopRealMicrophone() { HardwareManager::stopRealMicrophone(*this); }
     void startRealCamera() { HardwareManager::startRealCamera(*this); }
     void stopRealCamera() { HardwareManager::stopRealCamera(*this); }
+    void refreshCameraDevices() { HardwareManager::refreshCameraDevices(*this); }
+    void syncVisionConfig() { HardwareManager::syncVisionConfig(*this); }
     void cycleMicDevice() { HardwareManager::cycleMicDevice(*this); }
     void cycleCameraDevice() { HardwareManager::cycleCameraDevice(*this); }
     void toggleDrumInCanvas() { CanvasGraphEditor::toggleDrumInCanvas(*this); }
     void toggleMicInCanvas() { CanvasGraphEditor::toggleMicInCanvas(*this); }
     void toggleCameraInCanvas() { CanvasGraphEditor::toggleCameraInCanvas(*this); }
+    void toggleVisionModuleInCanvas(const juce::String& moduleId) { CanvasGraphEditor::toggleVisionModuleInCanvas(*this, moduleId); }
     static juce::Rectangle<float> getIntegratedDeviceRowBounds(const juce::Rectangle<float>& nodeBox)
     {
         return { nodeBox.getX() + 12.0f, nodeBox.getBottom() - 26.0f, nodeBox.getWidth() - 24.0f, 19.0f };
     }
 
-    // MiMO Eye AI Server & Drawer
+    // MiMO Vision AI Server & Drawer
     std::unique_ptr<mimo::MiMOEyeServer> eyeServer;
     bool eyeDrawerOpen = false;
-    int eyeDrawerTab = 0;
+    bool visionFullMonitorOpen = false;
+    int eyeModalTab = 0; // 0 = Setup & Camera, 1 = Categorie Gesture ON/OFF
     bool camDropdownOpen = false;
     bool micDropdownOpen = false;
-    bool useSmartphoneEye = false;
     bool eyeShowVideo = true;
+    int cameraFovMode = 0; // 0 = Auto Intera (FOV Max), 1 = 4:3 Alta (Corpo), 2 = 16:9 Wide, 3 = Verticale Telefono
+    bool visionFastRes = true; // true = 480px max edge (ultra-rapida), false = 640px dettaglio
+    juce::String preferredCameraName;
     mimo::HandTrackingState latestEyeState;
-    mimo::HandTrackingState smoothedHandState;
-    bool hasSmoothedHandState = false;
-    mimo::HandTrackingState analyzeHandFrame(const juce::Image& frame);
+    mimo::FaceTrackingState latestFaceState;
+    mimo::BodyTrackingState latestBodyState;
+    mimo::GestureTrackingState latestGestureState;
 
     int eyeHandFilter = 0;
     int eyePhalanxDetail = 2;
+    bool eyeInvertSides = false;
+    float eyePinchSensitivity = 1.0f;
     bool eyeGesturePos3D = true;
     bool eyeGestureFistTilt = true;
     bool eyeGestureFingerFlex = false;
@@ -291,9 +338,9 @@ private:
 
     void syncEyeNodeOutputsWithDetailSettings() { HardwareManager::syncEyeNodeOutputsWithDetailSettings(*this); }
     std::vector<VideoSourceItem> getVideoSourceItems() const { return HardwareManager::getVideoSourceItems(*this); }
-    void selectVideoSource(bool useSmartphone, int pcDeviceIdx = -1, const juce::String& pcDeviceName = {})
+    void selectVideoSource(int pcDeviceIdx = -1, const juce::String& pcDeviceName = {})
     {
-        HardwareManager::selectVideoSource(*this, useSmartphone, pcDeviceIdx, pcDeviceName);
+        HardwareManager::selectVideoSource(*this, pcDeviceIdx, pcDeviceName);
     }
     juce::StringArray getCameraDropdownOptions() { return HardwareManager::getCameraDropdownOptions(*this); }
     juce::StringArray getMicDropdownOptions() { return HardwareManager::getMicDropdownOptions(*this); }
@@ -361,7 +408,7 @@ private:
     CanvasUndoManager undoManager;
     void pushUndoSnapshot()
     {
-        undoManager.pushSnapshot(nodes, cables);
+        undoManager.pushSnapshot(nodes, cables, groups);
     }
     void undo();
     void redo();
@@ -394,7 +441,7 @@ private:
     void initDefaultLivePresets();
     void toggleLooper();
     void clearLooper();
-    void triggerSceneSlot(int slotIdx);
+    void triggerSceneSlot(int slotIdx, bool preserveDirectors = false);
 
     // Drag & Drop
     DragMode dragMode = DragMode::None;
@@ -411,14 +458,45 @@ private:
     bool cableSourceIsOutput = true;
     bool cableSourceIsMod = false;
     bool cableSourceIsTrigger = false;
+    bool cableSourceIsSync = false;
     MiMOLookAndFeel::PinShapeType cableSourceShape = MiMOLookAndFeel::PinShapeType::AudioCircle;
     juce::Colour cableSourceColour;
     juce::Point<float> cableStartWorld;
     juce::Point<float> cableCurrentWorld;
     std::vector<juce::Point<float>> cableFreehandWorld;
 
+    // Modifica Diretta BPM & Steps da Tastiera
+    juce::String editingBpmNodeId;
+    juce::String editingBpmText;
+    bool isEditingBpm() const noexcept { return editingBpmNodeId.isNotEmpty(); }
+
+    juce::String editingStepsNodeId;
+    juce::String editingStepsText;
+    bool isEditingSteps() const noexcept { return editingStepsNodeId.isNotEmpty(); }
+
+    // Modifica Nome Gruppo o Canale Mixer
+    juce::String editingGroupId;
+    juce::String editingGroupText;
+    bool isEditingGroup() const noexcept { return editingGroupId.isNotEmpty(); }
+
+    juce::String editingMixerNodeId;
+    int editingMixerChannelIdx = -1;
+    juce::String editingMixerText;
+    bool isEditingMixerChannel() const noexcept { return editingMixerNodeId.isNotEmpty() && editingMixerChannelIdx >= 0; }
+
+    juce::String draggedGroupId;
+    juce::Point<float> dragStartGroupMouse;
+    juce::Rectangle<float> dragStartGroupBounds;
+    std::unordered_map<juce::String, juce::Point<float>> dragStartGroupNodeOffsets;
+    bool isResizingGroup = false;
+
     // Selezione Cavi e Pin
     juce::String selectedCableId;
+    std::vector<juce::String> selectedCableIds;
+    bool isCableSelected(const juce::String& id) const
+    {
+        return id == selectedCableId || std::find(selectedCableIds.begin(), selectedCableIds.end(), id) != selectedCableIds.end();
+    }
     juce::String selectedPinNodeId;
     juce::String selectedPinId;
 
@@ -436,6 +514,51 @@ private:
     juce::Point<float> currentMousePos;
     juce::String hoveredHwNodeId;
     juce::String hoveredAudioCableId;
+
+    // Stato Tastiera MIDI USB / DIN
+    enum class MidiConnState { Disconnected, Connecting, Connected, Error };
+    juce::Array<juce::MidiDeviceInfo> availableMidiInputs;
+    std::unique_ptr<juce::MidiInput> activeMidiInput;
+    juce::String selectedMidiDeviceId;
+    juce::String selectedMidiDeviceName;
+    MidiConnState midiConnState = MidiConnState::Disconnected;
+    juce::String midiStatusText = "Disconnessa";
+    std::atomic<int> lastMidiNoteReceived { 48 };
+    std::atomic<float> lastMidiVelReceived { 0.85f };
+    std::atomic<bool> hasNewExternalMidiNote { false };
+    std::atomic<float> lastMidiModWheel { 0.0f };
+    std::atomic<bool> hasNewExternalMidiModWheel { false };
+    std::atomic<float> lastMidiPitchWheel { 0.5f };
+    std::atomic<bool> hasNewExternalMidiPitchWheel { false };
+    std::atomic<int> midiBankMsb { 0 };
+    std::atomic<int> midiBankLsb { 0 };
+    std::atomic<int> lastProgramChangeTone { 0 };
+    std::atomic<bool> hasNewMidiProgramChange { false };
+    std::unique_ptr<juce::FileChooser> activeFileChooser;
+    juce::String virtualKeyboardActiveNodeId;
+    int virtualKeyboardActiveNote = -1;
+
+    void applyCt200ToneToNode(const juce::String& nodeId, int newToneNumber, bool syncDefaultKnobs = true, bool recordUndo = true);
+    void openSoundFontPickerForNode(const juce::String& nodeId);
+
+    int lastObservedVst3CatalogVersion = 0;
+    int lastObservedMarketplaceVersion = 0;
+    CommunityViewState communityState;
+    std::unique_ptr<juce::FileChooser> settingsFolderChooser;
+    std::unique_ptr<juce::FileChooser> luaScriptChooser;
+    void openVst3PickerForNode(const juce::String& nodeId);
+    void assignVst3PluginToNode(const juce::String& nodeId, const dsp::ExternalPluginDescriptor& desc, bool recordUndo = true);
+    void clearVst3PluginFromNode(const juce::String& nodeId);
+    void openVst3EditorWindowForNode(const juce::String& nodeId);
+    void setVst3NodeMacroCount(const juce::String& nodeId, int count);
+    void toggleVst3NodeLearnSlot(const juce::String& nodeId, int slot);
+    void assignVst3NodeMacroParam(const juce::String& nodeId, int macroSlot, int paramIndex);
+
+    void refreshMidiInputDevices();
+    void connectMidiInputDevice(const juce::String& deviceId, const juce::String& deviceName);
+    void disconnectMidiInputDevice();
+    void showMidiDeviceDropdown(const juce::Rectangle<float>& screenRect);
+    void handleIncomingMidiMessage(juce::MidiInput* source, const juce::MidiMessage& message) override;
 
     // Inizializzazione, Layout, Hit-Testing e Rendering
     void initCatalogs();
@@ -541,13 +664,13 @@ private:
     juce::Rectangle<float> getCameraSliderBounds() const { return {}; }
     juce::Rectangle<float> getCameraModePillBounds(int modeIdx) const { return SidebarComponent::getCameraModePillBounds(getWidth(), getHeight(), sidebarScrollY, modeIdx); }
     juce::Rectangle<float> getCameraMirrorCheckboxBounds() const { return SidebarComponent::getCameraMirrorCheckboxBounds(getWidth(), getHeight(), sidebarScrollY); }
-    juce::Rectangle<float> getInstrumentsHeaderBounds() const { return SidebarComponent::getInstrumentsHeaderBounds(getWidth(), getHeight(), sidebarScrollY, integratedSectionOpen, cameraSettingsOpen); }
-    juce::Rectangle<float> getInstrumentsBodyBounds() const { return SidebarComponent::getInstrumentsBodyBounds(getWidth(), getHeight(), sidebarScrollY, integratedSectionOpen, cameraSettingsOpen, instrumentCatalog.size()); }
-    juce::Rectangle<float> getEffectsHeaderBounds() const { return SidebarComponent::getEffectsHeaderBounds(getWidth(), getHeight(), sidebarScrollY, integratedSectionOpen, cameraSettingsOpen, instrumentsSectionOpen, instrumentCatalog.size()); }
-    juce::Rectangle<float> getEffectsBodyBounds() const { return SidebarComponent::getEffectsBodyBounds(getWidth(), getHeight(), sidebarScrollY, integratedSectionOpen, cameraSettingsOpen, instrumentsSectionOpen, instrumentCatalog.size(), effectCatalog.size()); }
-    juce::Rectangle<float> getUtilitiesHeaderBounds() const { return SidebarComponent::getUtilitiesHeaderBounds(getWidth(), getHeight(), sidebarScrollY, integratedSectionOpen, cameraSettingsOpen, instrumentsSectionOpen, instrumentCatalog.size(), effectsSectionOpen, effectCatalog.size()); }
-    juce::Rectangle<float> getUtilitiesBodyBounds() const { return SidebarComponent::getUtilitiesBodyBounds(getWidth(), getHeight(), sidebarScrollY, integratedSectionOpen, cameraSettingsOpen, instrumentsSectionOpen, instrumentCatalog.size(), effectsSectionOpen, effectCatalog.size(), utilityCatalog.size()); }
-    float getSidebarContentHeight() const { return SidebarComponent::getSidebarContentHeight(integratedSectionOpen, cameraSettingsOpen, instrumentsSectionOpen, instrumentCatalog.size(), effectsSectionOpen, effectCatalog.size(), utilitiesSectionOpen, utilityCatalog.size()); }
+    juce::Rectangle<float> getInstrumentsHeaderBounds() const { return SidebarComponent::getInstrumentsHeaderBounds(*this); }
+    juce::Rectangle<float> getInstrumentsBodyBounds() const { return SidebarComponent::getInstrumentsBodyBounds(*this); }
+    juce::Rectangle<float> getEffectsHeaderBounds() const { return SidebarComponent::getEffectsHeaderBounds(*this); }
+    juce::Rectangle<float> getEffectsBodyBounds() const { return SidebarComponent::getEffectsBodyBounds(*this); }
+    juce::Rectangle<float> getUtilitiesHeaderBounds() const { return SidebarComponent::getUtilitiesHeaderBounds(*this); }
+    juce::Rectangle<float> getUtilitiesBodyBounds() const { return SidebarComponent::getUtilitiesBodyBounds(*this); }
+    float getSidebarContentHeight() const { return SidebarComponent::getSidebarContentHeight(*this); }
     float getSidebarMaxScroll() const { return SidebarComponent::getSidebarMaxScroll(getHeight(), getSidebarContentHeight()); }
     juce::Rectangle<float> getSidebarViewportBounds() const { return SidebarComponent::getSidebarViewportBounds(getWidth(), getHeight()); }
     juce::Rectangle<float> getPolaroidCardBounds() const { return { static_cast<float>(getWidth()) * 0.5f - 175.0f, static_cast<float>(getHeight()) * 0.5f - 210.0f, 350.0f, 390.0f }; }

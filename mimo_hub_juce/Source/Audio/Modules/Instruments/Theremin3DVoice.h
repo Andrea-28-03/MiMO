@@ -68,6 +68,24 @@ public:
         triggerHit = juce::jlimit(0.2f, 1.0f, velocity);
     }
 
+    void triggerMidiNote(int midiNote, float velocity) noexcept override
+    {
+        const int clamped = juce::jlimit(0, 127, midiNote);
+        targetMidiNote.store(clamped);
+        const float vel = juce::jlimit(0.1f, 1.0f, velocity);
+        const float hz = 440.0f * std::pow(2.0f, (static_cast<float>(clamped) - 69.0f) / 12.0f);
+        handPresent = true;
+        pitchSmoother.setTarget(hz);
+        ampSmoother.setTarget(0.25f + vel * 0.75f);
+        triggerHit = vel;
+    }
+
+    void releaseMidiNote(int /*midiNote*/) noexcept override
+    {
+        handPresent = false;
+        ampSmoother.setTarget(0.0f);
+    }
+
     void setParameter(const juce::String& paramKey, float normalizedValue) override
     {
         const float v = juce::jlimit(0.0f, 1.0f, normalizedValue);
@@ -81,7 +99,7 @@ public:
             const int idx = juce::roundToInt(v * 5.0f);
             scale = static_cast<ScaleType>(juce::jlimit(0, 5, idx));
         }
-        else if (paramKey == "glide" || paramKey == "portamento")
+        else if (paramKey == "glide" || paramKey == "portamento" || paramKey == "decay")
         {
             const float t = 0.005f + v * 0.35f; // 5ms .. 350ms
             pitchSmoother.reset(sr, t);
@@ -90,20 +108,20 @@ public:
         {
             vibratoDepth = v * 0.06f; // Fino a +/- 6% di pitch
         }
-        else if (paramKey == "mod:x" || paramKey == "x")
+        else if (paramKey == "mod:x" || paramKey == "x" || paramKey == "pitch" || paramKey == "note" || paramKey == "cv:pitch" || paramKey == "midi:in")
         {
-            // Asse X: Intonazione (Pitch)
+            // Asse X / Pitch CV: Intonazione (Pitch)
             rawX = v;
             updatePitchTarget();
         }
-        else if (paramKey == "mod:y" || paramKey == "y")
+        else if (paramKey == "mod:y" || paramKey == "y" || paramKey == "cutoff" || paramKey == "tone")
         {
             // Asse Y: Filtro timbrico / Apertura vocale
             rawY = v;
             const float cutoff = 250.0f + std::pow(v, 1.6f) * 7500.0f;
             filterSmoother.setTarget(cutoff);
         }
-        else if (paramKey == "mod:z" || paramKey == "z" || paramKey == "dist")
+        else if (paramKey == "mod:z" || paramKey == "z" || paramKey == "dist" || paramKey == "mod:gate")
         {
             // Asse Z: Prossimità / Volume / Presenza della mano
             rawZ = v;

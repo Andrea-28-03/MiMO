@@ -1,5 +1,10 @@
 #include "PresetCatalog.h"
+#include "CanvasGraphEditor.h"
 #include "MiMOLookAndFeel.h"
+#include "../Audio/Modules/Instruments/MiMOSoundBank.h"
+#include "../Audio/Modules/Plugins/PluginHostManager.h"
+#include "../Data/CommunityMarketplace.h"
+#include <array>
 
 namespace mimo
 {
@@ -8,47 +13,180 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
                                  std::vector<CatalogItem>& effectCatalog,
                                  std::vector<CatalogItem>& utilityCatalog)
 {
-    // Fase 11.1 & 10.6: Color Coding Semantico Gerarchico + Volume sempre PRIMO a sinistra
-    // Strumenti Sonori: Famiglia Terracotta / Rame / Ambra (dal più scuro al più chiaro per categoria)
-    const juce::Colour colInstDrum   = juce::Colour(0xFFB8433E); // Terracotta Profondo (Percussioni & Batteria)
-    const juce::Colour colInstKeys   = juce::Colour(0xFFC95A42); // Rame Caldo (Tastiere & Corde)
-    const juce::Colour colInstSynth  = juce::Colour(0xFFD67248); // Ambra Rame (Sintetizzatori & VA)
-    const juce::Colour colInstPhys   = juce::Colour(0xFFE08A54); // Pesca Terracotta Chiaro (Modellazione Fisica)
+    auto& soundBank = mimo::dsp::MiMOSoundBank::instance();
+    soundBank.rescanIfNeeded();
 
-    instrumentCatalog = {
-        { "ins-drum-analog",   "Percussioni & Batteria",  "Kit Percussioni Analogico", "Faust", "5 Voci Discrete + Tendina Voci Singole (808, Snare, Hat...)", colInstDrum, false, false,
-          { { "b0", "Stadio Uscita & Drive", "Genera guadagno master e saturazione valvolare calda", colInstDrum, false, { 260.0f, 150.0f },
-              { { "vol",   "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true },
-                { "drive", "Drive",  0.0f, 100.0f, 20.0f, 20.0f, " %", false } } },
-            { "b1", "Sintesi Percussiva 5-Voci", "Sintetizza Kick, Snare, Clap, Hi-Hat e Tom analogici", colInstKeys, false, { 560.0f, 150.0f },
-              { { "pitch", "Pitch", -12.0f, 12.0f, 0.0f, 0.0f, " st", true },
-                { "decay", "Decay", 0.25f, 2.5f, 1.0f, 1.0f, " x", true } } } } },
-        { "ins-felt-piano",    "Tastiere & Corde",        "Warm Felt Piano",           "Faust", "Pianoforte Verticale Intimo con Smorzamento in Feltro",      colInstKeys, false, false,
-          { { "b0", "Stadio Uscita", "Controlla il livello d'uscita principale del pianoforte", colInstKeys, false, { 260.0f, 150.0f },
-              { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } },
-            { "b1", "Corde & Martelletti", "Modella l'attacco in feltro e il decadimento armonico", colInstSynth, false, { 540.0f, 150.0f },
-              { { "cutoff", "Cutoff", 200.0f, 12000.0f, 3600.0f, 3600.0f, " Hz", true },
-                { "decay",  "Decay",  0.08f, 4.2f, 1.35f, 1.35f, " s", true } } } } },
-        { "ins-synth-va",      "Sintetizzatori & VA",     "PolyBLEP Analog Synth",     "Faust", "Sintetizzatore Sottrattivo Dual-Oscillator Lead & Bass",     colInstSynth, false, false,
-          { { "b0", "Inviluppo ADSR & VCA", "Controlla il Volume principale e la durata della nota", colInstSynth, false, { 260.0f, 150.0f },
-              { { "vol",   "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true },
-                { "decay", "Decay",  0.05f, 3.0f, 0.65f, 0.65f, " s", true } } },
-            { "b1", "Oscillatore & Filtro ZDF", "Genera onda PolyBLEP e filtra le alte frequenze", colInstPhys, false, { 560.0f, 150.0f },
-              { { "cutoff", "Cutoff",    40.0f, 14000.0f, 3200.0f, 3200.0f, " Hz", true },
-                { "res",    "Risonanza", 0.1f, 10.0f, 1.4f, 1.4f, "", true } } } } },
-        { "ins-theremin-3d",   "Sintetizzatori & VA",     "Spatial Theremin 3D",       "Faust", "Sintetizzatore Espressivo Vettoriale 3D con Glide",          colInstSynth.brighter(0.08f), false, false,
-          { { "b0", "Antenna Volume", "Regola l'ampiezza continua del segnale d'uscita", colInstSynth, false, { 260.0f, 150.0f },
-              { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } },
-            { "b1", "Antenna Pitch & Glide", "Intona l'oscillatore con portamento fluido 3D", colInstPhys, false, { 540.0f, 150.0f },
-              { { "scale", "Scala", 0.0f, 5.0f, 1.0f, 1.0f, "", true },
-                { "decay", "Glide", 0.01f, 0.2f, 0.045f, 0.045f, " s", true } } } } },
-        { "ins-karplus-pluck", "Modellazione Fisica",     "Kalimba & Acoustic Pluck",  "Faust", "Risuonatore a Guida d'Onda Karplus-Strong & Corde Pizzicate", colInstPhys, false, false,
-          { { "b0", "Cassa Armonica & Vol", "Amplifica la risonanza acustica del corpo", colInstPhys, false, { 260.0f, 150.0f },
-              { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } },
-            { "b1", "Guida d'Onda Corda", "Linea di ritardo Karplus-Strong per corde pizzicate", colInstSynth, false, { 540.0f, 150.0f },
-              { { "decay",  "Damping",    0.1f, 4.0f, 1.5f, 1.5f, " s", true },
-                { "cutoff", "Brilliance", 200.0f, 12000.0f, 4500.0f, 4500.0f, " Hz", true } } } } }
+    const juce::Colour colInstDrum   = juce::Colour(0xFFB8433E); // Terracotta Profondo (Drum Set)
+    const juce::Colour colInstKeys   = juce::Colour(0xFFC95A42); // Rame Caldo (Piano & Keys)
+    const juce::Colour colInstSynth  = juce::Colour(0xFFD67248); // Ambra Rame (Synth Lead)
+    const juce::Colour colInstPhys   = juce::Colour(0xFFE08A54); // Pesca Terracotta (Modelli Fisici)
+
+    static const std::array<uint32_t, 14> kCategoryColours = {
+        0xFFC95A42u, // 01 Piano
+        0xFFD9823Bu, // 02 Electric Keys
+        0xFFE39B4Du, // 03 Mallets & Bells
+        0xFFD66B3Du, // 04 Organ & Reed
+        0xFFCC854Au, // 05 Guitars & Harp
+        0xFF8E63A6u, // 06 Bass
+        0xFF5D89B3u, // 07 Strings & Choir
+        0xFFD68D3Cu, // 08 Brass & Winds
+        0xFF6BA37Au, // 09 World & Ethnic
+        0xFFD67248u, // 10 Synth Leads
+        0xFF7B76C4u, // 11 Synth Pads
+        0xFFB8433Eu, // 12 Drums & Percussion
+        0xFFC77B58u, // 13 Experimental Acoustic
+        0xFFBF5294u  // 14 Experimental Synth
     };
+
+    const int totalBankPresets = juce::jmax(200, soundBank.getTotalPresetCount());
+    const int totalBankCats = juce::jmax(14, soundBank.getCategoryCount());
+
+    instrumentCatalog.clear();
+
+    // 0. Modulo Universale ALL SOUND BANK: racchiude tutte le 14 categorie con doppia manopola Categoria + Strumento
+    instrumentCatalog.push_back({
+        "ins-bank-all",
+        "BANCO UNIVERSALE",
+        "ALL SOUND BANK (" + juce::String(totalBankPresets) + " Suoni)",
+        "MiMO Universal SF2",
+        "Tutte le " + juce::String(totalBankCats) + " Categorie • Manopole Categoria & Strumento Modulabili",
+        juce::Colour(0xFF3E689A),
+        false,
+        false,
+        {}
+    });
+
+    // 1..14 Moduli Categoria Isolati (.sf2 commerciali sicuri CC0 / Unlicense / MIT)
+    const auto& bankCats = soundBank.getCategories();
+    if (!bankCats.empty())
+    {
+        for (const auto& cat : bankCats)
+        {
+            const uint32_t hexCol = kCategoryColours[static_cast<size_t>(juce::jlimit(0, 13, cat.id - 1))];
+            const juce::String folder = (cat.id >= 13) ? "SPERIMENTALI (SF2)" : "CATEGORIE SONORE (SF2)";
+            const int cnt = static_cast<int>(cat.presets.size());
+            instrumentCatalog.push_back({
+                cat.catalogId,
+                folder,
+                cat.name + " (" + juce::String(cnt) + ")",
+                "MiMO SF2",
+                cat.subtitle + " • Solo suoni interni + Manopola Strumento",
+                juce::Colour(hexCol),
+                false,
+                false,
+                {}
+            });
+        }
+    }
+    else
+    {
+        struct FallbackCat { const char* id; const char* folder; const char* name; const char* sub; };
+        static const FallbackCat kFallback[] = {
+            { "ins-cat-01", "CATEGORIE SONORE (SF2)", "Piano & Gran Coda",       "Steinway B, Kawai, Osiris, Upright" },
+            { "ins-cat-02", "CATEGORIE SONORE (SF2)", "Tastiere Elettriche & FM",  "Rhodes, Clavicembalo, TX81Z FM, Clavi" },
+            { "ins-cat-03", "CATEGORIE SONORE (SF2)", "Mallet, Campane & Glass",   "Marimba, Vibrafono, Hang, Wine Glasses" },
+            { "ins-cat-04", "CATEGORIE SONORE (SF2)", "Organi, Fisarmoniche & Harm.", "Organo a Canne, Drawbar, Fisarmonica" },
+            { "ins-cat-05", "CATEGORIE SONORE (SF2)", "Chitarre, Arpa & Pizzicati", "Classica, Elettrica, Arpa, Ukulele" },
+            { "ins-cat-06", "CATEGORIE SONORE (SF2)", "Bassi Acustici & Synth",    "Contrabbasso, Fingered, TX81Z, Growly" },
+            { "ins-cat-07", "CATEGORIE SONORE (SF2)", "Archi Orchestra & Cori",    "Violino, Violoncello, Ensemble, Coro" },
+            { "ins-cat-08", "CATEGORIE SONORE (SF2)", "Fiati, Ottoni & Legni",     "Sax, Tromba, Corno, Flauti Barocchi" },
+            { "ins-cat-09", "CATEGORIE SONORE (SF2)", "Strumenti del Mondo & Etnici", "Erhu, Kalimba, Mbira, Sitar, Balafon" },
+            { "ins-cat-10", "CATEGORIE SONORE (SF2)", "Synth Lead & Solisti",      "Square, Saw, Cowsynth, Polysynth" },
+            { "ins-cat-11", "CATEGORIE SONORE (SF2)", "Synth Pad & Atmosfere",     "Sweep, Crystal, Bowed Glass, Space" },
+            { "ins-cat-12", "CATEGORIE SONORE (SF2)", "Batterie & Percussioni",    "Kit Studio, TR-808, Brush, Cajon, Timpani" },
+            { "ins-cat-13", "SPERIMENTALI (SF2)",     "Sperimentali Acustici",    "Piano Preparato, Vibrafono ad Arco, Incudine" },
+            { "ins-cat-14", "SPERIMENTALI (SF2)",     "Sperimentali Synth & Glitch", "Cyborg Noise, Glitch, Squidotron, SFX" }
+        };
+        for (int i = 0; i < 14; ++i)
+        {
+            instrumentCatalog.push_back({
+                kFallback[i].id, kFallback[i].folder, kFallback[i].name, "MiMO SF2",
+                kFallback[i].sub, juce::Colour(kCategoryColours[static_cast<size_t>(i)]), false, false, {}
+            });
+        }
+    }
+
+    // Sintesi Fisica & Drum DSP Legacy (Faust / DaisySP)
+    instrumentCatalog.push_back({
+        "ins-felt-piano", "SINTESI FISICA & DRUM DSP", "Warm Felt Piano", "Faust",
+        "Pianoforte Verticale Intimo con Smorzamento in Feltro", colInstKeys.darker(0.06f), false, false,
+        { { "b0", "Stadio Uscita", "Controlla il livello d'uscita principale del pianoforte", colInstKeys, false, { 260.0f, 150.0f },
+            { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } },
+          { "b1", "Corde & Martelletti", "Modella l'attacco in feltro e il decadimento armonico", colInstSynth, false, { 540.0f, 150.0f },
+            { { "cutoff", "Cutoff", 200.0f, 12000.0f, 3600.0f, 3600.0f, " Hz", true },
+              { "decay",  "Decay",  0.08f, 4.2f, 1.35f, 1.35f, " s", true } } } }
+    });
+    instrumentCatalog.push_back({
+        "ins-synth-va", "SINTESI FISICA & DRUM DSP", "PolyBLEP Analog Synth", "Faust",
+        "Sintetizzatore Sottrattivo Dual-Oscillator Lead & Bass", colInstSynth.darker(0.06f), false, false,
+        { { "b0", "Inviluppo ADSR & VCA", "Controlla il Volume principale e la durata della nota", colInstSynth, false, { 260.0f, 150.0f },
+            { { "vol",   "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true },
+              { "decay", "Decay",  0.05f, 3.0f, 0.65f, 0.65f, " s", true } } },
+          { "b1", "Oscillatore & Filtro ZDF", "Genera onda PolyBLEP e filtra le alte frequenze", colInstPhys, false, { 560.0f, 150.0f },
+            { { "cutoff", "Cutoff",    40.0f, 14000.0f, 3200.0f, 3200.0f, " Hz", true },
+              { "res",    "Risonanza", 0.1f, 10.0f, 1.4f, 1.4f, "", true } } } }
+    });
+    instrumentCatalog.push_back({
+        "ins-theremin-3d", "SINTESI FISICA & DRUM DSP", "Spatial Theremin 3D", "Faust",
+        "Sintetizzatore Espressivo Vettoriale 3D con Glide", colInstSynth.brighter(0.08f), false, false,
+        { { "b0", "Antenna Volume", "Regola l'ampiezza continua del segnale d'uscita", colInstSynth, false, { 260.0f, 150.0f },
+            { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } },
+          { "b1", "Antenna Pitch & Glide", "Intona l'oscillatore con portamento fluido 3D", colInstPhys, false, { 540.0f, 150.0f },
+            { { "scale", "Scala", 0.0f, 5.0f, 1.0f, 1.0f, "", true },
+              { "decay", "Glide", 0.01f, 0.2f, 0.045f, 0.045f, " s", true } } } }
+    });
+    instrumentCatalog.push_back({
+        "ins-karplus-pluck", "SINTESI FISICA & DRUM DSP", "Kalimba & Acoustic Pluck", "Faust",
+        "Risuonatore a Guida d'Onda Karplus-Strong & Corde Pizzicate", colInstPhys, false, false,
+        { { "b0", "Cassa Armonica & Vol", "Amplifica la risonanza acustica del corpo", colInstPhys, false, { 260.0f, 150.0f },
+            { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } },
+          { "b1", "Guida d'Onda Corda", "Linea di ritardo Karplus-Strong per corde pizzicate", colInstSynth, false, { 540.0f, 150.0f },
+            { { "decay",  "Damping",    0.1f, 4.0f, 1.5f, 1.5f, " s", true },
+              { "cutoff", "Brilliance", 200.0f, 12000.0f, 4500.0f, 4500.0f, " Hz", true } } } }
+    });
+    instrumentCatalog.push_back({
+        "ins-drum-analog", "SINTESI FISICA & DRUM DSP", "Kit Percussioni Analogico", "Faust",
+        "5 Voci Discrete + Tendina Voci Singole (808, Snare, Hat...)", colInstDrum, false, false,
+        { { "b0", "Stadio Uscita & Drive", "Genera guadagno master e saturazione valvolare calda", colInstDrum, false, { 260.0f, 150.0f },
+            { { "vol",   "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true },
+              { "drive", "Drive",  0.0f, 100.0f, 20.0f, 20.0f, " %", false } } },
+          { "b1", "Sintesi Percussiva 5-Voci", "Sintetizza Kick, Snare, Clap, Hi-Hat e Tom analogici", colInstKeys, false, { 560.0f, 150.0f },
+            { { "pitch", "Pitch", -12.0f, 12.0f, 0.0f, 0.0f, " st", true },
+              { "decay", "Decay", 0.25f, 2.5f, 1.0f, 1.0f, " x", true } } } }
+    });
+    instrumentCatalog.push_back({
+        "ins-daisy-drum", "SINTESI FISICA & DRUM DSP", "Daisy DSP Percussion", "DaisySP",
+        "Plaits Physical Modeling Drum Voice (Kick, Snare, HiHat)", colInstDrum.brighter(0.06f), false, false,
+        { { "b0", "Stadio Uscita", "Controlla il volume d'uscita principale", colInstDrum, false, { 260.0f, 150.0f },
+            { { "vol",   "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } },
+          { "b1", "Sintesi Plaits Drum", "Modella intonazione, brillantezza e durata della percussione", colInstKeys, false, { 540.0f, 150.0f },
+            { { "pitch", "Pitch", -12.0f, 12.0f, 0.0f, 0.0f, " st", true },
+              { "decay", "Decay", 0.1f, 3.0f, 1.0f, 1.0f, " s", true } } } }
+    });
+
+    // Moduli B (15.1): Plugin Esterni VST3 (Strumenti)
+    {
+        auto& hostMgr = mimo::dsp::PluginHostManager::instance();
+        const juce::Colour colVstInst(0xFF4C72B0);
+        instrumentCatalog.push_back({
+            "ext-vst3-inst", "PLUGIN ESTERNI (VST3)", "VST3 Instrument Bridge", "VST3 Bridge",
+            "Carica synth/sampler .vst3 esterni con 4-8 Macro CV e GUI originale", colVstInst, false, false, {}
+        });
+        const auto extInsts = hostMgr.getKnownInstruments();
+        for (size_t i = 0; i < extInsts.size(); ++i)
+        {
+            const auto& d = extInsts[i];
+            instrumentCatalog.push_back({
+                "ext-vst3-inst-" + juce::String(static_cast<int>(i) + 1),
+                "PLUGIN ESTERNI (VST3)",
+                d.name,
+                "VST3 (" + d.vendor + ")",
+                "Strumento VST3 esterno • " + d.version,
+                colVstInst.brighter(0.10f),
+                false, false, {}, {}, d.identifier, d.fileOrIdentifier
+            });
+        }
+    }
 
     // Fase 11.1: Utility & Controllo -> Famiglia Ocra / Bronzo / Ambra Dorata (dal più scuro al più chiaro)
     const juce::Colour colUtilTrack = juce::Colour(0xFF8C583A); // Bronzo Scuro (Tracce & Clock)
@@ -58,20 +196,110 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
     const juce::Colour colUtilLfo   = juce::Colour(0xFF9A6644); // Marrone/Ocra LFO CV (fedele allo screenshot)
 
     utilityCatalog = {
-        { "track-node",                 "Composizione & Tracce", "Traccia Canzone / Pattern",     "Faust", "Hub Strumenti Rinominabile con Sequencer 8-Step Integrato",   colUtilTrack, false, false, {} },
-        { "node-submaster",             "Composizione & Tracce", "Sub-Master Canzone",            "Faust", "Mixer di Sezione Stereo con Volume, Mute e Pan",             colUtilTrack.brighter(0.08f), false, false, {} },
-        { "ut-looper-tape",             "Looper & Performance",  "Analog Tape Looper",            "Faust", "Registratore Magnetico a Bobine Rotanti (Rec/Play/Dub/Rev)", colUtilLoop,  false, false, {} },
-        { "util-circle-sequencer",      "Sequencer & Ritmo",     "Sequencer Circolare Radiale",   "Faust", "4 Anelli Poliritmici Concentrici con Lancetta e Trigger Out",colUtilSeq.darker(0.05f), false, false, {} },
-        { "util-drum-grid-sequencer",   "Sequencer & Ritmo",     "Drum Sequencer a Griglia",      "Faust", "16 Step Drum Machine con 4 Tracce Indipendenti",             colUtilSeq,   false, false, {} },
-        { "util-step-sequencer",        "Sequencer & Ritmo",     "Step Sequencer 8/16",           "Faust", "Sequencer Melodico e Ritmico a 8/16 Step con Swing & Gate",  colUtilSeq.brighter(0.06f), false, false, {} },
-        { "util-piano-roll",            "Sequencer & Ritmo",     "Piano Roll Libero",             "Faust", "Canvas Melodico a 16 Step con Tasti e Pitch CV",             colUtilSeq.brighter(0.12f), false, false, {} },
-        { "util-arpeggiator",           "Sequencer & Ritmo",     "Arpeggiatore Espressivo",       "Faust", "Arpeggiatore Sincronizzato (Up, Down, Up/Down, Random)",     colUtilSeq.brighter(0.18f), false, false, {} },
-        { "util-chord-generator",       "Armonia & Accordi",     "Chord Machine Polifonica",      "Faust", "Generatore di Accordi a 4 Voci (Maj7, Min7, Dom7, Sus4)",    colUtilHarm,  false, false, {} },
-        { "util-master-clock",          "Clock & Trasporto",     "Master Clock & Tap Tempo",      "Faust", "Generatore BPM Globale con Divisioni 1x, 2x, 4x e Sync",     colUtilTrack.brighter(0.06f), false, false, {} },
-        { "ut-scale-lock",              "Armonia & Accordi",     "Smart Scale Quantizer",         "Faust", "Quantizzatore Intonazione CV in Tempo Reale su Scale Modali",colUtilHarm.brighter(0.10f), false, false, {} },
-        { "mod-env-follower",           "Modulatori CV",         "Dynamic Envelope Follower",     "Faust", "Estrattore d'Inviluppo Dinamico Audio-to-CV (Peak & RMS)",   colUtilLfo.brighter(0.08f),  false, false, {} },
-        { "mod-lfo-poly",               "Modulatori CV",         "LFO Multi-Onda",                "Faust", "Oscillatore LFO Multi-Forma d'Onda (Sin, Tri, Saw, S&H)",    colUtilLfo,   false, false, {} }
+        { "buddy-bpm",                  "Buddy Companion",       "Buddy Master BPM",              "DSP",     "Controllo Tempo BPM con Potenziometro, Schermo LCD e Frecce", MiMOLookAndFeel::crayonOchre, false, false,
+          { { "b0", "Controllo BPM", "Regola il tempo principale da 30 a 300 BPM", MiMOLookAndFeel::crayonOchre, false, { 250.0f, 150.0f },
+              { { "bpm", "BPM", 30.0f, 300.0f, 120.0f, 120.0f, " BPM", true } } } }, "Buddy Companion" },
+        { "buddy-steps",                "Buddy Companion",       "Buddy Master Steps",            "DSP",     "Controllo Numero Step Sequencer con Potenziometro ed LCD", MiMOLookAndFeel::crayonLilac, false, false,
+          { { "b0", "Controllo Step", "Regola il numero di passi della sequenza da 1 a 64", MiMOLookAndFeel::crayonLilac, false, { 250.0f, 150.0f },
+              { { "steps", "STEPS", 1.0f, 64.0f, 16.0f, 16.0f, " STEPS", false } } } }, "Buddy Companion" },
+        { "buddy-chord",                "Buddy Companion",       "Buddy Accordo",                 "DSP",     "Controllo Tonica e Tipo di Accordo con Pin Verde Sync", juce::Colour(0xFF34A853), false, false,
+          { { "b0", "Controllo Accordo", "Seleziona Tonica (C..B) e Tipo Accordo", juce::Colour(0xFF34A853), false, { 250.0f, 150.0f },
+              { { "root", "NOTA", 0.0f, 11.0f, 0.0f, 0.0f, "", true },
+                { "type", "TIPO", 0.0f, 7.0f, 0.0f, 0.0f, "", false } } } }, "Buddy Companion" },
+        { "buddy-math",                 "Buddy Math & CV",       "Buddy Math (Blender Style)",    "Math",    "Operazioni Matematiche CV (+, -, *, /, Invert, Min, Max, Clamp)", MiMOLookAndFeel::crayonCyan, false, false,
+          { { "b0", "Calcoli & Operandi", "Seleziona Operazione ed imposta il Valore B manuale se non collegato", MiMOLookAndFeel::crayonCyan, false, { 250.0f, 150.0f },
+              { { "op", "MODO", 0.0f, 9.0f, 0.0f, 0.0f, "", false },
+                { "b",  "VAL B", 0.0f, 1.0f, 1.0f, 1.0f, "", true } } } }, "Buddy Companion" },
+        { "buddy-invert",               "Buddy Math & CV",       "Buddy Inverti Polarita",       "Math",    "Inverte Segnale CV o Fader (Unipolare 1-x o Bipolare -x)", MiMOLookAndFeel::crayonPeach, false, false,
+          { { "b0", "Inversione Rapida", "Inverte la direzione della modulazione con 1 click", MiMOLookAndFeel::crayonPeach, false, { 250.0f, 150.0f },
+              { { "mode", "MODO", 0.0f, 1.0f, 0.0f, 0.0f, "", false } } } }, "Buddy Companion" },
+        { "buddy-number",               "Buddy Math & CV",       "Buddy Numero (Costante CV)",   "Math",    "Generatore numerico CV di precisione (manopola, tastiera e frecce +/-)", MiMOLookAndFeel::crayonCyan, false, false,
+          { { "b0", "Valore Numerico CV", "Regola con la manopola, digita da tastiera o usa le frecce", MiMOLookAndFeel::crayonCyan, false, { 200.0f, 193.0f },
+              { { "val", "VAL", 0.0f, 1.0f, 0.5f, 0.5f, "", true } } } }, "Buddy Companion" },
+        { "buddy-grids",                "Buddy Companion",       "Grids Topographic Drummer",     "Mutable", juce::CharPointer_UTF8("Pattern Drum Organico 2D con X/Y, Densità e Caos (BD/SD/HH)"), colUtilSeq.darker(0.08f), false, false,
+          { { "b0", "Stadio Uscita & BPM", "Regola il volume master e il tempo BPM", colUtilSeq, false, { 250.0f, 150.0f },
+              { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true },
+                { "bpm", "BPM", 40.0f, 240.0f, 120.0f, 120.0f, "", true } } },
+            { "b1", "Mappa Topografica & Timbro", juce::CharPointer_UTF8("Sposta il cursore nella mappa 2D e modula densità, timbro e decay"), colUtilHarm, false, { 550.0f, 150.0f },
+              { { "map_x",   "Mappa X", 0.0f, 100.0f, 35.0f, 35.0f, " %", true },
+                { "map_y",   "Mappa Y", 0.0f, 100.0f, 40.0f, 40.0f, " %", true },
+                { "density", juce::CharPointer_UTF8("Densità"), 0.0f, 100.0f, 65.0f, 65.0f, " %", true },
+                { "chaos",   "Caos",    0.0f, 100.0f, 15.0f, 15.0f, " %", true },
+                { "tone",    "Timbro",  0.0f, 100.0f, 50.0f, 50.0f, " %", true },
+                { "decay",   "Decay",   10.0f, 100.0f, 55.0f, 55.0f, " %", true } } } }, "Buddy Companion" },
+        { "buddy-marbles",              "Buddy Companion",       "Marbles Melodic Companion",     "Mutable", juce::CharPointer_UTF8("Generatore Melodico con Registro Déjà Vu e Scale Modali"),     colUtilHarm.darker(0.04f), false, false,
+          { { "b0", "Stadio Uscita & BPM", "Regola il volume d'uscita e il clock rate", colUtilSeq, false, { 250.0f, 150.0f },
+              { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true },
+                { "bpm", "BPM", 40.0f, 240.0f, 120.0f, 120.0f, "", true } } },
+            { "b1", juce::CharPointer_UTF8("Déjà Vu & Timbro"), "Blocca il loop melodico e regola estensione, scala e timbro FM", colUtilHarm, false, { 550.0f, 150.0f },
+              { { "dejavu", juce::CharPointer_UTF8("Déjà Vu"), 0.0f, 100.0f, 85.0f, 85.0f, " %", true },
+                { "length", "Passi",   1.0f, 16.0f, 8.0f, 8.0f, "", true },
+                { "spread", "Ottave",  1.0f, 4.0f, 2.0f, 2.0f, "", true },
+                { "scale",  "Scala",   0.0f, 4.0f, 3.0f, 3.0f, "", true },
+                { "timbre", "Timbro",  0.0f, 100.0f, 45.0f, 45.0f, " %", true },
+                { "decay",  "Decay",   10.0f, 100.0f, 50.0f, 50.0f, " %", true } } } }, "Buddy Companion" },
+        { "buddy-stochas",              "Buddy Companion",       "Stochas Polyrhythmic Sequencer","Surge",   "Sequencer Probabilistico con Step Indipendenti e Swing",      colUtilSeq.brighter(0.04f), false, false,
+          { { "b0", "Stadio Uscita & BPM", juce::CharPointer_UTF8("Controlla il volume d'uscita e la velocità di riproduzione"), colUtilSeq, false, { 250.0f, 150.0f },
+              { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true },
+                { "bpm", "BPM", 40.0f, 240.0f, 120.0f, 120.0f, "", true } } },
+            { "b1", "Controllo Poliritmico & Filtro", juce::CharPointer_UTF8("Lunghezza sequenza, probabilità, swing, filtro e decay"), colUtilHarm, false, { 550.0f, 150.0f },
+              { { "steps",  "Passi",   1.0f, 16.0f, 16.0f, 16.0f, "", true },
+                { "prob",   "Probab.", 0.0f, 100.0f, 85.0f, 85.0f, " %", true },
+                { "swing",  "Swing",   0.0f, 100.0f, 15.0f, 15.0f, " %", true },
+                { "cutoff", "Filtro",  150.0f, 8000.0f, 2400.0f, 2400.0f, " Hz", true },
+                { "decay",  "Decay",   10.0f, 100.0f, 50.0f, 50.0f, " %", true } } } }, "Buddy Companion" },
+        { "buddy-parsimonious",         "Buddy Companion",       "Parsimonious Chord Machine",    "NeoRiem", "Conduzione Voci Armonica Fluida senza Salti Paralleli",      colUtilHarm.brighter(0.08f), false, false,
+          { { "b0", "Stadio Uscita & BPM", "Controlla il livello generale e la cadenza degli accordi", colUtilHarm, false, { 250.0f, 150.0f },
+              { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true },
+                { "bpm", "BPM", 40.0f, 240.0f, 120.0f, 120.0f, "", true } } },
+            { "b1", "Armonia & Parsimonia", juce::CharPointer_UTF8("Regola la fluidità della conduzione voci, lo stile, il voicing e il colore"), colUtilSeq, false, { 550.0f, 150.0f },
+              { { "motion", juce::CharPointer_UTF8("Fluidità"), 0.0f, 100.0f, 90.0f, 90.0f, " %", true },
+                { "type",   "Stile",   0.0f, 3.0f, 1.0f, 1.0f, "", true },
+                { "spread", "Voicing", 0.0f, 2.0f, 0.0f, 0.0f, "", true },
+                { "tone",   "Colore",  0.0f, 100.0f, 45.0f, 45.0f, " %", true } } } }, "Buddy Companion" },
+        { "util-circle-sequencer",      "Sequencer & Ritmo",     "Sequencer Circolare Radiale",   "DSP",     "4 Anelli Poliritmici Concentrici con Lancetta e Trigger Out",colUtilSeq.darker(0.05f), false, false, {}, "Sequencer & Ritmo" },
+        { "util-drum-grid-sequencer",   "Sequencer & Ritmo",     "Drum Sequencer a Griglia",      "DSP",     "16 Step Drum Machine con 4 Tracce Indipendenti",             colUtilSeq,   false, false, {}, "Sequencer & Ritmo" },
+        { "util-step-sequencer",        "Sequencer & Ritmo",     "Step Sequencer 8/16",           "DSP",     "Sequencer Melodico e Ritmico a 8/16 Step con Swing & Gate",  colUtilSeq.brighter(0.06f), false, false, {}, "Sequencer & Ritmo" },
+        { "util-piano-roll",            "Sequencer & Ritmo",     "Piano Roll Libero",             "DSP",     "Canvas Melodico a 16 Step con Tasti e Pitch CV",             colUtilSeq.brighter(0.12f), false, false, {}, "Sequencer & Ritmo" },
+        { "util-arpeggiator",           "Sequencer & Ritmo",     "Arpeggiatore Espressivo",       "DSP",     "Arpeggiatore Sincronizzato (Up, Down, Up/Down, Random)",     colUtilSeq.brighter(0.18f), false, false, {}, "Sequencer & Ritmo" },
+        { "util-chord-generator",       "Armonia & Accordi",     "Chord Machine & Harmonizer",    "DSP",     "Generatore / Armonizzatore Accordi a 4 Voci (MIDI In/Out)",  colUtilHarm,  false, false, {}, "Armonia & Modulatori" },
+        { "ut-scale-lock",              "Armonia & Accordi",     "Smart Scale Quantizer",         "Bespoke", "Quantizzatore Intonazione CV & MIDI su Scale Modali",        colUtilHarm.brighter(0.10f), false, false, {}, "Armonia & Modulatori" },
+        { "util-harmonic-brain",        "Armonia & Accordi",     "Harmonic Brain (Helio)",        "DSP",     "Analisi Tonale Krumhansl-Schmuckler & 4 Accordi Consigliati",colUtilHarm.brighter(0.18f), false, false, {}, "Armonia & Modulatori" },
+        { "util-clocked-master",        "Sequencer & Ritmo",     "Clock Divider (3 Canali)",      "DSP",     "Divisore Clock Sample-Accurate a 3 Uscite, Swing & Tap",     MiMOLookAndFeel::crayonOchre, false, false, {}, "Sequencer & Ritmo" },
+        { "mod-env-follower",           "Modulatori CV",         "Dynamic Envelope Follower",     "DSP",     "Estrattore d'Inviluppo Dinamico Audio-to-CV (Peak & RMS)",   colUtilLfo.brighter(0.08f),  false, false, {}, "Armonia & Modulatori" },
+        { "mod-lfo-poly",               "Modulatori CV",         "LFO Multi-Onda",                "DSP",     "Oscillatore LFO Multi-Forma d'Onda (Sin, Tri, Saw, S&H)",    colUtilLfo,   false, false, {}, "Armonia & Modulatori" },
+        { "util-phrase-director",       "Composizione & Tracce", "Phrase-Seq Song Director",      "DSP",     "Regia Struttura Brano a Blocchi con Cambio Scene Automatico",MiMOLookAndFeel::crayonSage,  false, false, {}, "Tracce & Canzone" },
+        { "node-song-mixer",            "Composizione & Tracce", "Song Part Mixer",               "DSP",     "Mixer Multi-Traccia con Espansione Sezioni [+] [-]",         colUtilTrack.brighter(0.08f), false, false, {}, "Tracce & Canzone" },
+        { "track-node",                 "Composizione & Tracce", "Traccia Canzone / Pattern",     "DSP",     "Hub Strumenti Rinominabile con Sequencer 8-Step Integrato",   colUtilTrack, false, false, {}, "Tracce & Canzone" },
+        { "ut-looper-tape",             "Looper & Performance",  "Analog Tape Looper",            "DSP",     "Registratore Magnetico a Bobine Rotanti (Rec/Play/Dub/Rev)", colUtilLoop,  false, false, {}, "Tracce & Canzone" },
+        { "ext-lua-script",             "Scripting Lua (MIT)",   "Lua 5.4 Sandbox Node",          "Lua",   "Carica o scrivi script Lua real-time per Trigger, MIDI e CV", MiMOLookAndFeel::crayonOchre, false, false, {}, "Moduli Community (Lua)" }
     };
+
+    // Popolamento automatico script .lua della Community (bundled + cartella CommunityPacks/scripts)
+    {
+        auto addLuaDir = [&](const juce::File& dir, const juce::String& tag, int& idxCounter)
+        {
+            if (!dir.isDirectory()) return;
+            for (const auto& f : dir.findChildFiles(juce::File::findFiles, false, "*.lua"))
+            {
+                juce::String sName, sAuthor, sLic, sMode;
+                mimo::data::CommunityMarketplace::parseLuaMetadata(f.loadFileAsString(), sName, sAuthor, sLic, sMode);
+                if (sName.isEmpty()) sName = f.getFileNameWithoutExtension();
+                utilityCatalog.push_back({
+                    "ext-lua-" + juce::String(idxCounter++),
+                    "Scripting Lua (MIT)",
+                    sName,
+                    "Lua 5.4 (" + (sMode.isNotEmpty() ? sMode : "custom") + ")",
+                    (sAuthor.isNotEmpty() ? (sAuthor + " • ") : "") + tag,
+                    MiMOLookAndFeel::crayonOchre.brighter(0.08f),
+                    false, false, {}, "Moduli Community (Lua)", {}, {}, f.getFullPathName()
+                });
+            }
+        };
+        int luaIdx = 1;
+        addLuaDir(mimo::data::CommunityMarketplace::findResourcesDirectory().getChildFile("community_scripts"), "Script Base MIT", luaIdx);
+        addLuaDir(mimo::data::CommunityMarketplace::getCommunityPacksDirectory().getChildFile("scripts"), "Pack Locale .lua", luaIdx);
+    }
 
     effectCatalog.clear();
 
@@ -87,19 +315,21 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
     {
         CatalogItem filtro;
         filtro.id = "fx-filtro-svf";
-        filtro.category = "Filters & EQ";
+        filtro.category = "Filtri & EQ";
         filtro.name = "ZDF State Variable Filter";
         filtro.engine = "Faust";
         filtro.hint = "12dB/oct Zero-Delay Feedback Resonant Filter";
         filtro.colour = colFxFilterDark;
         filtro.isEffect = true;
         filtro.templateBlocks = {
-            { "b0", "Stadio Uscita & Mix", "Controlla il Volume principale (1° knob) e il bilanciamento Dry/Wet", colFxMod, false, { 250.0f, 155.0f },
+            { "b0", "Stadio Uscita & Mix", juce::CharPointer_UTF8("Controlla il Volume principale (1° knob) e il bilanciamento Dry/Wet"), colFxMod, false, { 250.0f, 155.0f },
               { { "vol", "Volume", 0.0f, 150.0f, 100.0f, 100.0f, " %", true },
                 { "mix", "Mix",    0.0f, 100.0f, 100.0f, 100.0f, " %", true } } },
             { "b1", "Filtro SVF ZDF 12dB", "Taglia le frequenze sopra il Cutoff con risonanza analogica", colFxFilterDark, false, { 550.0f, 155.0f },
-              { { "cutoff", "Cutoff",    20.0f, 18000.0f, 1800.0f, 1800.0f, " Hz", true },
-                { "res",    "Risonanza", 0.1f, 10.0f, 1.4f, 1.4f, "", true } } }
+              { { "cutoff",    "Cutoff",    20.0f, 18000.0f, 1800.0f, 1800.0f, " Hz", true },
+                { "res",       "Risonanza", 0.1f, 10.0f, 1.4f, 1.4f, "", true },
+                { "mode",      "Modo",      0.0f, 2.0f, 0.0f, 0.0f, "", true },
+                { "mod_wheel", "Mod Wheel", 0.0f, 100.0f, 0.0f, 0.0f, " %", true } } }
         };
         effectCatalog.push_back(filtro);
     }
@@ -107,20 +337,21 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
     {
         CatalogItem moog;
         moog.id = "fx-moog-ladder";
-        moog.category = "Filters & EQ";
+        moog.category = "Filtri & EQ";
         moog.name = "Transistor Ladder Filter 24dB";
         moog.engine = "Faust";
         moog.hint = "Vintage 4-Pole 24dB Moog Ladder with Transistor Drive";
         moog.colour = colFxFilterMid;
         moog.isEffect = true;
         moog.templateBlocks = {
-            { "b0", "Uscita, Drive & Mix", "Regola il Volume (1° knob), la saturazione e il Mix", colFxDrive, false, { 250.0f, 155.0f },
+            { "b0", "Uscita, Drive & Mix", juce::CharPointer_UTF8("Regola il Volume (1° knob), la saturazione e il Mix"), colFxDrive, false, { 250.0f, 155.0f },
               { { "vol",   "Volume", 0.0f, 150.0f, 100.0f, 100.0f, " %", true },
                 { "drive", "Drive",  0.0f, 24.0f, 6.0f, 6.0f, " dB", true },
-                { "mix",   "Mix",    0.0f, 100.0f, 100.0f, 100.0f, " %", false } } },
+                { "mix",   "Mix",    0.0f, 100.0f, 100.0f, 100.0f, " %", true } } },
             { "b1", "Moog Ladder 4-Poli", "Filtro passa-basso 24dB/oct con stadi a transistor tanh", colFxFilterMid, false, { 560.0f, 155.0f },
-              { { "cutoff", "Cutoff",    20.0f, 18000.0f, 1200.0f, 1200.0f, " Hz", true },
-                { "res",    "Risonanza", 0.0f, 100.0f, 45.0f, 45.0f, " %", true } } }
+              { { "cutoff",    "Cutoff",    20.0f, 18000.0f, 1200.0f, 1200.0f, " Hz", true },
+                { "res",       "Risonanza", 0.0f, 100.0f, 45.0f, 45.0f, " %", true },
+                { "mod_wheel", "Mod Wheel", 0.0f, 100.0f, 0.0f, 0.0f, " %", true } } }
         };
         effectCatalog.push_back(moog);
     }
@@ -128,14 +359,14 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
     {
         CatalogItem sat;
         sat.id = "fx-saturazione-soft";
-        sat.category = "Dynamics & Drive";
+        sat.category = "Dinamica & Saturazione";
         sat.name = "Tape Saturator & Overdrive";
         sat.engine = "Faust";
         sat.hint = "Warm Triode Tube & Tape Saturation";
         sat.colour = colFxDrive;
         sat.isEffect = true;
         sat.templateBlocks = {
-            { "b0", "Stadio Uscita & Mix", "Controlla il Volume d'uscita (1° knob) e il Mix parallelo", colFxMod, false, { 250.0f, 155.0f },
+            { "b0", "Stadio Uscita & Mix", juce::CharPointer_UTF8("Controlla il Volume d'uscita (1° knob) e il Mix parallelo"), colFxMod, false, { 250.0f, 155.0f },
               { { "vol", "Volume", 0.0f, 150.0f, 100.0f, 100.0f, " %", true },
                 { "mix", "Mix",    0.0f, 100.0f, 100.0f, 100.0f, " %", true } } },
             { "b1", "Saturatore a Nastro", "Aggiunge armoniche calde tramite distorsione morbida cubica", colFxDrive, false, { 550.0f, 155.0f },
@@ -146,16 +377,77 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
     }
 
     {
+        CatalogItem bc;
+        bc.id = "fx-bitcrush";
+        bc.category = "Dinamica & Saturazione";
+        bc.name = "Vintage Lofi Bitcrusher";
+        bc.engine = "Bespoke";
+        bc.hint = "Digital Resolution & Downsample Degradation";
+        bc.colour = colFxDrive.brighter(0.08f);
+        bc.isEffect = true;
+        bc.templateBlocks = {
+            { "b0", "Stadio Uscita & Mix", juce::CharPointer_UTF8("Controlla il Volume d'uscita (1° knob) e il Mix Dry/Wet"), colFxMod, false, { 250.0f, 155.0f },
+              { { "vol", "Volume", 0.0f, 150.0f, 100.0f, 100.0f, " %", true },
+                { "mix", "Mix",    0.0f, 100.0f, 100.0f, 100.0f, " %", true } } },
+            { "b1", "Crush & Downsample", juce::CharPointer_UTF8("Riduce la profondità in bit e la frequenza di campionamento"), colFxDrive, false, { 550.0f, 155.0f },
+              { { "crush",      "Crush",      0.0f, 100.0f, 35.0f, 35.0f, " %", true },
+                { "downsample", "Downsample", 0.0f, 100.0f, 15.0f, 15.0f, " %", true } } }
+        };
+        effectCatalog.push_back(bc);
+    }
+
+    {
+        CatalogItem at;
+        at.id = "fx-autotune";
+        at.category = "Pitch & Glitch";
+        at.name = "Vocal Auto-Pitch Correction";
+        at.engine = "DSP";
+        at.hint = "Real-Time Autotalent Scale Quantization & Hard-Tune";
+        at.colour = colFxMod.darker(0.05f);
+        at.isEffect = true;
+        at.templateBlocks = {
+            { "b0", "Stadio Uscita & Mix", juce::CharPointer_UTF8("Controlla il Volume principale (1° knob) e il Mix Dry/Wet"), colFxMod, false, { 250.0f, 155.0f },
+              { { "vol", "Volume", 0.0f, 150.0f, 100.0f, 100.0f, " %", true },
+                { "mix", "Mix",    0.0f, 100.0f, 100.0f, 100.0f, " %", true } } },
+            { "b1", "Intonazione Vocale", juce::CharPointer_UTF8("Velocità di correzione snap e quantizzazione su scala modale"), colFxDrive, false, { 550.0f, 155.0f },
+              { { "speed", juce::CharPointer_UTF8("Velocità"), 0.0f, 100.0f, 85.0f, 85.0f, " %", true },
+                { "scale", "Scala",    0.0f, 5.0f, 0.0f, 0.0f, "", true } } }
+        };
+        effectCatalog.push_back(at);
+    }
+
+    {
+        CatalogItem shuf;
+        shuf.id = "fx-shuffler";
+        shuf.category = "Pitch & Glitch";
+        shuf.name = "Buffer Shuffler & Beat Repeat";
+        shuf.engine = "DSP";
+        shuf.hint = "Bespoke Glitch Stutter, Slicing & Probabilistic Repeat";
+        shuf.colour = colFxSpace.darker(0.06f);
+        shuf.isEffect = true;
+        shuf.templateBlocks = {
+            { "b0", "Stadio Uscita & Mix", juce::CharPointer_UTF8("Regola il Volume principale (1° knob) e il bilanciamento Dry/Wet"), colFxMod, false, { 250.0f, 155.0f },
+              { { "vol", "Volume", 0.0f, 150.0f, 100.0f, 100.0f, " %", true },
+                { "mix", "Mix",    0.0f, 100.0f, 100.0f, 100.0f, " %", true } } },
+            { "b1", "Stutter & Griglia", juce::CharPointer_UTF8("Divisione temporale (1/4..1/32), ripetizioni e probabilità"), colFxSpace, false, { 550.0f, 155.0f },
+              { { "grid",    "Griglia", 0.0f, 3.0f, 2.0f, 2.0f, "", true },
+                { "repeats", "Ripetiz.",1.0f, 8.0f, 4.0f, 4.0f, " x", true },
+                { "chance",  "Probab.", 0.0f, 100.0f, 40.0f, 40.0f, " %", true } } }
+        };
+        effectCatalog.push_back(shuf);
+    }
+
+    {
         CatalogItem chorus;
         chorus.id = "fx-chorus-bbd";
-        chorus.category = "Modulation";
+        chorus.category = "Spazio & Modulazione";
         chorus.name = "BBD Stereo Ensemble Chorus";
         chorus.engine = "Faust";
         chorus.hint = "Bucket-Brigade Analog Chorus with Dual LFO";
         chorus.colour = colFxMod;
         chorus.isEffect = true;
         chorus.templateBlocks = {
-            { "b0", "Stadio Uscita & Mix", "Controlla il Volume principale (1° knob) e la profondità Mix", colFxSpace, false, { 250.0f, 155.0f },
+            { "b0", "Stadio Uscita & Mix", juce::CharPointer_UTF8("Controlla il Volume principale (1° knob) e la profondità Mix"), colFxSpace, false, { 250.0f, 155.0f },
               { { "vol", "Volume", 0.0f, 150.0f, 100.0f, 100.0f, " %", true },
                 { "mix", "Mix",    0.0f, 100.0f, 50.0f, 50.0f, " %", true } } },
             { "b1", "BBD Stereo Ensemble", "Modula il ritardo stereo con doppio oscillatore LFO", colFxMod, false, { 550.0f, 155.0f },
@@ -168,14 +460,14 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
     {
         CatalogItem delay;
         delay.id = "fx-eco-nastro";
-        delay.category = "Time & Space";
+        delay.category = "Spazio & Modulazione";
         delay.name = "Tape Echo & Ping-Pong Delay";
         delay.engine = "Faust";
         delay.hint = "Vintage Analogue Tape Delay with Flutter & Tone";
         delay.colour = colFxSpace;
         delay.isEffect = true;
         delay.templateBlocks = {
-            { "b0", "Stadio Uscita & Mix", "Controlla il Volume principale (1° knob) e il livello dell'eco", colFxMod, false, { 250.0f, 155.0f },
+            { "b0", "Stadio Uscita & Mix", juce::CharPointer_UTF8("Controlla il Volume principale (1° knob) e il livello dell'eco"), colFxMod, false, { 250.0f, 155.0f },
               { { "vol", "Volume", 0.0f, 150.0f, 100.0f, 100.0f, " %", true },
                 { "mix", "Mix",    0.0f, 100.0f, 35.0f, 35.0f, " %", true } } },
             { "b1", "Linea di Ritardo Nastro", "Ripete il suono nel tempo con filtro passa-basso nel feedback", colFxSpace, false, { 550.0f, 155.0f },
@@ -188,14 +480,14 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
     {
         CatalogItem rev;
         rev.id = "fx-riverbero-fdn";
-        rev.category = "Time & Space";
+        rev.category = "Spazio & Modulazione";
         rev.name = "Lush FDN Reverb";
         rev.engine = "Faust";
         rev.hint = "High-Density Feedback Delay Network Reverb";
         rev.colour = colFxReverb;
         rev.isEffect = true;
         rev.templateBlocks = {
-            { "b0", "Stadio Uscita & Mix", "Controlla il Volume principale (1° knob) e la quantità di riverbero", colFxMod, false, { 250.0f, 155.0f },
+            { "b0", "Stadio Uscita & Mix", juce::CharPointer_UTF8("Controlla il Volume principale (1° knob) e la quantità di riverbero"), colFxMod, false, { 250.0f, 155.0f },
               { { "vol", "Volume", 0.0f, 150.0f, 100.0f, 100.0f, " %", true },
                 { "mix", "Mix",    0.0f, 100.0f, 35.0f, 35.0f, " %", true } } },
             { "b1", "Rete Diffusione FDN", "Simula le riflessioni acustiche di una stanza o cattedrale", colFxReverb, false, { 550.0f, 155.0f },
@@ -204,13 +496,155 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         };
         effectCatalog.push_back(rev);
     }
+
+    {
+        CatalogItem ms20;
+        ms20.id = "fx-ms20-acid";
+        ms20.category = "Filtri & EQ";
+        ms20.name = "MS-20 Sallen-Key Acid Filter";
+        ms20.engine = "DSP";
+        ms20.hint = "Dual HP+LP Sallen-Key Filter with Asymmetric Diode Clip";
+        ms20.colour = colFxFilterDark.brighter(0.06f);
+        ms20.isEffect = true;
+        ms20.templateBlocks = {
+            { "b0", "MS-20 Acid", "Filtro aggressivo a diodi auto-oscillante", colFxFilterDark, false, { 250.0f, 155.0f },
+              { { "vol",       "Volume",    0.0f, 150.0f, 100.0f, 100.0f, " %", true },
+                { "mix",       "Mix",       0.0f, 100.0f, 100.0f, 100.0f, " %", true },
+                { "cutoff_lp", "Cutoff LP", 40.0f, 18000.0f, 2200.0f, 2200.0f, " Hz", true },
+                { "cutoff_hp", "Cutoff HP", 20.0f, 4000.0f, 80.0f, 80.0f, " Hz", true },
+                { "res",       "Peak/Res",  0.0f, 100.0f, 55.0f, 55.0f, " %", true },
+                { "drive",     "Diode Drv", 0.0f, 24.0f, 8.0f, 8.0f, " dB", true },
+                { "mod_wheel", "Mod Wheel", 0.0f, 100.0f, 0.0f, 0.0f, " %", true } } }
+        };
+        effectCatalog.push_back(ms20);
+    }
+
+    {
+        CatalogItem formant;
+        formant.id = "fx-formant-vowel";
+        formant.category = "Filtri & EQ";
+        formant.name = "Formant Vocal Vowel Filter";
+        formant.engine = "DSP";
+        formant.hint = "3-Band Parallel Vocal Formant Morph (A-E-I-O-U)";
+        formant.colour = colFxFilterMid.brighter(0.08f);
+        formant.isEffect = true;
+        formant.templateBlocks = {
+            { "b0", "Formant Vowel", "Trasforma il segnale in vocali cantate A-E-I-O-U", colFxFilterMid, false, { 250.0f, 155.0f },
+              { { "vol",       "Volume",    0.0f, 150.0f, 100.0f, 100.0f, " %", true },
+                { "mix",       "Mix",       0.0f, 100.0f, 100.0f, 100.0f, " %", true },
+                { "vowel",     "Vocale",    0.0f, 100.0f, 25.0f, 25.0f, " %", true },
+                { "shift",     "Shift",    -12.0f, 12.0f, 0.0f, 0.0f, " st", true },
+                { "res",       "Ris. Q",    2.0f, 25.0f, 10.0f, 10.0f, "", true },
+                { "drive",     "Drive",     0.0f, 18.0f, 4.0f, 4.0f, " dB", true },
+                { "mod_wheel", "Mod Wheel", 0.0f, 100.0f, 0.0f, 0.0f, " %", true } } }
+        };
+        effectCatalog.push_back(formant);
+    }
+
+    {
+        CatalogItem comb;
+        comb.id = "fx-comb-resonator";
+        comb.category = "Filtri & EQ";
+        comb.name = "Tuned Modal Comb Resonator";
+        comb.engine = "DSP";
+        comb.hint = "Rings-Style Tuned Waveguide & Metallic/String Resonator";
+        comb.colour = colFxSpace.darker(0.08f);
+        comb.isEffect = true;
+        comb.templateBlocks = {
+            { "b0", "Comb Resonator", "Risonatore modale accordato per corde e tubi", colFxSpace, false, { 250.0f, 155.0f },
+              { { "vol",       "Volume",    0.0f, 150.0f, 100.0f, 100.0f, " %", true },
+                { "mix",       "Mix",       0.0f, 100.0f, 75.0f, 75.0f, " %", true },
+                { "pitch",     "Pitch",     55.0f, 880.0f, 110.0f, 110.0f, " Hz", true },
+                { "decay",     "Decay",     0.0f, 99.0f, 82.0f, 82.0f, " %", true },
+                { "damp",      "Damping",   0.0f, 100.0f, 35.0f, 35.0f, " %", true },
+                { "structure", "Structure", 0.0f, 100.0f, 25.0f, 25.0f, " %", true },
+                { "mod_wheel", "Mod Wheel", 0.0f, 100.0f, 0.0f, 0.0f, " %", true } } }
+        };
+        effectCatalog.push_back(comb);
+    }
+
+    {
+        CatalogItem soap;
+        soap.id = "fx-soap-phaser";
+        soap.category = "Spazio & Modulazione";
+        soap.name = "Soap Resonant Allpass Phaser";
+        soap.engine = "Daisy";
+        soap.hint = "DaisySP Stereo Notch/Allpass Phaser with Quadrature LFO";
+        soap.colour = colFxMod.brighter(0.06f);
+        soap.isEffect = true;
+        soap.templateBlocks = {
+            { "b0", "Soap Phaser", "Phaser stereo risonante DaisySP a tacche mobili", colFxMod, false, { 250.0f, 155.0f },
+              { { "vol",   "Volume",   0.0f, 150.0f, 100.0f, 100.0f, " %", true },
+                { "mix",   "Mix",      0.0f, 100.0f, 70.0f, 70.0f, " %", true },
+                { "freq",  "Freq",     80.0f, 6000.0f, 850.0f, 850.0f, " Hz", true },
+                { "bw",    "Larghez.", 40.0f, 2000.0f, 350.0f, 350.0f, " Hz", true },
+                { "rate",  "LFO Rate", 0.05f, 8.0f, 0.6f, 0.6f, " Hz", true },
+                { "depth", "Depth",    0.0f, 100.0f, 75.0f, 75.0f, " %", true },
+                { "fb",    "Feedback", 0.0f, 90.0f, 45.0f, 45.0f, " %", true } } }
+        };
+        effectCatalog.push_back(soap);
+    }
+
+    {
+        CatalogItem tilt;
+        tilt.id = "fx-capacitor-tilt";
+        tilt.category = "Filtri & EQ";
+        tilt.name = "DJ Analog Tilt / Capacitor2";
+        tilt.engine = "DSP";
+        tilt.hint = "Bipolar DJ Sweep (LP <-> Flat <-> HP) with Capacitor Warmth";
+        tilt.colour = colFxFilterDark.brighter(0.12f);
+        tilt.isEffect = true;
+        tilt.templateBlocks = {
+            { "b0", "Capacitor Tilt", "Sweep bipolare DJ LP <-> Neutro <-> HP", colFxFilterDark, false, { 250.0f, 155.0f },
+              { { "vol",       "Volume",    0.0f, 150.0f, 100.0f, 100.0f, " %", true },
+                { "mix",       "Mix",       0.0f, 100.0f, 100.0f, 100.0f, " %", true },
+                { "tilt",      "Tilt",     -100.0f, 100.0f, 0.0f, 0.0f, " %", true },
+                { "res",       "Risonanza", 0.0f, 100.0f, 30.0f, 30.0f, " %", true },
+                { "drive",     "Warmth",    0.0f, 18.0f, 4.0f, 4.0f, " dB", true },
+                { "mod_wheel", "Mod Wheel", 0.0f, 100.0f, 0.0f, 0.0f, " %", true } } }
+        };
+        effectCatalog.push_back(tilt);
+    }
+
+    // Moduli B (15.1): Plugin Esterni VST3 (Effetti)
+    {
+        auto& hostMgr = mimo::dsp::PluginHostManager::instance();
+        const juce::Colour colVstFx(0xFF4F798C);
+
+        CatalogItem bridgeFx;
+        bridgeFx.id = "ext-vst3-fx";
+        bridgeFx.category = "Plugin Esterni (VST3)";
+        bridgeFx.name = "VST3 Effect Bridge";
+        bridgeFx.engine = "VST3 Bridge";
+        bridgeFx.hint = "Inserisci qualsiasi effetto .vst3 esterno in serie o su cavo";
+        bridgeFx.colour = colVstFx;
+        bridgeFx.isEffect = true;
+        effectCatalog.push_back(bridgeFx);
+
+        const auto extFxs = hostMgr.getKnownEffects();
+        for (size_t i = 0; i < extFxs.size(); ++i)
+        {
+            const auto& d = extFxs[i];
+            CatalogItem item;
+            item.id = "ext-vst3-fx-" + juce::String(static_cast<int>(i) + 1);
+            item.category = "Plugin Esterni (VST3)";
+            item.name = d.name;
+            item.engine = "VST3 (" + d.vendor + ")";
+            item.hint = "Effetto VST3 esterno • " + d.version;
+            item.colour = colVstFx.brighter(0.08f);
+            item.isEffect = true;
+            item.vst3PluginId = d.identifier;
+            item.vst3PluginPath = d.fileOrIdentifier;
+            effectCatalog.push_back(std::move(item));
+        }
+    }
 }
 
 std::vector<CatalogItem> PresetCatalog::getDrumSingleVoices()
 {
     auto makeDrumBlocks = [](const juce::String& name, juce::Colour col) -> std::vector<InnerFaustBlock> {
         return {
-            { "b0", "Stadio Uscita & Drive", "Regola il Volume (1° knob) e la saturazione transiente", col, false, { 260.0f, 150.0f },
+            { "b0", "Stadio Uscita & Drive", juce::CharPointer_UTF8("Regola il Volume (1° knob) e la saturazione transiente"), col, false, { 260.0f, 150.0f },
               { { "vol",   "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true },
                 { "drive", "Drive",  0.0f, 100.0f, 20.0f, 20.0f, " %", true } } },
             { "b1", name + " Sintesi", "Generatore timbrico risonante con controllo di intonazione e coda", col.brighter(0.12f), false, { 560.0f, 150.0f },
@@ -284,146 +718,55 @@ void PresetCatalog::initDefaultStudioGraph(std::vector<CanvasNode>& nodes,
     drum.subtitle = "1-5 Sensori Tattili Indipendenti";
     drum.portBadge = "P1";
     drum.pos = { -280.0f, 175.0f };
-    drum.size = { 265.0f, 255.0f };
+    drum.size = { 265.0f, 196.0f };
     drum.crayonColour = juce::Colour(0xFF4F647B);
     drum.modOutputs = {
         { "vel", "Velocity Dinamica", MiMOLookAndFeel::crayonCherry }
     };
+    static const char* defaultPadNames[] = { "Kick", "Snare", "Hi-Hat", "Tom" };
+    drum.outputGroups.clear();
+    for (int i = 0; i < 4; ++i)
+    {
+        NodeOutputGroup grp;
+        grp.id = "piezo_pad_" + juce::String(i + 1);
+        grp.name = "Pad " + juce::String(i + 1) + " (" + defaultPadNames[i] + ")";
+        grp.isExpanded = false;
+        grp.items = {
+            { "mod:piezo_vel_" + juce::String(i + 1), juce::CharPointer_UTF8("Velocità Dinamica"), MiMOLookAndFeel::crayonCherry, false, "(verso manopola)" },
+            { "audio:piezo_raw_" + juce::String(i + 1), "Audio RAW", MiMOLookAndFeel::crayonSage, false, "(audio puro piezo)" }
+        };
+        drum.outputGroups.push_back(grp);
+    }
+    drum.size.y = CanvasGeometry::getNodeCalculatedHeight(drum);
     nodes.push_back(drum);
 
-    // 3. Modulo Periferico P2: Modulo Occhio (Posizionato in basso sotto al connettore P2)
-    CanvasNode eye;
-    eye.id = "hw-eye";
-    eye.type = NodeType::HardwareModule;
-    eye.isIntegratedCamera = true;
-    eye.label = "Modulo Occhio";
-    eye.subtitle = "Tracking Mano 3D - 60 FPS";
-    eye.portBadge = "P2";
-    eye.pos = { 35.0f, 175.0f };
-    eye.size = { 255.0f, 380.0f };
-    eye.crayonColour = juce::Colour(0xFF5D7690);
-    {
-        NodeOutputGroup grpDxRoot;
-        grpDxRoot.id = "eye_dx";
-        grpDxRoot.name = "Mano Destra (DX)";
-        grpDxRoot.parentGroup = "";
-        grpDxRoot.isExpanded = true;
-
-        NodeOutputGroup grpDxPalm;
-        grpDxPalm.id = "eye_dx_palm";
-        grpDxPalm.name = "Palmo 3D";
-        grpDxPalm.parentGroup = "eye_dx";
-        grpDxPalm.isExpanded = true;
-        grpDxPalm.items = {
-            { "mod:dx_x",    "Posizione Orizz. X",  MiMOLookAndFeel::crayonCyan,   false, "(verso manopola)" },
-            { "mod:dx_y",    "Altezza Vert. Y",   MiMOLookAndFeel::crayonOchre,  false, "(verso manopola)" },
-            { "mod:dx_z",    "Distanza / Prof. Z",     MiMOLookAndFeel::crayonCherry, false, "(verso manopola)" },
-            { "mod:dx_fist", "Apertura / Pugno",   MiMOLookAndFeel::crayonSage,   false, "(verso manopola)" },
-            { "mod:dx_tilt", "Inclinazione Polso",   MiMOLookAndFeel::crayonPeach,  false, "(verso manopola)" }
-        };
-
-        NodeOutputGroup grpDxFingers;
-        grpDxFingers.id = "eye_dx_fingers";
-        grpDxFingers.name = "Dita & Falangi";
-        grpDxFingers.parentGroup = "eye_dx";
-        grpDxFingers.isExpanded = false;
-        grpDxFingers.items = {
-            { "mod:dx_thumb", "Chiusura Pollice",  MiMOLookAndFeel::crayonOchre,  false, "(verso manopola)" },
-            { "mod:dx_idx",   "Chiusura Indice",   MiMOLookAndFeel::crayonCyan,   false, "(verso manopola)" },
-            { "mod:dx_mid",   "Chiusura Medio",    MiMOLookAndFeel::crayonSage,   false, "(verso manopola)" },
-            { "mod:dx_rng",   "Chiusura Anulare",  MiMOLookAndFeel::crayonOchre,  false, "(verso manopola)" },
-            { "mod:dx_pky",   "Chiusura Mignolo",  MiMOLookAndFeel::crayonCherry, false, "(verso manopola)" }
-        };
-
-        NodeOutputGroup grpDxPinches;
-        grpDxPinches.id = "eye_dx_pinches";
-        grpDxPinches.name = "Trigger Pinch";
-        grpDxPinches.parentGroup = "eye_dx";
-        grpDxPinches.isExpanded = false;
-        grpDxPinches.items = {
-            { "trigger:dx_pinch_idx", "Pinch Indice",  juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
-            { "trigger:dx_pinch_mid", "Pinch Medio",   juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
-            { "trigger:dx_pinch_rng", "Pinch Anulare", juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
-            { "trigger:dx_pinch_pky", "Pinch Mignolo", juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" }
-        };
-
-        NodeOutputGroup grpSxRoot;
-        grpSxRoot.id = "eye_sx";
-        grpSxRoot.name = "Mano Sinistra (SX)";
-        grpSxRoot.parentGroup = "";
-        grpSxRoot.isExpanded = false;
-
-        NodeOutputGroup grpSxPalm;
-        grpSxPalm.id = "eye_sx_palm";
-        grpSxPalm.name = "Palmo 3D";
-        grpSxPalm.parentGroup = "eye_sx";
-        grpSxPalm.isExpanded = true;
-        grpSxPalm.items = {
-            { "mod:sx_x",    "Posizione Orizz. X",  MiMOLookAndFeel::crayonPeach,  false, "(verso manopola)" },
-            { "mod:sx_y",    "Altezza Vert. Y",   MiMOLookAndFeel::crayonPeach,  false, "(verso manopola)" },
-            { "mod:sx_z",    "Distanza / Prof. Z",     MiMOLookAndFeel::crayonPeach,  false, "(verso manopola)" },
-            { "mod:sx_fist", "Apertura / Pugno",   MiMOLookAndFeel::crayonPeach,  false, "(verso manopola)" },
-            { "mod:sx_tilt", "Inclinazione Polso",   MiMOLookAndFeel::crayonPeach,  false, "(verso manopola)" }
-        };
-
-        NodeOutputGroup grpSxFingers;
-        grpSxFingers.id = "eye_sx_fingers";
-        grpSxFingers.name = "Dita & Falangi";
-        grpSxFingers.parentGroup = "eye_sx";
-        grpSxFingers.isExpanded = false;
-        grpSxFingers.items = {
-            { "mod:sx_thumb", "Chiusura Pollice",  MiMOLookAndFeel::crayonPeach,  false, "(verso manopola)" },
-            { "mod:sx_idx",   "Chiusura Indice",   MiMOLookAndFeel::crayonPeach,  false, "(verso manopola)" },
-            { "mod:sx_mid",   "Chiusura Medio",    MiMOLookAndFeel::crayonPeach,  false, "(verso manopola)" },
-            { "mod:sx_rng",   "Chiusura Anulare",  MiMOLookAndFeel::crayonPeach,  false, "(verso manopola)" },
-            { "mod:sx_pky",   "Chiusura Mignolo",  MiMOLookAndFeel::crayonPeach,  false, "(verso manopola)" }
-        };
-
-        NodeOutputGroup grpSxPinches;
-        grpSxPinches.id = "eye_sx_pinches";
-        grpSxPinches.name = "Trigger Pinch";
-        grpSxPinches.parentGroup = "eye_sx";
-        grpSxPinches.isExpanded = false;
-        grpSxPinches.items = {
-            { "trigger:sx_pinch_idx", "Pinch Indice",  juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
-            { "trigger:sx_pinch_mid", "Pinch Medio",   juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
-            { "trigger:sx_pinch_rng", "Pinch Anulare", juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
-            { "trigger:sx_pinch_pky", "Pinch Mignolo", juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" }
-        };
-
-        eye.outputGroups = {
-            grpDxRoot, grpDxPalm, grpDxFingers, grpDxPinches,
-            grpSxRoot, grpSxPalm, grpSxFingers, grpSxPinches
-        };
-        eye.size.y = CanvasGeometry::getNodeCalculatedHeight(eye);
-    }
+    // 3. Modulo Periferico P2: Modulo Mani AI (Posizionato in basso sotto al connettore P2)
+    CanvasNode eye = CanvasGraphEditor::createVisionModuleNode("hw-eye", { 35.0f, 175.0f });
     nodes.push_back(eye);
 
-    // 4. Effetto Iniziale Nested: Filtro Naif
-    CanvasNode filtro;
-    if (!effectCatalog.empty())
-        filtro = CanvasGraphHelper::createFxNodeFromCatalog(effectCatalog[0], { 205.0f, -95.0f }, 1);
-    nodes.push_back(filtro);
-
-    // 5. Nodo Master Output
-    CanvasNode master;
-    master.id = "master";
-    master.type = NodeType::MasterOut;
-    master.label = "MASTER OUT";
-    master.subtitle = "ASIO - 64 campioni";
-    master.pos = { 525.0f, -80.0f };
-    master.size = { 165.0f, 155.0f };
-    master.crayonColour = MiMOLookAndFeel::crayonSage;
-    master.directParams = {
-        { "gain", "Master Vol", -48.0f, 6.0f, 0.0f, 0.0f, " dB", true }
+    // 4. Mixer Iniziale Multi-Traccia per Parti di Canzone (P.8) — allineato in alto con MiMO Core
+    CanvasNode mixerNode;
+    mixerNode.id = "song-mixer-1";
+    mixerNode.type = NodeType::SongMixer;
+    mixerNode.label = "Song Part Mixer";
+    mixerNode.subtitle = "Arrangiamento Canzone & Sommatore";
+    mixerNode.pos = { rockPi.pos.x + rockPi.size.x + 115.0f, rockPi.pos.y };
+    mixerNode.crayonColour = MiMOLookAndFeel::crayonSage;
+    mixerNode.hasInstrument = false;
+    MixerChannel openCh("Canale 1", 0.0f, 0.0f, 0.0f, 1.0f, false, false, 0.0f);
+    openCh.isAutoMimo = false;
+    openCh.inputPinId = "audio:ch1";
+    mixerNode.mixerChannels = { openCh };
+    mixerNode.size = { 10.0f + 1.0f * 92.0f + 4.0f + 86.0f + 12.0f, 496.0f };
+    mixerNode.directParams = {
+        { "vol", "Master Vol", 0.0f, 1.5f, 1.0f, 1.0f, "", true }
     };
-    nodes.push_back(master);
+    nodes.push_back(mixerNode);
 
     // Cavi audio iniziali a penna stilografica
-    cables.push_back({ "c-drum-pi", "hw-drum", "audio:out", "rockpi",   "audio:p1", false, MiMOLookAndFeel::fountainInk, {} });
-    cables.push_back({ "c-eye-pi",  "hw-eye",  "audio:out", "rockpi",   "audio:p2", false, MiMOLookAndFeel::fountainInk, {} });
-    cables.push_back({ "c-pi-fx",   "rockpi",  "audio:out", filtro.id,  "audio:in", false, MiMOLookAndFeel::fountainInk, {} });
-    cables.push_back({ "c-fx-mst",  filtro.id, "audio:out", "master",   "audio:in", false, MiMOLookAndFeel::fountainInk, {} });
+    cables.push_back({ "c-drum-pi", "hw-drum",     "audio:out", "rockpi",      "audio:p1",   false, MiMOLookAndFeel::fountainInk, {} });
+    cables.push_back({ "c-eye-pi",  "hw-eye",      "audio:out", "rockpi",      "audio:p2",   false, MiMOLookAndFeel::fountainInk, {} });
+    cables.push_back({ "c-pi-mix",  "rockpi",      "audio:out", mixerNode.id,  "audio:mimo", false, MiMOLookAndFeel::fountainInk, {} });
 
     for (auto& n : nodes)
     {

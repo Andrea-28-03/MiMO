@@ -28,6 +28,24 @@ public:
 
     static void paintPianoRollNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                    const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow);
+
+    static void paintBuddyBpmNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
+                                  const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow);
+
+    static void paintBuddyStepsNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
+                                    const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow);
+
+    static void paintBuddyChordNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
+                                    const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow);
+
+    static void paintBuddyMathNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
+                                   const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow);
+
+    static void paintBuddyInvertNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
+                                     const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow);
+
+    static void paintSongMixerNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
+                                   const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow);
 };
 
 } // namespace mimo

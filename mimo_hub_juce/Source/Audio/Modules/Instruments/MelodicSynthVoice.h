@@ -48,10 +48,32 @@ public:
 
     void trigger(int subVoice, float velocity) noexcept override
     {
-        // Scala pentatonica (C3, D3, E3, G3, A3, C4, D4, E4)
-        const float freqs[] = { 130.81f, 146.83f, 164.81f, 196.00f, 220.0f, 261.63f, 293.66f, 329.63f };
-        const float f = freqs[juce::jlimit(0, 7, subVoice % 8)];
+        float f = 220.0f;
+        if (hasCustomPitch && subVoice == 0)
+        {
+            f = customPitchHz;
+        }
+        else if (subVoice >= 0 && subVoice < 12 && hasCustomPitch)
+        {
+            f = customPitchHz;
+        }
+        else
+        {
+            // Scala pentatonica (C3, D3, E3, G3, A3, C4, D4, E4)
+            const float freqs[] = { 130.81f, 146.83f, 164.81f, 196.00f, 220.0f, 261.63f, 293.66f, 329.63f };
+            f = freqs[juce::jlimit(0, 7, subVoice % 8)];
+        }
         triggerNote(f, velocity, isSub);
+    }
+
+    void triggerMidiNote(int midiNote, float velocity) noexcept override
+    {
+        const int clamped = juce::jlimit(0, 127, midiNote);
+        targetMidiNote.store(clamped);
+        const float hz = 440.0f * std::pow(2.0f, (static_cast<float>(clamped) - 69.0f) / 12.0f);
+        customPitchHz = hz;
+        hasCustomPitch = true;
+        triggerNote(hz, velocity, isSub);
     }
 
     void triggerNote(float frequencyHz, float velocity, bool isSubBass = false) noexcept
@@ -81,7 +103,15 @@ public:
         {
             masterGain = v * 1.5f;
         }
-        else if (paramKey == "cutoff")
+        else if (paramKey == "pitch" || paramKey == "note" || paramKey == "freq" || paramKey == "cv:pitch" || paramKey == "midi:in")
+        {
+            customPitchHz = 65.41f * std::pow(2.0f, v * 4.0f); // 4 ottave da C2 (65.41 Hz) a C6 (1046.5 Hz)
+            hasCustomPitch = true;
+            targetFreq = customPitchHz;
+            if (!isSub)
+                freq = customPitchHz;
+        }
+        else if (paramKey == "cutoff" || paramKey == "tone")
         {
             macroCutoff = 60.0f * std::pow(250.0f, v); // 60 Hz .. 15000 Hz
         }
@@ -94,9 +124,13 @@ public:
             decayNormalized = v;
             updateEnvelope();
         }
-        else if (paramKey == "morph")
+        else if (paramKey == "morph" || paramKey == "wave")
         {
             morph = v;
+        }
+        else if (paramKey == "drive")
+        {
+            masterGain = std::max(masterGain, 0.8f + v * 0.7f);
         }
     }
 
@@ -218,6 +252,8 @@ private:
     float subPitchEnv = 0.0f;
     float feltHammerThud = 0.0f;
     float masterGain = 0.95f;
+    bool hasCustomPitch = false;
+    float customPitchHz = 220.0f;
 };
 
 } // namespace mimo::dsp

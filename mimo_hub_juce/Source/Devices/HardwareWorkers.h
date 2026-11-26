@@ -32,8 +32,9 @@ enum class CameraTrackingMode
 struct VideoSourceItem
 {
     juce::String label;
-    bool isSmartphone = false;
+    juce::String deviceName;
     int pcDeviceIdx = -1;
+    bool isVirtualOrPhone = false;
 };
 
 int scoreCameraDeviceName(const juce::String& name);
@@ -86,17 +87,20 @@ public:
 
     void setWanted(bool shouldRun);
     void requestReopen();
+    void requestRefreshDevices();
     void run() override;
 
 private:
     bool openDevice();
-    void generateSimulatedOpticalFrame(float phase);
+    void refreshDeviceListIfNeeded();
     void closeDevice();
 
     MainComponent& owner;
     std::unique_ptr<juce::CameraDevice> device;
     std::atomic<bool> wanted { false };
     std::atomic<int> reopenGen { 0 };
+    std::atomic<int> refreshGen { 0 };
+    int lastHandledRefreshGen { 0 };
 };
 
 } // namespace mimo

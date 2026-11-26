@@ -1,16 +1,155 @@
 #include "CanvasInteraction.h"
 #include "CanvasContextMenu.h"
+#include "CanvasStage14Modules.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
 #include "SidebarComponent.h"
 #include "BottomDock.h"
+#include "../Audio/Modules/Instruments/MiMOSoundBank.h"
 #include <algorithm>
 
 namespace mimo
 {
 
+juce::String CanvasInteraction::findAudioCapableNodeAt(MainComponent& comp, juce::Point<float> worldPt, const juce::String& excludeId)
+{
+    const auto allPins = comp.collectAllPins();
+    for (auto it = comp.nodes.rbegin(); it != comp.nodes.rend(); ++it)
+    {
+        const auto& n = *it;
+        if (n.id == excludeId || n.id == "master" || n.id == "master-out")
+            continue;
+        if (juce::Rectangle<float>(n.pos.x, n.pos.y, n.size.x, n.size.y).contains(worldPt))
+        {
+            for (const auto& p : allPins)
+            {
+                if (p.nodeId == n.id && p.shapeType == MiMOLookAndFeel::PinShapeType::AudioCircle && p.pinId.startsWith("audio:"))
+                    return n.id;
+            }
+        }
+    }
+    return {};
+}
+
+bool CanvasInteraction::autoConnectDroppedEffectToNode(MainComponent& comp, const juce::String& fxId, const juce::String& targetId)
+{
+    if (fxId.isEmpty() || targetId.isEmpty() || fxId == targetId)
+        return false;
+
+    CanvasNode* fxNode = nullptr;
+    CanvasNode* targetNode = nullptr;
+    for (auto& n : comp.nodes)
+    {
+        if (n.id == fxId) fxNode = &n;
+        else if (n.id == targetId) targetNode = &n;
+    }
+    if (fxNode == nullptr || targetNode == nullptr)
+        return false;
+
+    // Evita duplicati se già collegato direttamente
+    for (const auto& c : comp.cables)
+    {
+        if (!c.isModulation && !c.isTrigger && !c.isSync &&
+            ((c.sourceNodeId == targetId && c.targetNodeId == fxId) ||
+             (c.sourceNodeId == fxId && c.targetNodeId == targetId)))
+            return false;
+    }
+
+    const auto allPins = comp.collectAllPins();
+    juce::String targetAudioOutPin;
+    juce::String targetAudioInPin;
+    for (const auto& p : allPins)
+    {
+        if (p.nodeId != targetId || p.shapeType != MiMOLookAndFeel::PinShapeType::AudioCircle || !p.pinId.startsWith("audio:"))
+            continue;
+        if (p.isOutput && targetAudioOutPin.isEmpty())
+            targetAudioOutPin = p.pinId;
+        if (!p.isOutput && targetAudioInPin.isEmpty())
+            targetAudioInPin = p.pinId;
+    }
+
+    // Se rilasciato sopra un SongMixer: se ha canali liberi collega fx -> mixer:chN, altrimenti mixer:out -> fx
+    if (targetNode->type == NodeType::SongMixer)
+    {
+        juce::String freeChPin;
+        for (const auto& p : allPins)
+        {
+            if (p.nodeId == targetId && !p.isOutput && p.pinId.startsWith("audio:ch"))
+            {
+                bool taken = false;
+                for (const auto& c : comp.cables)
+                    if (c.targetNodeId == targetId && c.targetPinId == p.pinId) { taken = true; break; }
+                if (!taken) { freeChPin = p.pinId; break; }
+            }
+        }
+
+        if (freeChPin.isNotEmpty())
+        {
+            comp.cables.push_back({
+                "c-" + juce::String(juce::Time::getMillisecondCounter()) + "-" + juce::String(rand() % 1000),
+                fxId, "audio:out", targetId, freeChPin,
+                false, fxNode->crayonColour, {}, false, false
+            });
+            fxNode->pos = { targetNode->pos.x - fxNode->size.x - 28.0f, targetNode->pos.y };
+            fxNode->targetPos = fxNode->pos;
+            return true;
+        }
+        else if (targetAudioOutPin.isNotEmpty())
+        {
+            comp.cables.push_back({
+                "c-" + juce::String(juce::Time::getMillisecondCounter()) + "-" + juce::String(rand() % 1000),
+                targetId, targetAudioOutPin, fxId, "audio:in",
+                false, targetNode->crayonColour, {}, false, false
+            });
+            fxNode->pos = { targetNode->pos.x + targetNode->size.x + 28.0f, targetNode->pos.y };
+            fxNode->targetPos = fxNode->pos;
+            return true;
+        }
+        return false;
+    }
+
+    if (targetAudioOutPin.isNotEmpty())
+    {
+        // Splice automatico se il nodo target aveva già cavi audio in uscita!
+        for (auto& c : comp.cables)
+        {
+            if (c.sourceNodeId == targetId && !c.isModulation && !c.isTrigger && !c.isSync &&
+                c.sourcePinId == targetAudioOutPin && c.targetNodeId != fxId)
+            {
+                c.sourceNodeId = fxId;
+                c.sourcePinId = "audio:out";
+            }
+        }
+
+        comp.cables.push_back({
+            "c-" + juce::String(juce::Time::getMillisecondCounter()) + "-" + juce::String(rand() % 1000),
+            targetId, targetAudioOutPin, fxId, "audio:in",
+            false, targetNode->crayonColour, {}, false, false
+        });
+        fxNode->pos = { targetNode->pos.x + targetNode->size.x + 28.0f, targetNode->pos.y };
+        fxNode->targetPos = fxNode->pos;
+        return true;
+    }
+    else if (targetAudioInPin.isNotEmpty())
+    {
+        comp.cables.push_back({
+            "c-" + juce::String(juce::Time::getMillisecondCounter()) + "-" + juce::String(rand() % 1000),
+            fxId, "audio:out", targetId, targetAudioInPin,
+            false, fxNode->crayonColour, {}, false, false
+        });
+        fxNode->pos = { targetNode->pos.x - fxNode->size.x - 28.0f, targetNode->pos.y };
+        fxNode->targetPos = fxNode->pos;
+        return true;
+    }
+
+    return false;
+}
+
 void CanvasInteraction::autoConnectModuleToFirstFreeMimoPort(MainComponent& comp, const juce::String& sourceNodeId)
 {
+    if (sourceNodeId.startsWithIgnoreCase("hw-midi-keyboard") || sourceNodeId.startsWithIgnoreCase("hw-midi-controller"))
+        return;
+
     // Fase 12.1.1: Auto-Connessione Ordinata al Modulo MiMO Core (In 1..5 in ordine crescente)
     for (const auto& c : comp.cables)
     {
@@ -78,6 +217,73 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
         }
         comp.repaint();
     }
+    else if (comp.dragMode == MainComponent::DragMode::MoveGroup)
+    {
+        const auto worldPt = comp.screenToWorld(pt);
+        const auto delta = worldPt - comp.dragStartMouse;
+
+        for (auto& grp : comp.groups)
+        {
+            if (grp.id == comp.draggedGroupId)
+            {
+                grp.bounds.setPosition(comp.dragStartGroupBounds.getPosition() + delta);
+                for (const auto& nid : grp.nodeIds)
+                {
+                    auto itOffset = comp.dragStartNodeOffsets.find(nid);
+                    if (itOffset != comp.dragStartNodeOffsets.end())
+                    {
+                        for (auto& n : comp.nodes)
+                        {
+                            if (n.id == nid)
+                            {
+                                n.pos = itOffset->second + delta;
+                                n.targetPos = n.pos;
+                                n.isAnimatingPos = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+        }
+        comp.repaint();
+    }
+    else if (comp.dragMode == MainComponent::DragMode::ResizeGroup)
+    {
+        const auto worldPt = comp.screenToWorld(pt);
+        for (auto& grp : comp.groups)
+        {
+            if (grp.id == comp.draggedGroupId)
+            {
+                const float newW = std::max(120.0f, worldPt.x - grp.bounds.getX());
+                const float newH = std::max(80.0f, worldPt.y - grp.bounds.getY());
+                grp.bounds.setSize(newW, newH);
+                break;
+            }
+        }
+        comp.repaint();
+    }
+    else if (comp.dragMode == MainComponent::DragMode::ResizePhraseNode)
+    {
+        const auto worldPt = comp.screenToWorld(pt);
+        for (auto& n : comp.nodes)
+        {
+            if (n.id == comp.draggedNodeId && CanvasStage14Modules::isPhraseDirectorId(n.id))
+            {
+                const float newW = juce::jlimit(280.0f, 820.0f, worldPt.x - n.pos.x);
+                const int targetBlocks = juce::jlimit(2, dsp::PhraseDirectorNode::kMaxBlocks,
+                                                      juce::roundToInt((newW - 118.0f) / 86.0f));
+                if (targetBlocks != n.phraseBlockCount)
+                {
+                    comp.audioEngine.phraseAction(n.id, "setBlocks", targetBlocks);
+                    CanvasStage14Modules::syncPhraseNodeWidth(n, targetBlocks);
+                    comp.repaint();
+                }
+                break;
+            }
+        }
+    }
     else if (comp.dragMode == MainComponent::DragMode::LassoSelection)
     {
         comp.lassoCurrentWorld = comp.screenToWorld(pt);
@@ -106,6 +312,46 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
             comp.selectedNodeId = comp.selectedNodeIds.back();
         else
             comp.selectedNodeId.clear();
+
+        // Selezione box anche per i cavi (campionamento curva bezier tra i due pin)
+        const auto allPins = comp.collectAllPins();
+        auto findPinPos = [&](const juce::String& nid, const juce::String& pid, juce::Point<float>& outP, juce::Point<float>& outN) {
+            for (const auto& ph : allPins)
+                if (ph.nodeId == nid && ph.pinId == pid) { outP = ph.worldPos; outN = ph.normal; return true; }
+            return false;
+        };
+
+        for (const auto& c : comp.cables)
+        {
+            juce::Point<float> p1, p2, n1, n2;
+            bool hits = false;
+            if (findPinPos(c.sourceNodeId, c.sourcePinId, p1, n1) && findPinPos(c.targetNodeId, c.targetPinId, p2, n2))
+            {
+                const float dist = juce::jlimit(30.0f, 180.0f, p1.getDistanceFrom(p2) * 0.45f);
+                const auto cp1 = p1 + n1 * dist;
+                const auto cp2 = p2 + n2 * dist;
+                for (int s = 0; s <= 12; ++s)
+                {
+                    const float t = static_cast<float>(s) / 12.0f;
+                    const float u = 1.0f - t;
+                    const auto ptOnCurve = p1 * (u * u * u) + cp1 * (3.0f * u * u * t) + cp2 * (3.0f * u * t * t) + p2 * (t * t * t);
+                    if (lassoRect.contains(ptOnCurve)) { hits = true; break; }
+                }
+            }
+
+            if (hits)
+            {
+                if (std::find(comp.selectedCableIds.begin(), comp.selectedCableIds.end(), c.id) == comp.selectedCableIds.end())
+                    comp.selectedCableIds.push_back(c.id);
+            }
+            else if (!e.mods.isShiftDown())
+            {
+                auto it = std::find(comp.selectedCableIds.begin(), comp.selectedCableIds.end(), c.id);
+                if (it != comp.selectedCableIds.end())
+                    comp.selectedCableIds.erase(it);
+            }
+        }
+        comp.selectedCableId = comp.selectedCableIds.empty() ? juce::String() : comp.selectedCableIds.back();
 
         comp.repaint();
     }
@@ -141,8 +387,130 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
                             comp.appMasterVolume.store(g);
                         }
                         else
+                        {
                             comp.audioEngine.setModulation(n.id, p.key, newNorm);
+                            if (p.key == "bpm" && (n.id.startsWithIgnoreCase("buddy-bpm") ||
+                                                   CanvasStage14Modules::isClockedMasterId(n.id) ||
+                                                   CanvasStage14Modules::isPhraseDirectorId(n.id)))
+                            {
+                                comp.audioEngine.setNodeBpm(n.id, p.value);
+                                for (const auto& c : comp.cables)
+                                {
+                                    if (c.sourceNodeId == n.id && (c.sourcePinId == "sync:bpm" || c.sourcePinId.startsWith("sync:")))
+                                    {
+                                        comp.audioEngine.setNodeBpm(c.targetNodeId, p.value);
+                                        for (auto& tn : comp.nodes)
+                                        {
+                                            if (tn.id == c.targetNodeId)
+                                            {
+                                                for (auto& tp : tn.directParams) if (tp.key == "bpm") tp.value = p.value;
+                                                for (auto& tb : tn.innerBlocks) for (auto& tp : tb.params) if (tp.key == "bpm") tp.value = p.value;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            else if (n.id.startsWithIgnoreCase("buddy-steps") && p.key == "steps")
+                            {
+                                const int newSteps = juce::jlimit(1, 64, juce::roundToInt(p.value));
+                                comp.audioEngine.setNodeSteps(n.id, newSteps);
+                                for (const auto& c : comp.cables)
+                                {
+                                    if (c.sourceNodeId == n.id && (c.sourcePinId == "sync:steps" || c.sourcePinId.startsWith("sync:step")))
+                                    {
+                                        comp.audioEngine.setNodeSteps(c.targetNodeId, newSteps);
+                                        for (auto& tn : comp.nodes)
+                                        {
+                                            if (tn.id == c.targetNodeId)
+                                            {
+                                                for (auto& tp : tn.directParams) if (tp.key == "steps") tp.value = static_cast<float>(newSteps);
+                                                for (auto& tb : tn.innerBlocks) for (auto& tp : tb.params) if (tp.key == "steps") tp.value = static_cast<float>(newSteps);
+                                                CanvasGraphHelper::syncSequencerNodeWidthForSteps(tn, newSteps);
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            else if (n.id.startsWithIgnoreCase("buddy-chord") && (p.key == "root" || p.key == "type"))
+                            {
+                                int curRoot = 0, curType = 0;
+                                for (const auto& dp : n.directParams)
+                                {
+                                    if (dp.key == "root") curRoot = juce::jlimit(0, 11, juce::roundToInt(dp.value));
+                                    else if (dp.key == "type") curType = juce::jlimit(0, 7, juce::roundToInt(dp.value));
+                                }
+                                comp.audioEngine.setNodeChord(n.id, curRoot, curType);
+                            }
+                            else if (n.id.startsWithIgnoreCase("buddy-math") && (p.key == "b" || p.key == "op"))
+                            {
+                                comp.audioEngine.setModulation(n.id, p.key, (p.key == "b") ? p.value : p.value);
+                            }
+                            else if (n.id.startsWithIgnoreCase("buddy-invert") && p.key == "mode")
+                            {
+                                comp.audioEngine.setModulation(n.id, "mode", p.value);
+                            }
+                            else if (CanvasGraphHelper::supportsCt200ToneSelector(n) && (p.key == "program" || p.key == "bank"))
+                            {
+                                auto& bank = mimo::dsp::MiMOSoundBank::instance();
+                                if (p.key == "program")
+                                {
+                                    const int maxP = juce::jmax(1, juce::roundToInt(p.maxVal));
+                                    const int nextTone = juce::jlimit(1, maxP, juce::roundToInt(p.value));
+                                    comp.applyCt200ToneToNode(n.id, nextTone, false, false);
+                                }
+                                else if (p.key == "bank" && CanvasGraphHelper::getLockedCategoryId(n) == 0)
+                                {
+                                    if (bank.isAvailable())
+                                    {
+                                        const int maxCat = juce::jmax(1, bank.getCategoryCount());
+                                        const int nextCat = juce::jlimit(1, maxCat, juce::roundToInt(p.value));
+                                        if (nextCat - 1 != n.bankIndex)
+                                        {
+                                            if (const auto* cat = bank.findCategory(nextCat))
+                                            {
+                                                const int curCatId = n.bankIndex + 1;
+                                                const int curLocal = bank.toLocalIndex(curCatId, n.toneNumber > 0 ? n.toneNumber : 1);
+                                                const int clampedLocal = juce::jlimit(0, juce::jmax(0, static_cast<int>(cat->presets.size()) - 1), curLocal);
+                                                comp.applyCt200ToneToNode(n.id, cat->firstGlobalIndex + clampedLocal, false, false);
+                                            }
+                                        }
+                                    }
+                                    else
+                                    {
+                                        const int nextCat = juce::jlimit(1, 17, juce::roundToInt(p.value));
+                                        const auto& cat = mimo::dsp::ct200::getCategoryInfo(nextCat);
+                                        comp.applyCt200ToneToNode(n.id, cat.rangeStart, false, false);
+                                    }
+                                }
+                            }
+                        }
                         break;
+                    }
+                }
+            }
+            else if (comp.draggedBlockId == "mixer")
+            {
+                if (comp.draggedParamKey == "master")
+                {
+                    if (!n.directParams.empty())
+                        n.directParams[0].setFromNormalized(newNorm);
+                    comp.audioEngine.setModulation(n.id, "master", newNorm);
+                }
+                else if (comp.draggedParamKey.startsWith("ch"))
+                {
+                    const int chIdx = comp.draggedParamKey.substring(2).upToFirstOccurrenceOf(".", false, false).getIntValue() - 1;
+                    const juce::String sub = comp.draggedParamKey.fromFirstOccurrenceOf(".", false, false);
+                    if (chIdx >= 0 && chIdx < static_cast<int>(n.mixerChannels.size()))
+                    {
+                        auto& ch = n.mixerChannels[static_cast<size_t>(chIdx)];
+                        if (sub == "low")       ch.eqLow  = -18.0f + newNorm * 36.0f;
+                        else if (sub == "mid")  ch.eqMid  = -18.0f + newNorm * 36.0f;
+                        else if (sub == "high") ch.eqHigh = -18.0f + newNorm * 36.0f;
+                        else if (sub == "pan")  ch.pan    = -1.0f  + newNorm * 2.0f;
+                        else if (sub == "vol")  ch.volume = newNorm * 1.5f;
+                        comp.audioEngine.setModulation(n.id, comp.draggedParamKey, newNorm);
                     }
                 }
             }
@@ -171,21 +539,20 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
     {
         comp.cableCurrentWorld = comp.screenToWorld(pt);
 
-        // Snap magnetico verso la presa compatibile per tipo segnale
+        // Snap magnetico verso la presa compatibile per tipo segnale (regola unica condivisa)
+        PinHit sourcePin;
+        sourcePin.nodeId = comp.cableSourceNodeId;
+        sourcePin.pinId = comp.cableSourcePinId;
+        sourcePin.isOutput = comp.cableSourceIsOutput;
+        sourcePin.isMod = comp.cableSourceIsMod;
+        sourcePin.colour = comp.cableSourceColour;
+        sourcePin.shapeType = comp.cableSourceShape;
+
         const PinHit* snapPin = nullptr;
         float snapDist = 28.0f;
         for (const auto& pin : comp.collectAllPins())
         {
-            const bool validDir = (pin.isOutput != comp.cableSourceIsOutput);
-            const bool pinIsTrig = (pin.shapeType == MiMOLookAndFeel::PinShapeType::TriggerDiamond || pin.pinId.startsWith("trigger:") || pin.pinId.startsWith("inst:"));
-            const bool pinIsMidiIn = (pin.pinId == "midi:in");
-            bool typeCompatible = false;
-            if (comp.cableSourceIsMod) typeCompatible = pin.isMod || pinIsMidiIn;
-            else if (pin.isMod) typeCompatible = (comp.cableSourcePinId == "midi:in");
-            else if (comp.cableSourceIsTrigger) typeCompatible = pinIsTrig || pinIsMidiIn || pin.pinId == "audio:in";
-            else typeCompatible = (!pinIsTrig) || pin.pinId.startsWith("trigger:") || pinIsMidiIn;
-
-            if (validDir && pin.nodeId != comp.cableSourceNodeId && typeCompatible)
+            if (CanvasGeometry::arePinsCompatible(sourcePin, pin))
             {
                 const float d = pin.worldPos.getDistanceFrom(comp.cableCurrentWorld);
                 if (d <= snapDist)
@@ -213,7 +580,7 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
         else
         {
             comp.hoveredAudioCableId = comp.findAudioCableNear(worldPt, 45.0f);
-            comp.hoveredHwNodeId.clear();
+            comp.hoveredHwNodeId = findAudioCapableNodeAt(comp, worldPt, {});
         }
         comp.repaint();
     }
@@ -247,26 +614,32 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
 
 void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEvent& e)
 {
+    if (comp.virtualKeyboardActiveNote >= 0 && comp.virtualKeyboardActiveNodeId.isNotEmpty())
+    {
+        comp.audioEngine.triggerMidiFromSource(comp.virtualKeyboardActiveNodeId, comp.virtualKeyboardActiveNote, 0.0f, false);
+        comp.virtualKeyboardActiveNodeId.clear();
+        comp.virtualKeyboardActiveNote = -1;
+    }
+
     const auto pt = e.position;
     const auto worldPt = comp.screenToWorld(pt);
 
     if (comp.dragMode == MainComponent::DragMode::DrawCable)
     {
+        PinHit sourcePin;
+        sourcePin.nodeId = comp.cableSourceNodeId;
+        sourcePin.pinId = comp.cableSourcePinId;
+        sourcePin.isOutput = comp.cableSourceIsOutput;
+        sourcePin.isMod = comp.cableSourceIsMod;
+        sourcePin.colour = comp.cableSourceColour;
+        sourcePin.shapeType = comp.cableSourceShape;
+
         const PinHit* bestPin = nullptr;
         float bestDist = 32.0f;
         const auto allPins = comp.collectAllPins();
         for (const auto& pin : allPins)
         {
-            const bool validDir = (pin.isOutput != comp.cableSourceIsOutput);
-            const bool pinIsTrig = (pin.shapeType == MiMOLookAndFeel::PinShapeType::TriggerDiamond || pin.pinId.startsWith("trigger:") || pin.pinId.startsWith("inst:"));
-            const bool pinIsMidiIn = (pin.pinId == "midi:in");
-            bool typeCompatible = false;
-            if (comp.cableSourceIsMod) typeCompatible = pin.isMod || pinIsMidiIn;
-            else if (pin.isMod) typeCompatible = (comp.cableSourcePinId == "midi:in");
-            else if (comp.cableSourceIsTrigger) typeCompatible = pinIsTrig || pinIsMidiIn || pin.pinId == "audio:in";
-            else typeCompatible = (!pinIsTrig) || pin.pinId.startsWith("trigger:") || pinIsMidiIn;
-
-            if (validDir && pin.nodeId != comp.cableSourceNodeId && typeCompatible)
+            if (CanvasGeometry::arePinsCompatible(sourcePin, pin))
             {
                 const float dist = pin.worldPos.getDistanceFrom(worldPt);
                 if (dist <= bestDist)
@@ -284,10 +657,16 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
             auto srcPin  = comp.cableSourceIsOutput ? comp.cableSourcePinId  : pin.pinId;
             auto dstNode = comp.cableSourceIsOutput ? pin.nodeId        : comp.cableSourceNodeId;
             auto dstPin  = comp.cableSourceIsOutput ? pin.pinId         : comp.cableSourcePinId;
-            const bool isMod = comp.cableSourceIsMod || pin.isMod;
-            const bool isTrig = comp.cableSourceIsTrigger || (pin.shapeType == MiMOLookAndFeel::PinShapeType::TriggerDiamond || pin.pinId.startsWith("trigger:") || pin.pinId.startsWith("inst:"));
+            if (srcPin == "note:out") srcPin = "midi:out";
 
-            // Task 3.6: Topologia Hub MiMO (Rock Pi) - Reindirizza cavi fisici HW verso porte Rock Pi, mai a MasterOut
+            const bool isInstLink = srcPin.startsWith("inst:") || dstPin == "inst:in";
+            const bool isSync = (srcPin.startsWith("sync:") || dstPin.startsWith("sync:") || comp.cableSourceIsSync || pin.shapeType == MiMOLookAndFeel::PinShapeType::SyncSquare);
+            const bool isMidi = (srcPin == "midi:out" || dstPin == "midi:in" || pin.shapeType == MiMOLookAndFeel::PinShapeType::MidiPentagon || comp.cableSourceShape == MiMOLookAndFeel::PinShapeType::MidiPentagon);
+            const bool isMod = !isMidi && !isInstLink && !isSync && (comp.cableSourceIsMod || pin.isMod);
+            const bool isTrig = !isInstLink && !isSync && !isMidi && !isMod &&
+                                (comp.cableSourceIsTrigger || pin.shapeType == MiMOLookAndFeel::PinShapeType::TriggerDiamond || srcPin.startsWith("trigger:") || dstPin.startsWith("trigger:"));
+
+            // Task 3.6: Topologia Hub MiMO (Rock Pi) - Reindirizza cavi audio HW verso porte Rock Pi, mai a MasterOut
             bool isSrcHw = false;
             for (const auto& n : comp.nodes)
             {
@@ -298,7 +677,7 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                 }
             }
 
-            if (isSrcHw && !isMod && !isTrig)
+            if (isSrcHw && !isMod && !isTrig && !isSync && !isMidi && !isInstLink && srcPin.startsWith("audio:"))
             {
                 bool isDstMaster = false;
                 for (const auto& n : comp.nodes)
@@ -345,8 +724,33 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                 }
             }
 
-            juce::Colour cableCol = isTrig ? juce::Colour(0xFFFF7A18) : (isMod ? (comp.cableSourceIsOutput ? comp.cableSourceColour : pin.colour) : MiMOLookAndFeel::fountainInk);
-            if (!isMod && !isTrig)
+            juce::Colour cableCol = MiMOLookAndFeel::fountainInk;
+            if (isSync)
+            {
+                if (srcPin.startsWith("sync:step") || dstPin.startsWith("sync:step"))
+                    cableCol = MiMOLookAndFeel::crayonLilac;
+                else if (srcPin.startsWith("sync:chord") || dstPin.startsWith("sync:chord"))
+                    cableCol = juce::Colour(0xFF34A853);
+                else
+                    cableCol = MiMOLookAndFeel::crayonOchre;
+            }
+            else if (isInstLink)
+            {
+                cableCol = MiMOLookAndFeel::crayonCherry;
+            }
+            else if (isMidi)
+            {
+                cableCol = MiMOLookAndFeel::crayonLilac;
+            }
+            else if (isTrig)
+            {
+                cableCol = juce::Colour(0xFFFF7A18);
+            }
+            else if (isMod)
+            {
+                cableCol = comp.cableSourceIsOutput ? comp.cableSourceColour : pin.colour;
+            }
+            else
             {
                 for (const auto& n : comp.nodes)
                 {
@@ -358,7 +762,9 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                 }
             }
 
-            const bool isFanInAllowed = isTrig || dstPin.startsWith("trigger:") || dstPin.startsWith("inst:") || (dstPin == "audio:in" && !isMod);
+            // Singola sorgente su param:*, inst:in, sync:* (bpm/steps/chord), rockpi audio:p*, mixer audio:ch*;
+            // Multi-sorgente ammessa su trigger:*, midi:in e audio:in
+            const bool isFanInAllowed = isTrig || isMidi || dstPin.startsWith("trigger:") || dstPin == "midi:in" || (dstPin == "audio:in" && !isMod);
             comp.cables.erase(std::remove_if(comp.cables.begin(), comp.cables.end(),
                 [&](const CanvasCable& c) {
                     if (!isFanInAllowed && c.targetNodeId == dstNode && c.targetPinId == dstPin)
@@ -378,8 +784,84 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                 srcNode, srcPin,
                 dstNode, dstPin,
                 isMod, cableCol, {},
-                isTrig
+                isTrig,
+                isSync
             });
+
+            if (dstPin == "inst:in")
+            {
+                // Regola ibrida Punto 1: quando uno Strumento riceve inst:in da un Modulo,
+                // rimuove immediatamente eventuali cavi in uscita dal proprio audio:out
+                comp.cables.erase(std::remove_if(comp.cables.begin(), comp.cables.end(),
+                    [&](const CanvasCable& c) { return c.sourceNodeId == dstNode && c.sourcePinId == "audio:out"; }),
+                    comp.cables.end());
+            }
+
+            if (isSync)
+            {
+                if (srcPin == "sync:steps" || srcPin.startsWith("sync:step") || dstPin == "sync:steps" || dstPin.startsWith("sync:step"))
+                {
+                    int srcSteps = 16;
+                    for (const auto& sn : comp.nodes)
+                    {
+                        if (sn.id == srcNode)
+                        {
+                            for (const auto& p : sn.directParams) if (p.key == "steps") { srcSteps = juce::jlimit(1, 64, juce::roundToInt(p.value)); break; }
+                            break;
+                        }
+                    }
+                    comp.audioEngine.setNodeSteps(dstNode, srcSteps);
+                    for (auto& dn : comp.nodes)
+                    {
+                        if (dn.id == dstNode)
+                        {
+                            for (auto& p : dn.directParams) if (p.key == "steps") p.value = static_cast<float>(srcSteps);
+                            for (auto& b : dn.innerBlocks) for (auto& p : b.params) if (p.key == "steps") p.value = static_cast<float>(srcSteps);
+                            CanvasGraphHelper::syncSequencerNodeWidthForSteps(dn, srcSteps);
+                            break;
+                        }
+                    }
+                }
+                else if (srcPin == "sync:chord" || srcPin.startsWith("sync:chord") || dstPin == "sync:chord" || dstPin.startsWith("sync:chord"))
+                {
+                    int srcRoot = 0, srcType = 0;
+                    for (const auto& sn : comp.nodes)
+                    {
+                        if (sn.id == srcNode)
+                        {
+                            for (const auto& p : sn.directParams)
+                            {
+                                if (p.key == "root") srcRoot = juce::jlimit(0, 11, juce::roundToInt(p.value));
+                                else if (p.key == "type") srcType = juce::jlimit(0, 7, juce::roundToInt(p.value));
+                            }
+                            break;
+                        }
+                    }
+                    comp.audioEngine.setNodeChord(dstNode, srcRoot, srcType);
+                }
+                else
+                {
+                    float srcBpm = 120.0f;
+                    for (const auto& sn : comp.nodes)
+                    {
+                        if (sn.id == srcNode)
+                        {
+                            for (const auto& p : sn.directParams) if (p.key == "bpm") { srcBpm = p.value; break; }
+                            break;
+                        }
+                    }
+                    comp.audioEngine.setNodeBpm(dstNode, srcBpm);
+                    for (auto& dn : comp.nodes)
+                    {
+                        if (dn.id == dstNode)
+                        {
+                            for (auto& p : dn.directParams) if (p.key == "bpm") p.value = srcBpm;
+                            for (auto& b : dn.innerBlocks) for (auto& p : b.params) if (p.key == "bpm") p.value = srcBpm;
+                            break;
+                        }
+                    }
+                }
+            }
 
             comp.syncAudioRoutes();
             comp.pushUndoSnapshot();
@@ -388,6 +870,20 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
         comp.isUnhookingExistingCable = false;
         comp.cableFreehandWorld.clear();
         comp.dragMode = MainComponent::DragMode::None;
+        comp.repaint();
+    }
+    else if (comp.dragMode == MainComponent::DragMode::MoveGroup || comp.dragMode == MainComponent::DragMode::ResizeGroup)
+    {
+        comp.pushUndoSnapshot();
+        comp.dragMode = MainComponent::DragMode::None;
+        comp.draggedGroupId.clear();
+        comp.repaint();
+    }
+    else if (comp.dragMode == MainComponent::DragMode::ResizePhraseNode)
+    {
+        comp.pushUndoSnapshot();
+        comp.dragMode = MainComponent::DragMode::None;
+        comp.draggedNodeId.clear();
         comp.repaint();
     }
     else if (comp.dragMode == MainComponent::DragMode::LassoSelection)
@@ -408,65 +904,19 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
             return;
         }
 
+        // Auto-collegamento se un filtro/effetto viene rilasciato sopra un nodo compatibile
+        bool isDraggedFx = false;
         for (const auto& n : comp.nodes)
+            if (n.id == comp.draggedNodeId && n.type == NodeType::NestedEffect)
+                { isDraggedFx = true; break; }
+
+        if (isDraggedFx)
         {
-            if (n.id == comp.draggedNodeId && n.type == NodeType::HardwareModule)
-            {
-                bool hasExistingCable = false;
-                for (const auto& c : comp.cables)
-                {
-                    if (c.sourceNodeId == n.id && c.sourcePinId == "audio:out")
-                    {
-                        hasExistingCable = true;
-                        break;
-                    }
-                }
-
-                if (!hasExistingCable)
-                {
-                    for (const auto& rPi : comp.nodes)
-                    {
-                        if (rPi.id == "rockpi")
-                        {
-                            static constexpr float keyXFractions[5] = { 0.1490f, 0.2958f, 0.4426f, 0.5895f, 0.7349f };
-                            for (int i = 0; i < 5; ++i)
-                            {
-                                const float targetX = rPi.pos.x + rPi.size.x * keyXFractions[i];
-                                const float targetY = rPi.pos.y + rPi.size.y + 4.0f;
-                                const auto plugPos = juce::Point<float>(n.pos.x + 29.0f, n.pos.y);
-
-                                if (std::abs(plugPos.x - targetX) <= 50.0f && std::abs(plugPos.y - targetY) <= 120.0f)
-                                {
-                                    const juce::String targetPin = "audio:p" + juce::String(i + 1);
-                                    bool slotOccupied = false;
-                                    for (const auto& c : comp.cables)
-                                    {
-                                        if (c.targetNodeId == "rockpi" && c.targetPinId == targetPin)
-                                        {
-                                            slotOccupied = true;
-                                            break;
-                                        }
-                                    }
-
-                                    if (!slotOccupied)
-                                    {
-                                        comp.cables.push_back({
-                                            "c-" + juce::String(juce::Time::getMillisecondCounter()),
-                                            n.id, "audio:out",
-                                            "rockpi", targetPin,
-                                            false, MiMOLookAndFeel::fountainInk, {}
-                                        });
-                                    }
-                                    break;
-                                }
-                            }
-                            break;
-                        }
-                    }
-                }
-                break;
-            }
+            const juce::String targetId = findAudioCapableNodeAt(comp, worldPt, comp.draggedNodeId);
+            if (targetId.isNotEmpty() && autoConnectDroppedEffectToNode(comp, comp.draggedNodeId, targetId))
+                comp.syncAudioRoutes();
         }
+
         comp.pushUndoSnapshot();
         comp.dragMode = MainComponent::DragMode::None;
         comp.draggedNodeId.clear();
@@ -494,7 +944,6 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                             break;
                         }
                     }
-                    autoConnectModuleToFirstFreeMimoPort(comp, "hw-drum");
                     comp.syncAudioRoutes();
                 }
                 else if (comp.draggedCatalogItem.id == "integrated-mic")
@@ -512,17 +961,29 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                             break;
                         }
                     }
-                    autoConnectModuleToFirstFreeMimoPort(comp, "hw-mic");
                     comp.syncAudioRoutes();
                 }
-                else if (comp.draggedCatalogItem.id == "integrated-webcam" || comp.draggedCatalogItem.id == "integrated-cam")
+                else if (comp.draggedCatalogItem.id == "integrated-webcam" || comp.draggedCatalogItem.id == "integrated-cam" ||
+                         comp.draggedCatalogItem.id == "hw-eye" || comp.draggedCatalogItem.id == "hw-brows" ||
+                         comp.draggedCatalogItem.id == "hw-eyes" || comp.draggedCatalogItem.id == "hw-smile" ||
+                         comp.draggedCatalogItem.id == "hw-mustache" || comp.draggedCatalogItem.id == "hw-body" ||
+                         comp.draggedCatalogItem.id == "hw-gest-hands" || comp.draggedCatalogItem.id == "hw-gest-face" ||
+                         comp.draggedCatalogItem.id == "hw-gest-body" || comp.draggedCatalogItem.id == "hw-gest-social")
                 {
-                    if (!comp.isCameraInCanvas())
-                        comp.toggleCameraInCanvas();
+                    const juce::String targetId = (comp.draggedCatalogItem.id == "integrated-webcam" || comp.draggedCatalogItem.id == "integrated-cam")
+                        ? juce::String("hw-eye")
+                        : comp.draggedCatalogItem.id;
+
+                    const bool alreadyIn = std::any_of(comp.nodes.begin(), comp.nodes.end(), [&](const CanvasNode& n) {
+                        return (targetId == "hw-eye") ? n.isHandVisionNode() : (n.id == targetId);
+                    });
+                    if (!alreadyIn)
+                        comp.toggleVisionModuleInCanvas(targetId);
 
                     for (auto& n : comp.nodes)
                     {
-                        if (n.isIntegratedCamera || n.id == "hw-webcam" || n.id == "hw-eye")
+                        const bool matches = (targetId == "hw-eye") ? n.isHandVisionNode() : (n.id == targetId);
+                        if (matches)
                         {
                             n.pos = worldPt - n.size * 0.5f;
                             n.targetPos = n.pos;
@@ -530,62 +991,34 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                             break;
                         }
                     }
-                    autoConnectModuleToFirstFreeMimoPort(comp, "hw-eye");
                     comp.syncAudioRoutes();
                 }
                 else
                 {
-                    const juce::String targetHwId = comp.findHwModuleAt(worldPt);
-                    if (targetHwId.isNotEmpty())
-                    {
-                        // Task 3.5: Disposizione Automatica dello Strumento alla Destra del Modulo
-                        comp.assignInstrumentToHardware(targetHwId, comp.draggedCatalogItem);
-                    }
-                    else
-                    {
-                        auto instNode = comp.createInstrumentNodeFromCatalog(comp.draggedCatalogItem, worldPt - juce::Point<float>{ 115.0f, 60.0f }, comp.fxCounter++);
-                        comp.nodes.push_back(instNode);
-                        if (instNode.type == NodeType::HardwareModule)
-                            autoConnectModuleToFirstFreeMimoPort(comp, instNode.id);
-                        comp.syncAudioRoutes();
-                    }
+                    // P.2: Rilascio pulito dello strumento sul Canvas - Zero auto-cablaggio
+                    auto instNode = comp.createInstrumentNodeFromCatalog(comp.draggedCatalogItem, worldPt - juce::Point<float>{ 115.0f, 60.0f }, comp.fxCounter++);
+                    comp.nodes.push_back(instNode);
+                    comp.syncAudioRoutes();
                 }
             }
             else
             {
-                juce::String cableId = comp.findAudioCableNear(worldPt, 45.0f);
-                if (cableId.isNotEmpty())
+                if (comp.hoveredAudioCableId.isNotEmpty())
                 {
-                    comp.insertEffectOnCable(comp.draggedCatalogItem, cableId, worldPt);
-                    comp.syncAudioRoutes();
+                    CanvasGraphEditor::insertEffectOnCable(comp, comp.draggedCatalogItem, comp.hoveredAudioCableId, worldPt);
                 }
                 else
                 {
                     auto fxNode = comp.createFxNodeFromCatalog(comp.draggedCatalogItem, worldPt - juce::Point<float>{ 130.0f, 80.0f }, comp.fxCounter++, false);
+                    const juce::String fxId = fxNode.id;
                     comp.nodes.push_back(fxNode);
+                    const juce::String targetId = findAudioCapableNodeAt(comp, worldPt, fxId);
+                    if (targetId.isNotEmpty())
+                        autoConnectDroppedEffectToNode(comp, fxId, targetId);
                     comp.syncAudioRoutes();
                 }
             }
             comp.pushUndoSnapshot();
-        }
-        else
-        {
-            // Task 3.4: Auto-Collegamento Diretto da Libreria (click o rilascio nella sidebar)
-            if (comp.draggedCatalogItem.isEffect)
-            {
-                comp.autoConnectEffectFromLibrary(comp.draggedCatalogItem);
-            }
-            else if (comp.selectedNodeId.isNotEmpty())
-            {
-                for (const auto& n : comp.nodes)
-                {
-                    if (n.id == comp.selectedNodeId && n.type == NodeType::HardwareModule)
-                    {
-                        comp.assignInstrumentToHardware(n.id, comp.draggedCatalogItem);
-                        break;
-                    }
-                }
-            }
         }
         comp.hoveredHwNodeId.clear();
         comp.hoveredAudioCableId.clear();
@@ -624,6 +1057,26 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
 
         if (comp.dragMode == MainComponent::DragMode::DragSettingsVolume)
             comp.saveSettings();
+
+        // Molla di ritorno al centro per la manopola Pitch Bend al rilascio del mouse
+        if (comp.dragMode == MainComponent::DragMode::TurnKnob && comp.draggedBlockId == "direct" && comp.draggedParamKey == "pitch_bend")
+        {
+            for (auto& n : comp.nodes)
+            {
+                if (n.id != comp.draggedNodeId)
+                    continue;
+                for (auto& p : n.directParams)
+                {
+                    if (p.key == "pitch_bend")
+                    {
+                        p.setFromNormalized(0.5f);
+                        comp.audioEngine.setModulation(n.id, "pitch_bend", 0.5f);
+                        break;
+                    }
+                }
+                break;
+            }
+        }
 
         comp.dragMode = MainComponent::DragMode::None;
         comp.rightMouseDownPos = { 0.0f, 0.0f };

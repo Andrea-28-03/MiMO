@@ -26,6 +26,8 @@ public:
 
     // Auto-Routing Ordinato MiMO Core (Fase 12.1.1)
     static void autoConnectModuleToFirstFreeMimoPort(MainComponent& comp, const juce::String& sourceNodeId);
+    static juce::String findAudioCapableNodeAt(MainComponent& comp, juce::Point<float> worldPt, const juce::String& excludeId);
+    static bool autoConnectDroppedEffectToNode(MainComponent& comp, const juce::String& fxId, const juce::String& targetId);
 };
 
 } // namespace mimo

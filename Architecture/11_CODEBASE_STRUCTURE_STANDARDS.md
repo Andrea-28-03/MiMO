@@ -77,5 +77,15 @@ Source/
 ### 3. Procedura Operativa Obbligatoria (Cross-Chat Safety)
 1. **Verifica Pre-Modifica:** Eseguire sempre `git status` e `git diff` prima di iniziare qualsiasi lavoro per rilevare eventuali modifiche parallele apportate da altre sessioni (es. sul modulo videocamera).
 2. **Modularità Nativa:** Creare sempre il modulo o componente isolato prima di collegarlo al coordinatore.
-3. **Verifica Post-Modifica:** Ricompilare sempre in configurazione `Release` con CMake verificando codice di uscita 0 (`MSBuild`).
+3. **Verifica Post-Modifica:** Ricompilare sempre in configurazione `Release` usando `mimo_hub_juce\build_juce_hub.bat --no-pause` (oppure `cmake --build ... --config Release --target MiMOHub --parallel %NUMBER_OF_PROCESSORS%`) verificando codice di uscita 0.
 4. **Tracciamento:** Aggiornare lo stato del task in `ROADMAP_TODO.md` e committare su Git con un messaggio semantico chiaro.
+
+---
+
+### 4. Regola Stringhe UTF-8 & Caratteri Accentati in JUCE (Anti-Mojibake)
+* In JUCE, il costruttore `juce::String(const char*)` **non decodifica UTF-8**: interpreta ogni byte come Latin-1 (`0xC3 0xA0` diventa `Ã ` invece di `à`, `0xC3 0xA9` diventa `Ã©` invece di `é`).
+* **DIVIETO ASSOLUTO:** Non passare mai stringhe `const char*` contenenti lettere accentate (`à, è, é, ì, ò, ù`), simboli (`•, →, —, °`) o emoji direttamente a `juce::String`, `drawText`, `Label` o struct `CatalogItem`/`KnobParam`.
+* **REGOLA OBBLIGATORIA:** Ogni literal C++ che contiene caratteri non-ASCII destinato alla UI **deve** essere avvolto in `juce::CharPointer_UTF8("...")` oppure `juce::String::fromUTF8("...")`.
+  - Corretto: `juce::CharPointer_UTF8("Densità")`, `juce::CharPointer_UTF8("Déjà Vu")`
+  - Sbagliato: `"Densità"`, `"Déjà Vu"`
+* Mantenere sempre `/utf-8 /MP` nei flag MSVC e `target_precompile_headers` in `CMakeLists.txt`, salvando tutti i file sorgente in UTF-8 (senza doppia codifica).

@@ -2,6 +2,7 @@
 #include "MainComponent.h"
 #include "PresetCatalog.h"
 #include "MiMOLookAndFeel.h"
+#include "../Audio/Modules/Plugins/PluginHostManager.h"
 #include <algorithm>
 
 namespace mimo
@@ -25,7 +26,7 @@ juce::Rectangle<float> SidebarComponent::getSettingsButtonBounds(int compWidth, 
 }
 juce::Rectangle<float> SidebarComponent::getSettingsPanelBounds(int compWidth, int /*compHeight*/)
 {
-    return { static_cast<float>(compWidth - 316), 54.0f, 300.0f, 240.0f };
+    return { static_cast<float>(compWidth - 316), 54.0f, 300.0f, 384.0f };
 }
 juce::Rectangle<float> SidebarComponent::getSettingsVolumeTrackBounds(int compWidth, int compHeight)
 {
@@ -52,14 +53,118 @@ juce::Rectangle<float> SidebarComponent::getSettingsVolUpBtnBounds(int compWidth
     const auto p = getSettingsPanelBounds(compWidth, compHeight);
     return { p.getX() + 232.0f, p.getY() + 130.0f, 54.0f, 26.0f };
 }
+juce::Rectangle<float> SidebarComponent::getSidebarSearchBounds(int compWidth, int /*compHeight*/)
+{
+    return { static_cast<float>(compWidth - 300), 54.0f, 284.0f, 28.0f };
+}
+juce::Rectangle<float> SidebarComponent::getSidebarSearchClearBounds(int compWidth, int /*compHeight*/)
+{
+    return { static_cast<float>(compWidth - 38), 58.0f, 20.0f, 20.0f };
+}
 juce::Rectangle<float> SidebarComponent::getIntegratedHeaderBounds(int compWidth, int /*compHeight*/, float sidebarScrollY)
 {
-    return { static_cast<float>(compWidth - 300), 58.0f - sidebarScrollY, 284.0f, 32.0f };
+    return { static_cast<float>(compWidth - 300), 90.0f - sidebarScrollY, 284.0f, 32.0f };
 }
+namespace
+{
+struct SidebarVisionCardSpec
+{
+    const char* id;
+    const char* title;
+    const char* dragName;
+    const char* hint;
+    juce::Colour colour;
+};
+
+const std::array<SidebarVisionCardSpec, 9>& getSidebarVisionCardSpecs()
+{
+    static const std::array<SidebarVisionCardSpec, 9> specs {{
+        { "hw-brows",       "Sopracciglia AI",  "Modulo Sopracciglia",    "Alzata e aggrottamento DX/SX",    MiMOLookAndFeel::crayonLilac },
+        { "hw-eyes",        "Occhi AI",         "Modulo Occhi",           "Blink, aperture e sguardo DX/SX", MiMOLookAndFeel::crayonCyan  },
+        { "hw-smile",       "Sorriso AI",       "Modulo Sorriso",         "Sorriso e apertura bocca",        MiMOLookAndFeel::crayonPeach },
+        { "hw-mustache",    "Baffi AI",         "Modulo Baffi",           "Arriccio e micro-guizzi baffi",   MiMOLookAndFeel::crayonOchre },
+        { "hw-body",        "Corpo Intero AI",  "Modulo Corpo Intero",    "Arti DX/SX, busto e gambe",       MiMOLookAndFeel::crayonMint  },
+        { "hw-gest-hands",  "Gesture Mani",     "Gesture Mani AI",        "Categorie pose mani ON/OFF",      MiMOLookAndFeel::crayonCyan  },
+        { "hw-gest-face",   "Gesture Volto",    "Gesture Volto & Testa",  "Occhiolino, cenni & smirk ON/OFF",MiMOLookAndFeel::crayonLilac },
+        { "hw-gest-body",   "Gesture Corpo",    "Gesture Corpo & Pose",   "Braccia su, T-Pose, salto ON/OFF",MiMOLookAndFeel::crayonSage  },
+        { "hw-gest-social", "Gesture Social",   "Gesture Social Multi-P.", "Cinque, pugni, spalla & abbraccio",MiMOLookAndFeel::crayonPeach },
+    }};
+    return specs;
+}
+
+juce::Rectangle<float> getSidebarVisionCardBounds(float cardX, float cardW, float gridY, int index)
+{
+    const float halfW = (cardW - 6.0f) * 0.5f;
+    if (index < 4)
+        return { cardX + static_cast<float>(index % 2) * (halfW + 6.0f), gridY + static_cast<float>(index / 2) * 32.0f, halfW, 28.0f };
+    if (index == 4)
+        return { cardX, gridY + 64.0f, cardW, 28.0f };
+    const int gi = index - 5;
+    return { cardX + static_cast<float>(gi % 2) * (halfW + 6.0f), gridY + 96.0f + static_cast<float>(gi / 2) * 32.0f, halfW, 28.0f };
+}
+} // namespace
+
+std::vector<CatalogItem> SidebarComponent::collectFilteredSidebarItems(const MainComponent& comp)
+{
+    std::vector<CatalogItem> matches;
+    const juce::String q = comp.sidebarSearchQuery.trim().toLowerCase();
+    if (q.isEmpty())
+        return matches;
+
+    auto matchesQuery = [&](const CatalogItem& item) -> bool
+    {
+        return item.name.toLowerCase().contains(q)
+            || item.id.toLowerCase().contains(q)
+            || item.category.toLowerCase().contains(q)
+            || item.subCategory.toLowerCase().contains(q)
+            || item.hint.toLowerCase().contains(q);
+    };
+
+    const std::vector<CatalogItem> hwItems = {
+        { "hw-drum",          "Moduli", "Batteria USB",         "Hardware", "Trigger 4 pad + rimshot",        MiMOLookAndFeel::crayonOchre, false, true, {} },
+        { "hw-mic",           "Moduli", "Microfono Voce",       "Hardware", "Audio IN + soglia VOX",          MiMOLookAndFeel::crayonSage,  false, true, {} },
+        { "hw-eye",           "Vision", "Modulo Mani AI",       "MediaPipe", "Tracking mani 3D DX/SX",        MiMOLookAndFeel::crayonCyan,  false, true, {} },
+        { "hw-midi-keyboard", "Moduli", "Tastiera MIDI USB",    "MIDI / CV", "Mini-Tastiera 1 Ottava & Pitch CV", MiMOLookAndFeel::crayonLilac, false, true, {} },
+        { "hw-midi-ctrl",     "Moduli", "Controller MIDI Macro","MIDI / CV", "4 Manopole CC & Trigger",       MiMOLookAndFeel::crayonPeach, false, true, {} },
+    };
+    for (const auto& it : hwItems)
+        if (matchesQuery(it)) matches.push_back(it);
+
+    for (const auto& sp : getSidebarVisionCardSpecs())
+    {
+        CatalogItem it { sp.id, "Vision", sp.dragName, "MediaPipe", sp.hint, sp.colour, false, true, {} };
+        if (matchesQuery(it)) matches.push_back(std::move(it));
+    }
+
+    for (const auto& it : comp.instrumentCatalog)
+        if (matchesQuery(it)) matches.push_back(it);
+    for (const auto& it : comp.effectCatalog)
+        if (matchesQuery(it)) matches.push_back(it);
+    for (const auto& it : comp.utilityCatalog)
+        if (matchesQuery(it)) matches.push_back(it);
+
+    for (const auto& d : mimo::dsp::PluginHostManager::instance().getKnownPlugins())
+    {
+        CatalogItem it {
+            "vst3-" + d.identifier,
+            d.isInstrument ? "STRUMENTI" : "EFFETTI",
+            d.name,
+            "VST3",
+            d.vendor.isNotEmpty() ? d.vendor : "Plugin VST3 Locale",
+            d.isInstrument ? MiMOLookAndFeel::crayonPeach : MiMOLookAndFeel::crayonCyan,
+            false,
+            true,
+            {}
+        };
+        if (matchesQuery(it)) matches.push_back(std::move(it));
+    }
+    return matches;
+}
+
 juce::Rectangle<float> SidebarComponent::getIntegratedBodyBounds(int compWidth, int compHeight, float sidebarScrollY, bool cameraSettingsOpen)
 {
     const auto header = getIntegratedHeaderBounds(compWidth, compHeight, sidebarScrollY);
-    return { header.getX(), header.getBottom() + 4.0f, header.getWidth(), cameraSettingsOpen ? 300.0f : 156.0f };
+    return { header.getX(), header.getBottom() + 4.0f, header.getWidth(), cameraSettingsOpen ? 510.0f : 430.0f };
 }
 juce::Rectangle<float> SidebarComponent::getDrumSwitchBounds(int compWidth, int compHeight, float sidebarScrollY, bool cameraSettingsOpen)
 {
@@ -79,14 +184,14 @@ juce::Rectangle<float> SidebarComponent::getCameraSwitchBounds(int compWidth, in
 juce::Rectangle<float> SidebarComponent::getCameraSettingsButtonBounds(int compWidth, int compHeight, float sidebarScrollY, bool cameraSettingsOpen)
 {
     const auto body = getIntegratedBodyBounds(compWidth, compHeight, sidebarScrollY, cameraSettingsOpen);
-    return { body.getRight() - 82.0f, body.getY() + 126.0f, 68.0f, 16.0f };
+    return { body.getRight() - 62.0f, body.getY() + 117.0f, 34.0f, 22.0f };
 }
 
 juce::Rectangle<float> SidebarComponent::getCameraModePillBounds(int compWidth, int compHeight, float sidebarScrollY, int modeIdx)
 {
     const auto body = getIntegratedBodyBounds(compWidth, compHeight, sidebarScrollY, true);
     const float cardX = body.getX() + 8.0f;
-    const float camY = body.getY() + 102.0f;
+    const float camY = body.getY() + 106.0f;
     if (modeIdx == 0) return { cardX + 66.0f,  camY + 46.0f, 62.0f, 18.0f };
     if (modeIdx == 1) return { cardX + 132.0f, camY + 46.0f, 44.0f, 18.0f };
     return { cardX + 180.0f, camY + 46.0f, 78.0f, 18.0f };
@@ -97,8 +202,13 @@ juce::Rectangle<float> SidebarComponent::getCameraMirrorCheckboxBounds(int compW
     const auto body = getIntegratedBodyBounds(compWidth, compHeight, sidebarScrollY, true);
     const float cardX = body.getX() + 8.0f;
     const float cardW = body.getWidth() - 16.0f;
-    const float camY = body.getY() + 102.0f;
+    const float camY = body.getY() + 106.0f;
     return { cardX + 10.0f, camY + 70.0f, cardW - 20.0f, 16.0f };
+}
+
+juce::Rectangle<float> SidebarComponent::getInstrumentsHeaderBounds(const MainComponent& comp)
+{
+    return getInstrumentsHeaderBounds(comp.getWidth(), comp.getHeight(), comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen);
 }
 
 juce::Rectangle<float> SidebarComponent::getInstrumentsHeaderBounds(int compWidth, int compHeight, float sidebarScrollY, bool integratedOpen, bool cameraSettingsOpen)
@@ -115,12 +225,75 @@ juce::Rectangle<float> SidebarComponent::getInstrumentsHeaderBounds(int compWidt
     return { x, y, 284.0f, 32.0f };
 }
 
+float SidebarComponent::getCategoryBodyHeight(const std::vector<CatalogItem>& catalog, const MainComponent& comp, bool isInstSection)
+{
+    if (catalog.empty()) return 0.0f;
+
+    std::vector<juce::String> subCats;
+    for (const auto& item : catalog)
+    {
+        const juce::String cat = item.category.isNotEmpty() ? item.category : "Altro";
+        if (std::find(subCats.begin(), subCats.end(), cat) == subCats.end())
+            subCats.push_back(cat);
+    }
+
+    const auto singleVoices = PresetCatalog::getDrumSingleVoices();
+    float h = 6.0f;
+
+    for (const auto& sc : subCats)
+    {
+        h += 26.0f; // Header sottocartella
+        if (comp.isSubFolderOpen(sc))
+        {
+            for (const auto& item : catalog)
+            {
+                const juce::String cat = item.category.isNotEmpty() ? item.category : "Altro";
+                if (cat == sc)
+                {
+                    h += 42.0f;
+                    if (isInstSection && item.id == "ins-drum-analog" && comp.drumVoicesDropdownOpen)
+                    {
+                        h += static_cast<float>(singleVoices.size()) * 38.0f;
+                    }
+                }
+            }
+            h += 4.0f;
+        }
+        else
+        {
+            h += 4.0f;
+        }
+    }
+    h += 6.0f;
+    return h;
+}
+
+juce::Rectangle<float> SidebarComponent::getInstrumentsBodyBounds(const MainComponent& comp)
+{
+    const auto header = getInstrumentsHeaderBounds(comp.getWidth(), comp.getHeight(), comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen);
+    const float h = getCategoryBodyHeight(comp.instrumentCatalog, comp, true);
+    return { header.getX(), header.getBottom() + 4.0f, header.getWidth(), h };
+}
+
 juce::Rectangle<float> SidebarComponent::getInstrumentsBodyBounds(int compWidth, int compHeight, float sidebarScrollY, bool integratedOpen, bool cameraSettingsOpen, size_t instrumentCount)
 {
     const auto header = getInstrumentsHeaderBounds(compWidth, compHeight, sidebarScrollY, integratedOpen, cameraSettingsOpen);
     const float count = static_cast<float>(instrumentCount);
-    const float h = count * 40.0f + 8.0f;
+    const float h = count * 42.0f + 8.0f;
     return { header.getX(), header.getBottom() + 4.0f, header.getWidth(), h };
+}
+
+juce::Rectangle<float> SidebarComponent::getEffectsHeaderBounds(const MainComponent& comp)
+{
+    const auto instH = getInstrumentsHeaderBounds(comp.getWidth(), comp.getHeight(), comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen);
+    float y = instH.getBottom();
+    if (comp.instrumentsSectionOpen)
+    {
+        const auto instB = getInstrumentsBodyBounds(comp);
+        y = instB.getBottom();
+    }
+    y += 10.0f;
+    return { instH.getX(), y, 284.0f, 32.0f };
 }
 
 juce::Rectangle<float> SidebarComponent::getEffectsHeaderBounds(int compWidth, int compHeight, float sidebarScrollY, bool integratedOpen, bool cameraSettingsOpen, bool instOpen, size_t instrumentCount)
@@ -136,12 +309,32 @@ juce::Rectangle<float> SidebarComponent::getEffectsHeaderBounds(int compWidth, i
     return { instH.getX(), y, 284.0f, 32.0f };
 }
 
+juce::Rectangle<float> SidebarComponent::getEffectsBodyBounds(const MainComponent& comp)
+{
+    const auto header = getEffectsHeaderBounds(comp);
+    const float h = getCategoryBodyHeight(comp.effectCatalog, comp, false);
+    return { header.getX(), header.getBottom() + 4.0f, header.getWidth(), h };
+}
+
 juce::Rectangle<float> SidebarComponent::getEffectsBodyBounds(int compWidth, int compHeight, float sidebarScrollY, bool integratedOpen, bool cameraSettingsOpen, bool instOpen, size_t instrumentCount, size_t effectCount)
 {
     const auto header = getEffectsHeaderBounds(compWidth, compHeight, sidebarScrollY, integratedOpen, cameraSettingsOpen, instOpen, instrumentCount);
     const float count = static_cast<float>(effectCount);
     const float h = count * 42.0f + 8.0f;
     return { header.getX(), header.getBottom() + 4.0f, header.getWidth(), h };
+}
+
+juce::Rectangle<float> SidebarComponent::getUtilitiesHeaderBounds(const MainComponent& comp)
+{
+    const auto fxH = getEffectsHeaderBounds(comp);
+    float y = fxH.getBottom();
+    if (comp.effectsSectionOpen)
+    {
+        const auto fxB = getEffectsBodyBounds(comp);
+        y = fxB.getBottom();
+    }
+    y += 10.0f;
+    return { fxH.getX(), y, 284.0f, 32.0f };
 }
 
 juce::Rectangle<float> SidebarComponent::getUtilitiesHeaderBounds(int compWidth, int compHeight, float sidebarScrollY, bool integratedOpen, bool cameraSettingsOpen, bool instOpen, size_t instrumentCount, bool fxOpen, size_t effectCount)
@@ -157,36 +350,53 @@ juce::Rectangle<float> SidebarComponent::getUtilitiesHeaderBounds(int compWidth,
     return { fxH.getX(), y, 284.0f, 32.0f };
 }
 
+juce::Rectangle<float> SidebarComponent::getUtilitiesBodyBounds(const MainComponent& comp)
+{
+    const auto header = getUtilitiesHeaderBounds(comp);
+    const float h = getCategoryBodyHeight(comp.utilityCatalog, comp, false);
+    return { header.getX(), header.getBottom() + 4.0f, header.getWidth(), h };
+}
+
 juce::Rectangle<float> SidebarComponent::getUtilitiesBodyBounds(int compWidth, int compHeight, float sidebarScrollY, bool integratedOpen, bool cameraSettingsOpen, bool instOpen, size_t instrumentCount, bool fxOpen, size_t effectCount, size_t utilCount)
 {
     const auto header = getUtilitiesHeaderBounds(compWidth, compHeight, sidebarScrollY, integratedOpen, cameraSettingsOpen, instOpen, instrumentCount, fxOpen, effectCount);
     const float count = static_cast<float>(utilCount);
-    const float h = count * 40.0f + 8.0f;
+    const float h = count * 42.0f + 8.0f;
     return { header.getX(), header.getBottom() + 4.0f, header.getWidth(), h };
+}
+
+float SidebarComponent::getSidebarContentHeight(const MainComponent& comp)
+{
+    float h = 0.0f;
+    h += 32.0f + 4.0f + (comp.integratedSectionOpen ? (comp.cameraSettingsOpen ? 390.0f : 310.0f) : 0.0f) + 10.0f;
+    h += 32.0f + 4.0f + (comp.instrumentsSectionOpen ? getCategoryBodyHeight(comp.instrumentCatalog, comp, true) : 0.0f) + 10.0f;
+    h += 32.0f + 4.0f + (comp.effectsSectionOpen ? getCategoryBodyHeight(comp.effectCatalog, comp, false) : 0.0f) + 10.0f;
+    h += 32.0f + 4.0f + (comp.utilitiesSectionOpen ? getCategoryBodyHeight(comp.utilityCatalog, comp, false) : 0.0f) + 24.0f;
+    return h;
 }
 
 float SidebarComponent::getSidebarContentHeight(bool integratedOpen, bool cameraSettingsOpen, bool instOpen, size_t instCount, bool fxOpen, size_t fxCount, bool utilOpen, size_t utilCount)
 {
     float h = 0.0f;
-    h += 32.0f + 4.0f + (integratedOpen ? (cameraSettingsOpen ? 300.0f : 156.0f) : 0.0f) + 10.0f;
-    h += 32.0f + 4.0f + (instOpen ? (static_cast<float>(instCount) * 40.0f + 8.0f) : 0.0f) + 10.0f;
+    h += 32.0f + 4.0f + (integratedOpen ? (cameraSettingsOpen ? 390.0f : 310.0f) : 0.0f) + 10.0f;
+    h += 32.0f + 4.0f + (instOpen ? (static_cast<float>(instCount) * 42.0f + 8.0f) : 0.0f) + 10.0f;
     h += 32.0f + 4.0f + (fxOpen ? (static_cast<float>(fxCount) * 42.0f + 8.0f) : 0.0f) + 10.0f;
-    h += 32.0f + 4.0f + (utilOpen ? (static_cast<float>(utilCount) * 40.0f + 8.0f) : 0.0f) + 24.0f;
+    h += 32.0f + 4.0f + (utilOpen ? (static_cast<float>(utilCount) * 42.0f + 8.0f) : 0.0f) + 24.0f;
     return h;
 }
 
 float SidebarComponent::getSidebarMaxScroll(int compHeight, float contentHeight)
 {
-    const float viewportH = static_cast<float>(compHeight) - 58.0f - 16.0f;
+    const float viewportH = static_cast<float>(compHeight) - 90.0f - 16.0f;
     return std::max(0.0f, contentHeight - viewportH);
 }
 
 juce::Rectangle<float> SidebarComponent::getSidebarViewportBounds(int compWidth, int compHeight)
 {
     const float x = static_cast<float>(compWidth - 308);
-    const float y = 54.0f;
+    const float y = 88.0f;
     const float w = 308.0f;
-    const float h = std::max(10.0f, static_cast<float>(compHeight) - 54.0f);
+    const float h = std::max(10.0f, static_cast<float>(compHeight) - 88.0f);
     return { x, y, w, h };
 }
 
@@ -264,10 +474,97 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
         g.drawEllipse(gx - 3.0f, gy - 3.0f, 6.0f, 6.0f, 1.4f);
     }
 
+    // 3b. Barra di Ricerca Plugin / Moduli (sticky)
+    {
+        const auto sBox = getSidebarSearchBounds(w, h);
+        const bool hasQ = comp.sidebarSearchQuery.isNotEmpty();
+        MiMOLookAndFeel::drawSketchBox(
+            g, sBox, 309,
+            comp.sidebarSearchFocused ? MiMOLookAndFeel::paperBg : MiMOLookAndFeel::paperBg.darker(0.03f),
+            0.95f,
+            comp.sidebarSearchFocused ? MiMOLookAndFeel::crayonCyan : juce::Colours::transparentBlack,
+            comp.sidebarSearchFocused ? 2.0f : 1.3f
+        );
+        g.setColour(hasQ ? MiMOLookAndFeel::fountainInk : MiMOLookAndFeel::inkMuted);
+        g.setFont(juce::Font(11.5f, hasQ ? juce::Font::bold : juce::Font::plain));
+        const juce::String disp = hasQ
+            ? comp.sidebarSearchQuery + (comp.sidebarSearchFocused ? "|" : "")
+            : (comp.sidebarSearchFocused ? "Scrivi per cercare...|" : "Cerca plugin, synth, FX, AI...");
+        g.drawText(disp,
+                   static_cast<int>(sBox.getX() + 10), static_cast<int>(sBox.getY()),
+                   static_cast<int>(sBox.getWidth() - (hasQ ? 34 : 16)), static_cast<int>(sBox.getHeight()),
+                   juce::Justification::centredLeft, true);
+
+        if (hasQ)
+        {
+            const auto clr = getSidebarSearchClearBounds(w, h);
+            g.setColour(MiMOLookAndFeel::crayonCherry.withAlpha(0.25f));
+            g.fillRoundedRectangle(clr, 5.0f);
+            g.setColour(MiMOLookAndFeel::fountainInk);
+            g.setFont(juce::Font(11.0f, juce::Font::bold));
+            g.drawText("X", clr.toNearestInt(), juce::Justification::centred);
+        }
+    }
+
     // 4. Clip Region e Viewport di Scorrimento
     const auto viewportBounds = getSidebarViewportBounds(w, h);
     juce::Graphics::ScopedSaveState clipState(g);
     g.reduceClipRegion(viewportBounds.toNearestInt());
+
+    if (comp.sidebarSearchQuery.trim().isNotEmpty())
+    {
+        const auto matches = collectFilteredSidebarItems(comp);
+        if (matches.empty())
+        {
+            juce::Rectangle<float> emptyCard(static_cast<float>(w - 300), 94.0f, 284.0f, 74.0f);
+            MiMOLookAndFeel::drawSketchBox(g, emptyCard, 319, MiMOLookAndFeel::paperBg, 0.85f, juce::Colours::transparentBlack, 1.2f);
+            g.setColour(MiMOLookAndFeel::inkMuted);
+            g.setFont(juce::Font(11.5f, juce::Font::bold));
+            g.drawText("Nessun plugin trovato per \"" + comp.sidebarSearchQuery.trim() + "\"",
+                       static_cast<int>(emptyCard.getX() + 10), static_cast<int>(emptyCard.getY() + 10),
+                       static_cast<int>(emptyCard.getWidth() - 20), 22, juce::Justification::centred, true);
+
+            juce::Rectangle<float> resetBtn(emptyCard.getCentreX() - 58.0f, emptyCard.getY() + 38.0f, 116.0f, 24.0f);
+            MiMOLookAndFeel::drawSketchBox(g, resetBtn, 320, MiMOLookAndFeel::crayonCyan, 0.55f, juce::Colours::transparentBlack, 1.2f);
+            g.setColour(MiMOLookAndFeel::fountainInk);
+            g.setFont(juce::Font(10.5f, juce::Font::bold));
+            g.drawText("Reset ricerca", resetBtn.toNearestInt(), juce::Justification::centred);
+        }
+        else
+        {
+            g.setColour(MiMOLookAndFeel::inkMuted);
+            g.setFont(juce::Font(10.0f, juce::Font::bold));
+            g.drawText(juce::String(static_cast<int>(matches.size())) + " risultati (trascina sul canvas)",
+                       w - 298, static_cast<int>(90.0f - comp.sidebarScrollY), 280, 16, juce::Justification::centredLeft);
+
+            float cy = 110.0f - comp.sidebarScrollY;
+            for (size_t i = 0; i < matches.size(); ++i)
+            {
+                const auto& item = matches[i];
+                juce::Rectangle<float> card(static_cast<float>(w - 300), cy, 284.0f, 40.0f);
+                if (card.getBottom() >= viewportBounds.getY() && card.getY() <= viewportBounds.getBottom())
+                {
+                    MiMOLookAndFeel::drawSketchBox(g, card, 330 + static_cast<int>(i), item.colour, 0.52f, juce::Colours::transparentBlack, 1.3f);
+                    g.setColour(MiMOLookAndFeel::fountainInk);
+                    g.setFont(juce::Font(11.5f, juce::Font::bold));
+                    g.drawText(item.name, static_cast<int>(card.getX() + 10), static_cast<int>(card.getY() + 3), 196, 18, juce::Justification::centredLeft, true);
+
+                    g.setColour(MiMOLookAndFeel::inkMuted);
+                    g.setFont(juce::Font(9.5f, juce::Font::plain));
+                    g.drawText(item.hint, static_cast<int>(card.getX() + 10), static_cast<int>(card.getY() + 20), 210, 16, juce::Justification::centredLeft, true);
+
+                    juce::Rectangle<float> badge(card.getRight() - 72.0f, card.getY() + 10.0f, 64.0f, 20.0f);
+                    g.setColour(MiMOLookAndFeel::paperBg.withAlpha(0.75f));
+                    g.fillRoundedRectangle(badge, 5.0f);
+                    g.setColour(MiMOLookAndFeel::fountainInk);
+                    g.setFont(juce::Font(8.5f, juce::Font::bold));
+                    g.drawText(item.subCategory.isNotEmpty() ? item.subCategory : item.category, badge.toNearestInt(), juce::Justification::centred, true);
+                }
+                cy += 46.0f;
+            }
+        }
+        return;
+    }
 
     // Sezione 0: Moduli Integrati (Famiglia Blu Ardesia / Grafite)
     {
@@ -275,7 +572,7 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
         MiMOLookAndFeel::drawSketchBox(g, hdr, 310, juce::Colour(0xFF4F647B), 0.55f, juce::Colours::transparentBlack, 1.6f);
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(13.0f, juce::Font::bold));
-        g.drawText(comp.integratedSectionOpen ? "v  MODULI HARDWARE PC" : ">  MODULI HARDWARE PC",
+        g.drawText(comp.integratedSectionOpen ? "v  HARDWARE & VISION AI (14)" : ">  HARDWARE & VISION AI (14)",
                    static_cast<int>(hdr.getX() + 10), static_cast<int>(hdr.getY()), static_cast<int>(hdr.getWidth() - 20), static_cast<int>(hdr.getHeight()),
                    juce::Justification::centredLeft);
 
@@ -287,16 +584,16 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
             const float cardX = body.getX() + 8.0f;
             const float cardW = body.getWidth() - 16.0f;
 
-            // Scheda 1: Batteria Percussiva (Fase 12.1.4: Design Minimale Drag & Drop)
+            // Scheda 1: Modulo Pad Percussivi Piezo
             const float drumY = body.getY() + 6.0f;
             juce::Rectangle<float> drumCard(cardX, drumY, cardW, 44.0f);
             MiMOLookAndFeel::drawSketchBox(g, drumCard, 312, juce::Colour(0xFF4F647B), 0.35f, juce::Colours::transparentBlack, 1.2f);
             g.setColour(MiMOLookAndFeel::fountainInk);
             g.setFont(juce::Font(12.0f, juce::Font::bold));
-            g.drawText("Batteria MIDI / Tastiera", static_cast<int>(cardX + 10), static_cast<int>(drumY + 6), static_cast<int>(cardW - 40), 16, juce::Justification::centredLeft);
+            g.drawText("Modulo Pad Piezo", static_cast<int>(cardX + 10), static_cast<int>(drumY + 6), static_cast<int>(cardW - 40), 16, juce::Justification::centredLeft);
             g.setColour(MiMOLookAndFeel::inkMuted);
-            g.setFont(juce::Font(10.0f, juce::Font::plain));
-            g.drawText("5 Pad / Tasti QWER (Trascina nel Canvas)", static_cast<int>(cardX + 10), static_cast<int>(drumY + 23), static_cast<int>(cardW - 40), 14, juce::Justification::centredLeft);
+            g.setFont(juce::Font(9.5f, juce::Font::plain));
+            g.drawText("1-5 Sensori I2C / Trigger QWER", static_cast<int>(cardX + 10), static_cast<int>(drumY + 23), static_cast<int>(cardW - 40), 14, juce::Justification::centredLeft);
             if (comp.isDrumInCanvas())
             {
                 g.setColour(MiMOLookAndFeel::crayonSage);
@@ -311,7 +608,7 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
             g.setFont(juce::Font(12.0f, juce::Font::bold));
             g.drawText("Microfono Laptop", static_cast<int>(cardX + 10), static_cast<int>(micY + 6), static_cast<int>(cardW - 40), 16, juce::Justification::centredLeft);
             g.setColour(MiMOLookAndFeel::inkMuted);
-            g.setFont(juce::Font(10.0f, juce::Font::plain));
+            g.setFont(juce::Font(9.5f, juce::Font::plain));
             g.drawText(comp.getMicDeviceLabel(), static_cast<int>(cardX + 10), static_cast<int>(micY + 23), static_cast<int>(cardW - 40), 14, juce::Justification::centredLeft);
             if (comp.isMicInCanvas())
             {
@@ -319,20 +616,29 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
                 g.fillEllipse(micCard.getRight() - 20.0f, micY + 17.0f, 10.0f, 10.0f);
             }
 
-            // Scheda 3: Videocamera Laptop (MiMO Eye)
+            // Scheda 3: MiMO Vision — Mani AI (Webcam / Camo)
             const float camY = body.getY() + 106.0f;
             juce::Rectangle<float> camCard(cardX, camY, cardW, 44.0f);
             MiMOLookAndFeel::drawSketchBox(g, camCard, 316, juce::Colour(0xFF6B85A1), 0.35f, juce::Colours::transparentBlack, 1.2f);
             g.setColour(MiMOLookAndFeel::fountainInk);
             g.setFont(juce::Font(12.0f, juce::Font::bold));
-            g.drawText("MiMO Eye (Webcam)", static_cast<int>(cardX + 10), static_cast<int>(camY + 6), static_cast<int>(cardW - 40), 16, juce::Justification::centredLeft);
+            g.drawText("MiMO Vision — Mani AI", static_cast<int>(cardX + 10), static_cast<int>(camY + 6), static_cast<int>(cardW - 75), 16, juce::Justification::centredLeft);
             g.setColour(MiMOLookAndFeel::inkMuted);
-            g.setFont(juce::Font(10.0f, juce::Font::plain));
-            g.drawText(comp.getCameraDeviceLabel(), static_cast<int>(cardX + 10), static_cast<int>(camY + 23), static_cast<int>(cardW - 40), 14, juce::Justification::centredLeft);
-            if (comp.isCameraInCanvas())
+            g.setFont(juce::Font(9.5f, juce::Font::plain));
+            g.drawText(comp.getCameraDeviceLabel(), static_cast<int>(cardX + 10), static_cast<int>(camY + 23), static_cast<int>(cardW - 75), 14, juce::Justification::centredLeft);
+
+            // Pulsante Opzioni Fotocamera
+            juce::Rectangle<float> camOptBtn(camCard.getRight() - 62.0f, camY + 11.0f, 34.0f, 22.0f);
+            MiMOLookAndFeel::drawSketchBox(g, camOptBtn, 319, comp.cameraSettingsOpen ? MiMOLookAndFeel::crayonCyan : MiMOLookAndFeel::paperBg,
+                                           comp.cameraSettingsOpen ? 0.70f : 0.40f);
+            g.setColour(MiMOLookAndFeel::fountainInk);
+            g.setFont(juce::Font(9.0f, juce::Font::bold));
+            g.drawText(comp.cameraSettingsOpen ? juce::String(juce::CharPointer_UTF8("▲")) : juce::String("OPZ"), camOptBtn.toNearestInt(), juce::Justification::centred);
+
+            if (comp.isAnyHandModuleInCanvas())
             {
                 g.setColour(MiMOLookAndFeel::crayonSage);
-                g.fillEllipse(camCard.getRight() - 20.0f, camY + 17.0f, 10.0f, 10.0f);
+                g.fillEllipse(camCard.getRight() - 18.0f, camY + 17.0f, 10.0f, 10.0f);
             }
 
             if (comp.cameraSettingsOpen)
@@ -342,7 +648,7 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
 
                 g.setColour(MiMOLookAndFeel::fountainInk);
                 g.setFont(juce::Font(10.5f, juce::Font::bold));
-                g.drawText("Modalità:", static_cast<int>(cardX + 8), static_cast<int>(camY + 48), 54, 16, juce::Justification::centredLeft);
+                g.drawText(juce::String(juce::CharPointer_UTF8("Modalità:")), static_cast<int>(cardX + 8), static_cast<int>(camY + 48), 54, 16, juce::Justification::centredLeft);
 
                 const char* modeNames[3] = { "Movimento", "Luce", "Presenza" };
                 for (int m = 0; m < 3; ++m)
@@ -371,12 +677,175 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
                 g.drawText("Specchia orizzontalmente (Mirror)", static_cast<int>(mirBox.getX() + 20), static_cast<int>(mirBox.getY()),
                            static_cast<int>(mirBox.getWidth() - 20), 16, juce::Justification::centredLeft);
             }
+
+            // Moduli Vision AI (Volto, Corpo Intero & Gesture Categorizzate ON/OFF) — trascinabili nel Canvas
+            const float faceGridY = camY + (comp.cameraSettingsOpen ? 128.0f : 50.0f);
+            const auto& vSpecs = getSidebarVisionCardSpecs();
+            for (int fi = 0; fi < static_cast<int>(vSpecs.size()); ++fi)
+            {
+                const auto fCard = getSidebarVisionCardBounds(cardX, cardW, faceGridY, fi);
+                const bool isIn = std::any_of(comp.nodes.begin(), comp.nodes.end(),
+                                              [&](const CanvasNode& n) { return n.id == vSpecs[static_cast<size_t>(fi)].id; });
+                MiMOLookAndFeel::drawSketchBox(g, fCard, 330 + fi, vSpecs[static_cast<size_t>(fi)].colour, isIn ? 0.58f : 0.30f, juce::Colours::transparentBlack, 1.1f);
+                g.setColour(MiMOLookAndFeel::fountainInk);
+                g.setFont(juce::Font(9.8f, juce::Font::bold));
+                g.drawText(vSpecs[static_cast<size_t>(fi)].title, static_cast<int>(fCard.getX() + 6), static_cast<int>(fCard.getY()),
+                           static_cast<int>(fCard.getWidth() - 20), 28, juce::Justification::centredLeft, true);
+                if (isIn)
+                {
+                    g.setColour(MiMOLookAndFeel::crayonSage);
+                    g.fillEllipse(fCard.getRight() - 13.0f, fCard.getY() + 10.0f, 8.0f, 8.0f);
+                }
+            }
+
+            const float extraBaseY = faceGridY + 166.0f;
+
+            // Scheda 4: Tastiera MIDI USB
+            const float kbdY = extraBaseY;
+            juce::Rectangle<float> kbdCard(cardX, kbdY, cardW, 44.0f);
+            MiMOLookAndFeel::drawSketchBox(g, kbdCard, 317, MiMOLookAndFeel::crayonLilac, 0.38f, juce::Colours::transparentBlack, 1.2f);
+            g.setColour(MiMOLookAndFeel::fountainInk);
+            g.setFont(juce::Font(12.0f, juce::Font::bold));
+            g.drawText("Tastiera MIDI USB", static_cast<int>(cardX + 10), static_cast<int>(kbdY + 6), static_cast<int>(cardW - 40), 16, juce::Justification::centredLeft);
+            g.setColour(MiMOLookAndFeel::inkMuted);
+            g.setFont(juce::Font(9.5f, juce::Font::plain));
+            g.drawText("Mini-Tastiera 1 Ottava & Pitch CV", static_cast<int>(cardX + 10), static_cast<int>(kbdY + 23), static_cast<int>(cardW - 40), 14, juce::Justification::centredLeft);
+
+            bool isKbdIn = false;
+            for (const auto& n : comp.nodes)
+                if (n.id.startsWith("hw-midi-keyboard")) { isKbdIn = true; break; }
+            if (isKbdIn)
+            {
+                g.setColour(MiMOLookAndFeel::crayonSage);
+                g.fillEllipse(kbdCard.getRight() - 20.0f, kbdY + 17.0f, 10.0f, 10.0f);
+            }
+
+            // Scheda 5: Controller MIDI Macro
+            const float ctrlY = extraBaseY + 50.0f;
+            juce::Rectangle<float> ctrlCard(cardX, ctrlY, cardW, 44.0f);
+            MiMOLookAndFeel::drawSketchBox(g, ctrlCard, 318, MiMOLookAndFeel::crayonPeach, 0.38f, juce::Colours::transparentBlack, 1.2f);
+            g.setColour(MiMOLookAndFeel::fountainInk);
+            g.setFont(juce::Font(12.0f, juce::Font::bold));
+            g.drawText("Controller Fader Macro", static_cast<int>(cardX + 10), static_cast<int>(ctrlY + 6), static_cast<int>(cardW - 40), 16, juce::Justification::centredLeft);
+            g.setColour(MiMOLookAndFeel::inkMuted);
+            g.setFont(juce::Font(9.5f, juce::Font::plain));
+            g.drawText("4 Fader CC per Modulazione CV", static_cast<int>(cardX + 10), static_cast<int>(ctrlY + 23), static_cast<int>(cardW - 40), 14, juce::Justification::centredLeft);
+
+            bool isCtrlIn = false;
+            for (const auto& n : comp.nodes)
+                if (n.id.startsWith("hw-midi-controller")) { isCtrlIn = true; break; }
+            if (isCtrlIn)
+            {
+                g.setColour(MiMOLookAndFeel::crayonSage);
+                g.fillEllipse(ctrlCard.getRight() - 20.0f, ctrlY + 17.0f, 10.0f, 10.0f);
+            }
         }
     }
 
-    // Sezione 1: Catalogo Strumenti (con contatore e tendina Voci Singole Percussioni Fase 7.1 & 7.2)
-    const auto singleVoices = PresetCatalog::getDrumSingleVoices();
-    const size_t visibleInstCount = comp.instrumentCatalog.size() + (comp.drumVoicesDropdownOpen ? singleVoices.size() : 0);
+    auto paintCatalogSection = [&](const std::vector<CatalogItem>& catalog, juce::Rectangle<float> body, bool isInstSection, int seedBase)
+    {
+        MiMOLookAndFeel::drawSketchBox(g, body, seedBase, MiMOLookAndFeel::paperBg, 0.50f, juce::Colours::transparentBlack, 1.2f);
+
+        std::vector<juce::String> subCats;
+        for (const auto& item : catalog)
+        {
+            const juce::String cat = item.category.isNotEmpty() ? item.category : "Altro";
+            if (std::find(subCats.begin(), subCats.end(), cat) == subCats.end())
+                subCats.push_back(cat);
+        }
+
+        const auto singleVoices = PresetCatalog::getDrumSingleVoices();
+        float cy = body.getY() + 6.0f;
+
+        for (size_t scIdx = 0; scIdx < subCats.size(); ++scIdx)
+        {
+            const juce::String& sc = subCats[scIdx];
+            const bool isOpen = comp.isSubFolderOpen(sc);
+
+            int countInSub = 0;
+            for (const auto& item : catalog)
+                if ((item.category.isNotEmpty() ? item.category : "Altro") == sc)
+                    countInSub++;
+
+            juce::Rectangle<float> folderHdr(body.getX() + 6.0f, cy, body.getWidth() - 12.0f, 24.0f);
+            MiMOLookAndFeel::drawSketchBox(g, folderHdr, seedBase + 50 + static_cast<int>(scIdx),
+                                           MiMOLookAndFeel::paperCard, isOpen ? 0.65f : 0.40f,
+                                           juce::Colours::transparentBlack, 1.1f);
+
+            g.setColour(MiMOLookAndFeel::fountainInk);
+            g.setFont(juce::Font(10.5f, juce::Font::bold));
+            const juce::String fldTxt = (isOpen ? "[-] " : "[+] ") + sc + " (" + juce::String(countInSub) + ")";
+            g.drawText(fldTxt, static_cast<int>(folderHdr.getX() + 8), static_cast<int>(folderHdr.getY()),
+                       static_cast<int>(folderHdr.getWidth() - 16), static_cast<int>(folderHdr.getHeight()),
+                       juce::Justification::centredLeft);
+
+            cy += 28.0f;
+
+            if (isOpen)
+            {
+                for (const auto& item : catalog)
+                {
+                    const juce::String cat = item.category.isNotEmpty() ? item.category : "Altro";
+                    if (cat != sc) continue;
+
+                    juce::Rectangle<float> itemCard(body.getX() + 10.0f, cy, body.getWidth() - 20.0f, 36.0f);
+                    const int textMaxW = (isInstSection && item.id == "ins-drum-analog")
+                                         ? static_cast<int>(itemCard.getWidth() - 95)
+                                         : static_cast<int>(itemCard.getWidth() - 16);
+                    MiMOLookAndFeel::drawSketchBox(g, itemCard, item.id.hashCode(), item.colour, 0.45f);
+                    g.setColour(MiMOLookAndFeel::fountainInk);
+                    g.setFont(juce::Font(11.5f, juce::Font::bold));
+                    g.drawText(item.name, static_cast<int>(itemCard.getX() + 8), static_cast<int>(itemCard.getY() + 3), textMaxW, 16, juce::Justification::centredLeft);
+                    g.setColour(MiMOLookAndFeel::inkMuted);
+                    g.setFont(juce::Font(9.0f, juce::Font::plain));
+                    const juce::String hintStr = item.hint.isNotEmpty() ? item.hint : (item.category + " (" + item.engine + ")");
+                    g.drawText(hintStr, static_cast<int>(itemCard.getX() + 8), static_cast<int>(itemCard.getY() + 18), textMaxW, 14, juce::Justification::centredLeft);
+
+                    if (isInstSection && item.id == "ins-drum-analog")
+                    {
+                        juce::Rectangle<float> dropBtn(itemCard.getRight() - 86.0f, itemCard.getY() + 7.0f, 78.0f, 22.0f);
+                        MiMOLookAndFeel::drawSketchBox(g, dropBtn, 332, comp.drumVoicesDropdownOpen ? MiMOLookAndFeel::crayonCherry : MiMOLookAndFeel::paperCard,
+                                                       comp.drumVoicesDropdownOpen ? 0.85f : 0.75f);
+                        g.setColour(MiMOLookAndFeel::fountainInk);
+                        g.setFont(juce::Font(9.0f, juce::Font::bold));
+                        g.drawText(comp.drumVoicesDropdownOpen ? "v Voci (8)" : "> Voci (8)", dropBtn.toNearestInt(), juce::Justification::centred);
+                    }
+
+                    cy += 42.0f;
+
+                    if (isInstSection && item.id == "ins-drum-analog" && comp.drumVoicesDropdownOpen)
+                    {
+                        for (const auto& sv : singleVoices)
+                        {
+                            juce::Rectangle<float> svCard(body.getX() + 20.0f, cy, body.getWidth() - 30.0f, 32.0f);
+                            MiMOLookAndFeel::drawSketchBox(g, svCard, sv.id.hashCode(), sv.colour, 0.35f);
+                            g.setColour(MiMOLookAndFeel::fountainInk);
+                            g.setFont(juce::Font(10.5f, juce::Font::bold));
+                            g.drawText("- " + sv.name, static_cast<int>(svCard.getX() + 6), static_cast<int>(svCard.getY() + 2), static_cast<int>(svCard.getWidth() - 60), 15, juce::Justification::centredLeft);
+                            g.setColour(MiMOLookAndFeel::inkMuted);
+                            g.setFont(juce::Font(8.5f, juce::Font::plain));
+                            g.drawText(sv.hint, static_cast<int>(svCard.getX() + 12), static_cast<int>(svCard.getY() + 16), static_cast<int>(svCard.getWidth() - 60), 13, juce::Justification::centredLeft);
+
+                            juce::Rectangle<float> svPill(svCard.getRight() - 44.0f, svCard.getY() + 5.0f, 38.0f, 20.0f);
+                            MiMOLookAndFeel::drawSketchBox(g, svPill, sv.id.hashCode() + 2, MiMOLookAndFeel::paperCard, 0.40f);
+                            g.setColour(MiMOLookAndFeel::fountainInk);
+                            g.setFont(juce::Font(8.0f, juce::Font::bold));
+                            g.drawText("Voce", svPill.toNearestInt(), juce::Justification::centred);
+
+                            cy += 38.0f;
+                        }
+                    }
+                }
+                cy += 4.0f;
+            }
+            else
+            {
+                cy += 4.0f;
+            }
+        }
+    };
+
+    // Sezione 1: Catalogo Strumenti Sonori
     {
         const auto hdr = getInstrumentsHeaderBounds(w, h, comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen);
         MiMOLookAndFeel::drawSketchBox(g, hdr, 330, juce::Colour(0xFFB8433E), 0.55f, juce::Colours::transparentBlack, 1.6f);
@@ -390,63 +859,14 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
 
         if (comp.instrumentsSectionOpen)
         {
-            const auto body = getInstrumentsBodyBounds(w, h, comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen, visibleInstCount);
-            MiMOLookAndFeel::drawSketchBox(g, body, 331, MiMOLookAndFeel::paperBg, 0.50f, juce::Colours::transparentBlack, 1.2f);
-
-            float iy = body.getY() + 4.0f;
-            for (const auto& item : comp.instrumentCatalog)
-            {
-                juce::Rectangle<float> itemCard(body.getX() + 8.0f, iy, body.getWidth() - 16.0f, 34.0f);
-                MiMOLookAndFeel::drawSketchBox(g, itemCard, item.id.hashCode(), item.colour, 0.45f);
-                g.setColour(MiMOLookAndFeel::fountainInk);
-                g.setFont(juce::Font(11.5f, juce::Font::bold));
-                g.drawText(item.name, static_cast<int>(itemCard.getX() + 8), static_cast<int>(itemCard.getY() + 3), 165, 15, juce::Justification::centredLeft);
-                g.setColour(MiMOLookAndFeel::inkMuted);
-                g.setFont(juce::Font(9.0f, juce::Font::plain));
-                g.drawText(item.category, static_cast<int>(itemCard.getX() + 8), static_cast<int>(itemCard.getY() + 17), 165, 13, juce::Justification::centredLeft);
-
-                if (item.id == "ins-drum-analog")
-                {
-                    juce::Rectangle<float> dropBtn(itemCard.getRight() - 94.0f, itemCard.getY() + 5.0f, 88.0f, 24.0f);
-                    MiMOLookAndFeel::drawSketchBox(g, dropBtn, 332, comp.drumVoicesDropdownOpen ? MiMOLookAndFeel::crayonCherry : MiMOLookAndFeel::paperCard,
-                                                   comp.drumVoicesDropdownOpen ? 0.85f : 0.75f);
-                    g.setColour(MiMOLookAndFeel::fountainInk);
-                    g.setFont(juce::Font(9.0f, juce::Font::bold));
-                    g.drawText(comp.drumVoicesDropdownOpen ? "v Voci (8)" : "> Voci Singole", dropBtn.toNearestInt(), juce::Justification::centred);
-                }
-                else
-                {
-                    g.setFont(juce::Font(9.0f, juce::Font::italic));
-                    g.drawText("Trascina", static_cast<int>(itemCard.getRight() - 56), static_cast<int>(itemCard.getY()), 48, static_cast<int>(itemCard.getHeight()), juce::Justification::centredRight);
-                }
-
-                iy += 40.0f;
-
-                if (item.id == "ins-drum-analog" && comp.drumVoicesDropdownOpen)
-                {
-                    for (const auto& sv : singleVoices)
-                    {
-                        juce::Rectangle<float> svCard(body.getX() + 20.0f, iy, body.getWidth() - 28.0f, 34.0f);
-                        MiMOLookAndFeel::drawSketchBox(g, svCard, sv.id.hashCode(), sv.colour, 0.35f);
-                        g.setColour(MiMOLookAndFeel::fountainInk);
-                        g.setFont(juce::Font(10.5f, juce::Font::bold));
-                        g.drawText("- " + sv.name, static_cast<int>(svCard.getX() + 6), static_cast<int>(svCard.getY() + 3), 165, 15, juce::Justification::centredLeft);
-                        g.setColour(MiMOLookAndFeel::inkMuted);
-                        g.setFont(juce::Font(8.5f, juce::Font::plain));
-                        g.drawText(sv.hint, static_cast<int>(svCard.getX() + 12), static_cast<int>(svCard.getY() + 17), 165, 13, juce::Justification::centredLeft);
-
-                        g.setFont(juce::Font(8.5f, juce::Font::italic));
-                        g.drawText("Voce", static_cast<int>(svCard.getRight() - 42), static_cast<int>(svCard.getY()), 36, static_cast<int>(svCard.getHeight()), juce::Justification::centredRight);
-                        iy += 40.0f;
-                    }
-                }
-            }
+            const auto body = getInstrumentsBodyBounds(comp);
+            paintCatalogSection(comp.instrumentCatalog, body, true, 331);
         }
     }
 
-    // Sezione 2: Catalogo Effetti
+    // Sezione 2: Catalogo Effetti & Filtri
     {
-        const auto hdr = getEffectsHeaderBounds(w, h, comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen, comp.instrumentsSectionOpen, visibleInstCount);
+        const auto hdr = getEffectsHeaderBounds(comp);
         MiMOLookAndFeel::drawSketchBox(g, hdr, 340, juce::Colour(0xFF3B7A6B), 0.55f, juce::Colours::transparentBlack, 1.6f);
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(13.0f, juce::Font::bold));
@@ -458,36 +878,18 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
 
         if (comp.effectsSectionOpen)
         {
-            const auto body = getEffectsBodyBounds(w, h, comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen, comp.instrumentsSectionOpen, visibleInstCount, comp.effectCatalog.size());
-            MiMOLookAndFeel::drawSketchBox(g, body, 341, MiMOLookAndFeel::paperBg, 0.50f, juce::Colours::transparentBlack, 1.2f);
-
-            float ey = body.getY() + 4.0f;
-            for (const auto& item : comp.effectCatalog)
-            {
-                juce::Rectangle<float> itemCard(body.getX() + 8.0f, ey, body.getWidth() - 16.0f, 36.0f);
-                MiMOLookAndFeel::drawSketchBox(g, itemCard, item.id.hashCode(), item.colour, 0.45f);
-                g.setColour(MiMOLookAndFeel::fountainInk);
-                g.setFont(juce::Font(11.5f, juce::Font::bold));
-                g.drawText(item.name, static_cast<int>(itemCard.getX() + 8), static_cast<int>(itemCard.getY() + 3), 160, 15, juce::Justification::centredLeft);
-                g.setColour(MiMOLookAndFeel::inkMuted);
-                g.setFont(juce::Font(9.5f, juce::Font::plain));
-                g.drawText(item.hint, static_cast<int>(itemCard.getX() + 8), static_cast<int>(itemCard.getY() + 18), 160, 13, juce::Justification::centredLeft);
-
-                g.setFont(juce::Font(9.0f, juce::Font::italic));
-                g.drawText("Trascina", static_cast<int>(itemCard.getRight() - 56), static_cast<int>(itemCard.getY()), 48, static_cast<int>(itemCard.getHeight()), juce::Justification::centredRight);
-
-                ey += 42.0f;
-            }
+            const auto body = getEffectsBodyBounds(comp);
+            paintCatalogSection(comp.effectCatalog, body, false, 341);
         }
     }
 
-    // Sezione 3: Moduli di Utility
+    // Sezione 3: Catalogo Buddy & Utility
     {
-        const auto hdr = getUtilitiesHeaderBounds(w, h, comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen, comp.instrumentsSectionOpen, visibleInstCount, comp.effectsSectionOpen, comp.effectCatalog.size());
+        const auto hdr = getUtilitiesHeaderBounds(comp);
         MiMOLookAndFeel::drawSketchBox(g, hdr, 350, juce::Colour(0xFF9A6644), 0.55f, juce::Colours::transparentBlack, 1.6f);
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(13.0f, juce::Font::bold));
-        const juce::String utHdrTxt = (comp.utilitiesSectionOpen ? "v  UTILITY & CONTROLLO (" : ">  UTILITY & CONTROLLO (")
+        const juce::String utHdrTxt = (comp.utilitiesSectionOpen ? "v  BUDDY & UTILITY (" : ">  BUDDY & UTILITY (")
                                       + juce::String(comp.utilityCatalog.size()) + ")";
         g.drawText(utHdrTxt,
                    static_cast<int>(hdr.getX() + 10), static_cast<int>(hdr.getY()), static_cast<int>(hdr.getWidth() - 20), static_cast<int>(hdr.getHeight()),
@@ -495,31 +897,13 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
 
         if (comp.utilitiesSectionOpen)
         {
-            const auto body = getUtilitiesBodyBounds(w, h, comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen, comp.instrumentsSectionOpen, visibleInstCount, comp.effectsSectionOpen, comp.effectCatalog.size(), comp.utilityCatalog.size());
-            MiMOLookAndFeel::drawSketchBox(g, body, 351, MiMOLookAndFeel::paperBg, 0.50f, juce::Colours::transparentBlack, 1.2f);
-
-            float uy = body.getY() + 4.0f;
-            for (const auto& item : comp.utilityCatalog)
-            {
-                juce::Rectangle<float> itemCard(body.getX() + 8.0f, uy, body.getWidth() - 16.0f, 34.0f);
-                MiMOLookAndFeel::drawSketchBox(g, itemCard, item.id.hashCode(), item.colour, 0.45f);
-                g.setColour(MiMOLookAndFeel::fountainInk);
-                g.setFont(juce::Font(11.5f, juce::Font::bold));
-                g.drawText(item.name, static_cast<int>(itemCard.getX() + 8), static_cast<int>(itemCard.getY() + 3), 160, 15, juce::Justification::centredLeft);
-                g.setColour(MiMOLookAndFeel::inkMuted);
-                g.setFont(juce::Font(9.5f, juce::Font::plain));
-                g.drawText(item.hint, static_cast<int>(itemCard.getX() + 8), static_cast<int>(itemCard.getY() + 17), 160, 13, juce::Justification::centredLeft);
-
-                g.setFont(juce::Font(9.0f, juce::Font::italic));
-                g.drawText("Trascina", static_cast<int>(itemCard.getRight() - 56), static_cast<int>(itemCard.getY()), 48, static_cast<int>(itemCard.getHeight()), juce::Justification::centredRight);
-
-                uy += 40.0f;
-            }
+            const auto body = getUtilitiesBodyBounds(comp);
+            paintCatalogSection(comp.utilityCatalog, body, false, 351);
         }
     }
 
     // 5. Barra di scorrimento laterale pastello
-    const float contentH = getSidebarContentHeight(comp.integratedSectionOpen, comp.cameraSettingsOpen, comp.instrumentsSectionOpen, visibleInstCount, comp.effectsSectionOpen, comp.effectCatalog.size(), comp.utilitiesSectionOpen, comp.utilityCatalog.size());
+    const float contentH = getSidebarContentHeight(comp);
     const float maxScroll = getSidebarMaxScroll(h, contentH);
     if (maxScroll > 0.0f)
     {
@@ -630,11 +1014,79 @@ void SidebarComponent::paintSettingsPanel(juce::Graphics& g, MainComponent& comp
     g.setFont(juce::Font(11.0f, juce::Font::bold));
     g.drawText("Guida Scorciatoie da Tastiera...", shortcutsBtn.toNearestInt(), juce::Justification::centred);
 
-    // 6. Nota di sicurezza DSP
+    // 6. Sezione Scanner & Cartelle VST3 (Fase 15.2)
+    g.setColour(MiMOLookAndFeel::inkMuted.withAlpha(0.35f));
+    g.drawLine(panel.getX() + 14.0f, panel.getY() + 202.0f, panel.getRight() - 14.0f, panel.getY() + 202.0f, 1.0f);
+
+    g.setColour(MiMOLookAndFeel::fountainInk);
+    g.setFont(juce::Font(11.0f, juce::Font::bold));
+    g.drawText("PLUGIN ESTERNI (VST3)",
+               static_cast<int>(panel.getX() + 14), static_cast<int>(panel.getY() + 208),
+               static_cast<int>(panel.getWidth() - 28), 18, juce::Justification::centredLeft);
+
+    auto& vstHost = mimo::dsp::PluginHostManager::instance();
+    const auto searchPaths = vstHost.getSearchPaths();
+    const auto knownPlugins = vstHost.getKnownPlugins();
+    const bool isScanning = vstHost.isScanning();
+
+    g.setColour(MiMOLookAndFeel::inkMuted);
+    g.setFont(juce::Font(10.0f, juce::Font::plain));
+    g.drawText("Cartelle attive: " + juce::String(searchPaths.size()),
+               static_cast<int>(panel.getX() + 14), static_cast<int>(panel.getY() + 230),
+               160, 24, juce::Justification::centredLeft, true);
+
+    juce::Rectangle<float> addVstDirBtn(panel.getRight() - 114.0f, panel.getY() + 228.0f, 100.0f, 26.0f);
+    MiMOLookAndFeel::drawSketchBox(g, addVstDirBtn, 889, MiMOLookAndFeel::crayonPeach, 0.42f);
+    g.setColour(MiMOLookAndFeel::fountainInk);
+    g.setFont(juce::Font(10.2f, juce::Font::bold));
+    g.drawText("+ Cartella...", addVstDirBtn.toNearestInt(), juce::Justification::centred);
+
+    juce::Rectangle<float> scanVstBtn(panel.getX() + 14.0f, panel.getY() + 262.0f, 150.0f, 28.0f);
+    MiMOLookAndFeel::drawSketchBox(g, scanVstBtn, 890,
+                                   isScanning ? MiMOLookAndFeel::crayonCherry : MiMOLookAndFeel::crayonLilac, 0.48f);
+    g.setColour(MiMOLookAndFeel::fountainInk);
+    g.setFont(juce::Font(10.8f, juce::Font::bold));
+    g.drawText(isScanning ? "Stop Scansione" : "Scansiona VST3", scanVstBtn.toNearestInt(), juce::Justification::centred);
+
+    juce::Rectangle<float> openMktBtn(scanVstBtn.getRight() + 8.0f, panel.getY() + 262.0f,
+                                      panel.getRight() - 14.0f - (scanVstBtn.getRight() + 8.0f), 28.0f);
+    MiMOLookAndFeel::drawSketchBox(g, openMktBtn, 891, MiMOLookAndFeel::crayonMint, 0.44f);
+    g.setColour(MiMOLookAndFeel::fountainInk);
+    g.setFont(juce::Font(10.5f, juce::Font::bold));
+    g.drawText("Marketplace", openMktBtn.toNearestInt(), juce::Justification::centred);
+
+    // Barra progresso o stato VST3 rilevati
+    juce::Rectangle<float> statusArea(panel.getX() + 14.0f, panel.getY() + 298.0f, panel.getWidth() - 28.0f, 34.0f);
+    if (isScanning)
+    {
+        const float prog = juce::jlimit(0.0f, 1.0f, vstHost.getScanProgress());
+        juce::Rectangle<float> bar(statusArea.getX(), statusArea.getY(), statusArea.getWidth(), 8.0f);
+        g.setColour(MiMOLookAndFeel::paperBg);
+        g.fillRoundedRectangle(bar, 4.0f);
+        g.setColour(MiMOLookAndFeel::crayonLilac);
+        g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * prog), 4.0f);
+
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(9.5f, juce::Font::plain));
+        g.drawText(vstHost.getScanStatusText(),
+                   static_cast<int>(statusArea.getX()), static_cast<int>(statusArea.getY() + 12),
+                   static_cast<int>(statusArea.getWidth()), 18, juce::Justification::centredLeft, true);
+    }
+    else
+    {
+        g.setColour(MiMOLookAndFeel::inkMuted);
+        g.setFont(juce::Font(10.0f, juce::Font::plain));
+        g.drawText("VST3 rilevati: " + juce::String(static_cast<int>(knownPlugins.size()))
+                       + "  (" + vstHost.getScanStatusText() + ")",
+                   statusArea.toNearestInt(), juce::Justification::centredLeft, true);
+    }
+
+    // 7. Nota di sicurezza DSP
     g.setColour(MiMOLookAndFeel::inkMuted);
     g.setFont(juce::Font(9.0f, juce::Font::plain));
-    g.drawText("Limitatore analogico tanh attivo. Valori > 100% amplificano i suoni deboli.",
-               static_cast<int>(panel.getX() + 14), static_cast<int>(panel.getY() + 198), static_cast<int>(panel.getWidth() - 28), 16, juce::Justification::centred);
+    g.drawFittedText("Limitatore analogico tanh attivo. Valori > 100% amplificano i suoni deboli.",
+                     static_cast<int>(panel.getX() + 14), static_cast<int>(panel.getY() + 342),
+                     static_cast<int>(panel.getWidth() - 28), 30, juce::Justification::centred, 2);
 }
 
 // =============================================================================
@@ -698,13 +1150,111 @@ bool SidebarComponent::handleMouseDown(MainComponent& comp, const juce::Point<fl
 
             juce::Rectangle<float> shortcutsBtn(panel.getX() + 14.0f, panel.getY() + 164.0f, panel.getWidth() - 28.0f, 28.0f);
             if (shortcutsBtn.contains(pt)) { comp.settingsOpen = false; comp.shortcutsModalOpen = true; comp.repaint(); return true; }
+
+            juce::Rectangle<float> addVstDirBtn(panel.getRight() - 114.0f, panel.getY() + 228.0f, 100.0f, 26.0f);
+            if (addVstDirBtn.contains(pt))
+            {
+                comp.settingsFolderChooser = std::make_unique<juce::FileChooser>(
+                    "Seleziona cartella plugin VST3",
+                    juce::File::getSpecialLocation(juce::File::commonApplicationDataDirectory).getChildFile("VST3"));
+                comp.settingsFolderChooser->launchAsync(
+                    juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                    [&comp](const juce::FileChooser& chooser)
+                    {
+                        const auto dir = chooser.getResult();
+                        comp.settingsFolderChooser.reset();
+                        if (dir.isDirectory())
+                        {
+                            auto& host = mimo::dsp::PluginHostManager::instance();
+                            host.addSearchPath(dir);
+                            host.startBackgroundScan(false);
+                            comp.repaint();
+                        }
+                    });
+                return true;
+            }
+
+            juce::Rectangle<float> scanVstBtn(panel.getX() + 14.0f, panel.getY() + 262.0f, 150.0f, 28.0f);
+            if (scanVstBtn.contains(pt))
+            {
+                auto& host = mimo::dsp::PluginHostManager::instance();
+                if (host.isScanning())
+                    host.cancelScan();
+                else
+                    host.startBackgroundScan(false);
+                comp.repaint();
+                return true;
+            }
+
+            juce::Rectangle<float> openMktBtn(scanVstBtn.getRight() + 8.0f, panel.getY() + 262.0f,
+                                              panel.getRight() - 14.0f - (scanVstBtn.getRight() + 8.0f), 28.0f);
+            if (openMktBtn.contains(pt))
+            {
+                comp.settingsOpen = false;
+                comp.activeTab = ActiveTab::Community;
+                comp.communityState.filter = mimo::data::CommunityFilterKind::Vst3;
+                comp.communityState.listScrollY = 0.0f;
+                comp.repaint();
+                return true;
+            }
             return true;
         }
         else { comp.settingsOpen = false; comp.saveSettings(); comp.repaint(); }
     }
 
-    if (getCameraButtonBounds(w, h, comp.sidebarOpen).contains(pt))   { comp.triggerSnapPolaroid(); return true; }
-    if (getSettingsButtonBounds(w, h, comp.sidebarOpen).contains(pt)) { comp.settingsOpen = !comp.settingsOpen; comp.repaint(); return true; }
+    if (getCameraButtonBounds(w, h, comp.sidebarOpen).contains(pt))   { comp.sidebarSearchFocused = false; comp.triggerSnapPolaroid(); return true; }
+    if (getSettingsButtonBounds(w, h, comp.sidebarOpen).contains(pt)) { comp.sidebarSearchFocused = false; comp.settingsOpen = !comp.settingsOpen; comp.repaint(); return true; }
+
+    if (comp.sidebarSearchQuery.isNotEmpty() && getSidebarSearchClearBounds(w, h).contains(pt))
+    {
+        comp.sidebarSearchQuery.clear();
+        comp.sidebarScrollY = 0.0f;
+        comp.sidebarSearchFocused = true;
+        comp.repaint();
+        return true;
+    }
+
+    if (getSidebarSearchBounds(w, h).contains(pt))
+    {
+        comp.sidebarSearchFocused = true;
+        comp.repaint();
+        return true;
+    }
+
+    comp.sidebarSearchFocused = false;
+
+    if (comp.sidebarSearchQuery.trim().isNotEmpty() && getSidebarViewportBounds(w, h).contains(pt))
+    {
+        const auto matches = collectFilteredSidebarItems(comp);
+        if (matches.empty())
+        {
+            juce::Rectangle<float> emptyCard(static_cast<float>(w - 300), 94.0f, 284.0f, 74.0f);
+            juce::Rectangle<float> resetBtn(emptyCard.getCentreX() - 58.0f, emptyCard.getY() + 38.0f, 116.0f, 24.0f);
+            if (resetBtn.contains(pt))
+            {
+                comp.sidebarSearchQuery.clear();
+                comp.sidebarScrollY = 0.0f;
+                comp.repaint();
+            }
+            return true;
+        }
+        float cy = 110.0f - comp.sidebarScrollY;
+        for (const auto& item : matches)
+        {
+            juce::Rectangle<float> card(static_cast<float>(w - 300), cy, 284.0f, 40.0f);
+            if (card.contains(pt))
+            {
+                comp.dragMode = MainComponent::DragMode::DragSidebarItem;
+                comp.draggedCatalogItem = item;
+                comp.currentMousePos = pt;
+                comp.repaint();
+                return true;
+            }
+            cy += 46.0f;
+        }
+        return true;
+    }
+
     if (getIntegratedHeaderBounds(w, h, comp.sidebarScrollY).contains(pt)) { comp.integratedSectionOpen = !comp.integratedSectionOpen; comp.repaint(); return true; }
 
     if (comp.integratedSectionOpen)
@@ -713,11 +1263,11 @@ bool SidebarComponent::handleMouseDown(MainComponent& comp, const juce::Point<fl
         const float cardX = integBody.getX() + 8.0f;
         const float cardW = integBody.getWidth() - 16.0f;
 
-        // Clic sulla card della Batteria Hardware -> Trascina Modulo Batteria nel Canvas!
+        // Clic sulla card del Modulo Pad Piezo -> Trascina Modulo Pad nel Canvas!
         const juce::Rectangle<float> drumCard(cardX, integBody.getY() + 6.0f, cardW, 44.0f);
         if (drumCard.contains(pt))
         {
-            comp.draggedCatalogItem = { "hw-drum", "Hardware P1", "Modulo Percussioni Piezo", "1-5 Sensori", "Trigger piezo I2C", MiMOLookAndFeel::crayonSage, false, false, {} };
+            comp.draggedCatalogItem = { "hw-drum", "Hardware P1", "Modulo Pad Piezo", "1-5 Sensori", "Trigger piezo I2C", MiMOLookAndFeel::crayonSage, false, false, {} };
             comp.dragMode = MainComponent::DragMode::DragSidebarItem;
             comp.currentMousePos = pt;
             comp.repaint();
@@ -725,7 +1275,7 @@ bool SidebarComponent::handleMouseDown(MainComponent& comp, const juce::Point<fl
         }
 
         // Clic sulla card del Microfono -> Trascina Microfono nel Canvas!
-        const juce::Rectangle<float> micCard(cardX, integBody.getY() + 54.0f, cardW, 44.0f);
+        const juce::Rectangle<float> micCard(cardX, integBody.getY() + 56.0f, cardW, 44.0f);
         if (micCard.contains(pt))
         {
             comp.draggedCatalogItem = { "integrated-mic", "Integrato", "Microfono Live & Pitch", "Audio In", "Trigger audio & Pitch CV", MiMOLookAndFeel::crayonOchre, false, true, {} };
@@ -735,11 +1285,88 @@ bool SidebarComponent::handleMouseDown(MainComponent& comp, const juce::Point<fl
             return true;
         }
 
-        // Clic sulla card della Webcam -> Trascina Webcam nel Canvas!
-        const juce::Rectangle<float> camCard(cardX, integBody.getY() + 102.0f, cardW, comp.cameraSettingsOpen ? 186.0f : 44.0f);
-        if (camCard.contains(pt))
+        // Clic sulla card della Webcam (MiMO Eye)
+        const float camY = integBody.getY() + 106.0f;
+        const juce::Rectangle<float> camCardHeader(cardX, camY, cardW, 44.0f);
+        const juce::Rectangle<float> camOptBtn(camCardHeader.getRight() - 62.0f, camY + 11.0f, 34.0f, 22.0f);
+
+        // 1. Pulsante Opzioni fotocamera
+        if (camOptBtn.contains(pt))
         {
-            comp.draggedCatalogItem = { "integrated-webcam", "Integrato", "Webcam PC (Occhio)", "Laptop", "Sensore ottico webcam", MiMOLookAndFeel::crayonCyan, false, true, {} };
+            comp.cameraSettingsOpen = !comp.cameraSettingsOpen;
+            comp.repaint();
+            return true;
+        }
+
+        // 2. Se le opzioni sono aperte, verifica clic su pillole modalità e mirror
+        if (comp.cameraSettingsOpen)
+        {
+            for (int m = 0; m < 3; ++m)
+            {
+                const auto pill = getCameraModePillBounds(w, h, comp.sidebarScrollY, m);
+                if (pill.contains(pt))
+                {
+                    comp.cameraTrackingMode = static_cast<MainComponent::CameraTrackingMode>(m);
+                    comp.repaint();
+                    return true;
+                }
+            }
+            const auto mirBox = getCameraMirrorCheckboxBounds(w, h, comp.sidebarScrollY);
+            if (mirBox.contains(pt))
+            {
+                comp.cameraMirror = !comp.cameraMirror;
+                comp.syncVisionConfig();
+                comp.saveSettings();
+                comp.repaint();
+                return true;
+            }
+        }
+
+        // 3. Clic sull'header webcam -> Trascina nel canvas
+        if (camCardHeader.contains(pt))
+        {
+            comp.draggedCatalogItem = { "hw-eye", "Integrato", "Modulo Mani AI", "Vision", "Tracking mani 3D DX/SX", MiMOLookAndFeel::crayonCyan, false, true, {} };
+            comp.dragMode = MainComponent::DragMode::DragSidebarItem;
+            comp.currentMousePos = pt;
+            comp.repaint();
+            return true;
+        }
+
+        // 4. Clic sui 9 Moduli Vision AI (Volto, Corpo Intero & Gesture Categorizzate/Social) -> Trascina nel Canvas!
+        const float faceGridY = camY + (comp.cameraSettingsOpen ? 128.0f : 50.0f);
+        const auto& vSpecs = getSidebarVisionCardSpecs();
+        for (int fi = 0; fi < static_cast<int>(vSpecs.size()); ++fi)
+        {
+            const auto fCard = getSidebarVisionCardBounds(cardX, cardW, faceGridY, fi);
+            if (fCard.contains(pt))
+            {
+                const auto& sp = vSpecs[static_cast<size_t>(fi)];
+                comp.draggedCatalogItem = { sp.id, "Vision", sp.dragName, "MediaPipe", sp.hint, sp.colour, false, true, {} };
+                comp.dragMode = MainComponent::DragMode::DragSidebarItem;
+                comp.currentMousePos = pt;
+                comp.repaint();
+                return true;
+            }
+        }
+
+        const float extraBaseY = faceGridY + 166.0f;
+
+        // Clic sulla card Tastiera MIDI USB -> Trascina nel Canvas!
+        const juce::Rectangle<float> kbdCard(cardX, extraBaseY, cardW, 44.0f);
+        if (kbdCard.contains(pt))
+        {
+            comp.draggedCatalogItem = { "hw-midi-keyboard", "Moduli", "Tastiera MIDI USB", "MIDI / CV", "Mini-Tastiera 1 Ottava & Pitch CV", MiMOLookAndFeel::crayonLilac, false, true, {} };
+            comp.dragMode = MainComponent::DragMode::DragSidebarItem;
+            comp.currentMousePos = pt;
+            comp.repaint();
+            return true;
+        }
+
+        // Clic sulla card Controller MIDI Macro -> Trascina nel Canvas!
+        const juce::Rectangle<float> ctrlCard(cardX, extraBaseY + 50.0f, cardW, 44.0f);
+        if (ctrlCard.contains(pt))
+        {
+            comp.draggedCatalogItem = { "hw-midi-controller", "Moduli", "Controller MIDI Macro", "MIDI CC", "4 Fader Macro CC per Modulazione CV", MiMOLookAndFeel::crayonPeach, false, true, {} };
             comp.dragMode = MainComponent::DragMode::DragSidebarItem;
             comp.currentMousePos = pt;
             comp.repaint();
@@ -750,11 +1377,93 @@ bool SidebarComponent::handleMouseDown(MainComponent& comp, const juce::Point<fl
             return true;
     }
 
-    const auto singleVoices = PresetCatalog::getDrumSingleVoices();
-    const size_t visibleInstCount = comp.instrumentCatalog.size() + (comp.drumVoicesDropdownOpen ? singleVoices.size() : 0);
+    auto handleCatalogClick = [&](const std::vector<CatalogItem>& catalog, juce::Rectangle<float> body, bool isInstSection) -> bool
+    {
+        std::vector<juce::String> subCats;
+        for (const auto& item : catalog)
+        {
+            const juce::String cat = item.category.isNotEmpty() ? item.category : "Altro";
+            if (std::find(subCats.begin(), subCats.end(), cat) == subCats.end())
+                subCats.push_back(cat);
+        }
+
+        const auto singleVoices = PresetCatalog::getDrumSingleVoices();
+        float cy = body.getY() + 6.0f;
+
+        for (size_t scIdx = 0; scIdx < subCats.size(); ++scIdx)
+        {
+            const juce::String& sc = subCats[scIdx];
+            const bool isOpen = comp.isSubFolderOpen(sc);
+
+            juce::Rectangle<float> folderHdr(body.getX() + 6.0f, cy, body.getWidth() - 12.0f, 24.0f);
+            if (folderHdr.contains(pt))
+            {
+                comp.toggleSubFolder(sc);
+                comp.repaint();
+                return true;
+            }
+
+            cy += 28.0f;
+
+            if (isOpen)
+            {
+                for (const auto& item : catalog)
+                {
+                    const juce::String cat = item.category.isNotEmpty() ? item.category : "Altro";
+                    if (cat != sc) continue;
+
+                    juce::Rectangle<float> itemCard(body.getX() + 10.0f, cy, body.getWidth() - 20.0f, 36.0f);
+
+                    if (isInstSection && item.id == "ins-drum-analog")
+                    {
+                        juce::Rectangle<float> dropBtn(itemCard.getRight() - 86.0f, itemCard.getY() + 7.0f, 78.0f, 22.0f);
+                        if (dropBtn.contains(pt))
+                        {
+                            comp.drumVoicesDropdownOpen = !comp.drumVoicesDropdownOpen;
+                            comp.repaint();
+                            return true;
+                        }
+                    }
+
+                    if (itemCard.contains(pt))
+                    {
+                        comp.dragMode = MainComponent::DragMode::DragSidebarItem;
+                        comp.draggedCatalogItem = item;
+                        comp.currentMousePos = pt;
+                        comp.repaint();
+                        return true;
+                    }
+                    cy += 42.0f;
+
+                    if (isInstSection && item.id == "ins-drum-analog" && comp.drumVoicesDropdownOpen)
+                    {
+                        for (const auto& sv : singleVoices)
+                        {
+                            juce::Rectangle<float> svCard(body.getX() + 20.0f, cy, body.getWidth() - 30.0f, 32.0f);
+                            if (svCard.contains(pt))
+                            {
+                                comp.dragMode = MainComponent::DragMode::DragSidebarItem;
+                                comp.draggedCatalogItem = sv;
+                                comp.currentMousePos = pt;
+                                comp.repaint();
+                                return true;
+                            }
+                            cy += 38.0f;
+                        }
+                    }
+                }
+                cy += 4.0f;
+            }
+            else
+            {
+                cy += 4.0f;
+            }
+        }
+        return false;
+    };
 
     // 6. Header e Catalogo Strumenti
-    if (getInstrumentsHeaderBounds(w, h, comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen).contains(pt))
+    if (getInstrumentsHeaderBounds(comp).contains(pt))
     {
         comp.instrumentsSectionOpen = !comp.instrumentsSectionOpen;
         comp.repaint();
@@ -763,52 +1472,12 @@ bool SidebarComponent::handleMouseDown(MainComponent& comp, const juce::Point<fl
 
     if (comp.instrumentsSectionOpen)
     {
-        const auto body = getInstrumentsBodyBounds(w, h, comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen, visibleInstCount);
-        float iy = body.getY() + 4.0f;
-        for (const auto& item : comp.instrumentCatalog)
-        {
-            juce::Rectangle<float> itemCard(body.getX() + 8.0f, iy, body.getWidth() - 16.0f, 34.0f);
-            if (item.id == "ins-drum-analog")
-            {
-                juce::Rectangle<float> dropBtn(itemCard.getRight() - 94.0f, itemCard.getY() + 5.0f, 88.0f, 24.0f);
-                if (dropBtn.contains(pt))
-                {
-                    comp.drumVoicesDropdownOpen = !comp.drumVoicesDropdownOpen;
-                    comp.repaint();
-                    return true;
-                }
-            }
-            if (itemCard.contains(pt))
-            {
-                comp.dragMode = MainComponent::DragMode::DragSidebarItem;
-                comp.draggedCatalogItem = item;
-                comp.currentMousePos = pt;
-                comp.repaint();
-                return true;
-            }
-            iy += 40.0f;
-
-            if (item.id == "ins-drum-analog" && comp.drumVoicesDropdownOpen)
-            {
-                for (const auto& sv : singleVoices)
-                {
-                    juce::Rectangle<float> svCard(body.getX() + 20.0f, iy, body.getWidth() - 28.0f, 34.0f);
-                    if (svCard.contains(pt))
-                    {
-                        comp.dragMode = MainComponent::DragMode::DragSidebarItem;
-                        comp.draggedCatalogItem = sv;
-                        comp.currentMousePos = pt;
-                        comp.repaint();
-                        return true;
-                    }
-                    iy += 40.0f;
-                }
-            }
-        }
+        if (handleCatalogClick(comp.instrumentCatalog, getInstrumentsBodyBounds(comp), true))
+            return true;
     }
 
     // 7. Header e Catalogo Effetti
-    if (getEffectsHeaderBounds(w, h, comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen, comp.instrumentsSectionOpen, visibleInstCount).contains(pt))
+    if (getEffectsHeaderBounds(comp).contains(pt))
     {
         comp.effectsSectionOpen = !comp.effectsSectionOpen;
         comp.repaint();
@@ -817,25 +1486,12 @@ bool SidebarComponent::handleMouseDown(MainComponent& comp, const juce::Point<fl
 
     if (comp.effectsSectionOpen)
     {
-        const auto body = getEffectsBodyBounds(w, h, comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen, comp.instrumentsSectionOpen, visibleInstCount, comp.effectCatalog.size());
-        float ey = body.getY() + 4.0f;
-        for (const auto& item : comp.effectCatalog)
-        {
-            juce::Rectangle<float> itemCard(body.getX() + 8.0f, ey, body.getWidth() - 16.0f, 36.0f);
-            if (itemCard.contains(pt))
-            {
-                comp.dragMode = MainComponent::DragMode::DragSidebarItem;
-                comp.draggedCatalogItem = item;
-                comp.currentMousePos = pt;
-                comp.repaint();
-                return true;
-            }
-            ey += 42.0f;
-        }
+        if (handleCatalogClick(comp.effectCatalog, getEffectsBodyBounds(comp), false))
+            return true;
     }
 
     // 8. Header e Catalogo Utility
-    if (getUtilitiesHeaderBounds(w, h, comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen, comp.instrumentsSectionOpen, visibleInstCount, comp.effectsSectionOpen, comp.effectCatalog.size()).contains(pt))
+    if (getUtilitiesHeaderBounds(comp).contains(pt))
     {
         comp.utilitiesSectionOpen = !comp.utilitiesSectionOpen;
         comp.repaint();
@@ -844,21 +1500,8 @@ bool SidebarComponent::handleMouseDown(MainComponent& comp, const juce::Point<fl
 
     if (comp.utilitiesSectionOpen)
     {
-        const auto body = getUtilitiesBodyBounds(w, h, comp.sidebarScrollY, comp.integratedSectionOpen, comp.cameraSettingsOpen, comp.instrumentsSectionOpen, visibleInstCount, comp.effectsSectionOpen, comp.effectCatalog.size(), comp.utilityCatalog.size());
-        float uy = body.getY() + 4.0f;
-        for (const auto& item : comp.utilityCatalog)
-        {
-            juce::Rectangle<float> itemCard(body.getX() + 8.0f, uy, body.getWidth() - 16.0f, 34.0f);
-            if (itemCard.contains(pt))
-            {
-                comp.dragMode = MainComponent::DragMode::DragSidebarItem;
-                comp.draggedCatalogItem = item;
-                comp.currentMousePos = pt;
-                comp.repaint();
-                return true;
-            }
-            uy += 40.0f;
-        }
+        if (handleCatalogClick(comp.utilityCatalog, getUtilitiesBodyBounds(comp), false))
+            return true;
     }
 
     // Se il click è comunque dentro il viewport della sidebar
@@ -875,8 +1518,9 @@ bool SidebarComponent::handleMouseWheel(MainComponent& comp, const juce::MouseEv
 
     if (comp.sidebarOpen && getSidebarViewportBounds(w, h).contains(e.position))
     {
-        const size_t visibleInstCount = comp.instrumentCatalog.size() + (comp.drumVoicesDropdownOpen ? PresetCatalog::getDrumSingleVoices().size() : 0);
-        const float contentH = getSidebarContentHeight(comp.integratedSectionOpen, comp.cameraSettingsOpen, comp.instrumentsSectionOpen, visibleInstCount, comp.effectsSectionOpen, comp.effectCatalog.size(), comp.utilitiesSectionOpen, comp.utilityCatalog.size());
+        float contentH = getSidebarContentHeight(comp);
+        if (comp.sidebarSearchQuery.trim().isNotEmpty())
+            contentH = 28.0f + static_cast<float>(collectFilteredSidebarItems(comp).size()) * 46.0f + 16.0f;
         const float maxScroll = getSidebarMaxScroll(h, contentH);
         if (maxScroll > 0.0f)
         {
@@ -884,6 +1528,55 @@ bool SidebarComponent::handleMouseWheel(MainComponent& comp, const juce::MouseEv
             comp.repaint();
             return true;
         }
+    }
+    return false;
+}
+
+bool SidebarComponent::handleKeyPressed(MainComponent& comp, const juce::KeyPress& key)
+{
+    if (!comp.sidebarSearchFocused)
+        return false;
+
+    if (key.isKeyCode(juce::KeyPress::escapeKey))
+    {
+        if (comp.sidebarSearchQuery.isNotEmpty())
+        {
+            comp.sidebarSearchQuery.clear();
+            comp.sidebarScrollY = 0.0f;
+        }
+        else
+        {
+            comp.sidebarSearchFocused = false;
+        }
+        comp.repaint();
+        return true;
+    }
+
+    if (key.isKeyCode(juce::KeyPress::backspaceKey))
+    {
+        if (comp.sidebarSearchQuery.isNotEmpty())
+        {
+            comp.sidebarSearchQuery = comp.sidebarSearchQuery.dropLastCharacters(1);
+            comp.sidebarScrollY = 0.0f;
+            comp.repaint();
+        }
+        return true;
+    }
+
+    if (key.isKeyCode(juce::KeyPress::returnKey))
+    {
+        comp.sidebarSearchFocused = false;
+        comp.repaint();
+        return true;
+    }
+
+    const juce::juce_wchar ch = key.getTextCharacter();
+    if (ch >= 32 && ch != 127)
+    {
+        comp.sidebarSearchQuery += juce::String::charToString(ch);
+        comp.sidebarScrollY = 0.0f;
+        comp.repaint();
+        return true;
     }
     return false;
 }

@@ -57,6 +57,15 @@ Ogni commit o backup deve specificare il dominio di appartenenza tra i seguenti 
    * Il ramo principale di riferimento è denominato `main`.
    * Il push verso la repository remota sicura (GitHub privato) deve avvenire periodicamente o su richiesta esplicita dell'utente.
 
+5. **Standard di Build Rapida C++ JUCE (`mimo_hub_juce`):**
+   Per evitare compilazioni lente su `mimo_hub_juce`, qualsiasi agente o script che compila `MiMOHub` **deve** rispettare queste regole:
+   * **Usare sempre lo script ottimizzato:** eseguire `mimo_hub_juce\build_juce_hub.bat` (con `--no-pause` in contesti automatizzati) invece di lanciare manualmente `cmake ..` + `cmake --build` senza flag di parallelismo.
+   * **Generatore `Visual Studio 18 2026` su Google Drive (`H:\`):** mantenere la cartella `mimo_hub_juce\build` con il generatore `Visual Studio 18 2026` (`-A x64`), perché su Google Drive `Ninja` può andare in loop sui timestamp dei manifest (`still dirty after 100 tries`). Usare sempre `--parallel %NUMBER_OF_PROCESSORS%` e `/MP` per sfruttare tutti i core.
+   * **Parallelismo massimo:** passare sempre `--parallel %NUMBER_OF_PROCESSORS%` a `cmake --build` e mantenere `/MP` nei flag MSVC di `CMakeLists.txt`.
+   * **Niente riconfigurazioni o fetch inutili:** non rieseguire `cmake ..` se `CMakeCache.txt` e `build-<Config>.ninja` esistono già (Ninja riconfigura automaticamente se cambia `CMakeLists.txt`), e mantenere `FETCHCONTENT_UPDATES_DISCONNECTED=ON` in `CMakeLists.txt` per evitare controlli di rete su JUCE.
+   * **Precompiled Headers (PCH):** mantenere `target_precompile_headers(MiMOHub PRIVATE ...)` in `CMakeLists.txt` per i moduli JUCE e gli header STL principali, evitando di riparsarli in ogni `.cpp`.
+   * **Cambio generatore sicuro:** se si passa da Visual Studio a Ninja, eliminare solo `CMakeCache.txt`, `CMakeFiles`, `_deps\*-subbuild` e `_deps\juce-build\tools` preservando `_deps\juce-src` per non riscaricare JUCE.
+
 ---
 
 ## Integrazione con gli altri Agenti

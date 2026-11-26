@@ -14,6 +14,9 @@ void CanvasRenderer::paintStudioCanvas(juce::Graphics& g, MainComponent& comp)
 
     const auto allPins = comp.collectAllPins();
 
+    // 0. Disegna i Gruppi Visivi (Ctrl+G) sullo sfondo
+    paintGroups(g, comp);
+
     // 1. Disegna tutti i Cavi con evidenziazione selettiva
     paintCables(g, comp, allPins);
 
@@ -34,9 +37,73 @@ void CanvasRenderer::paintStudioCanvas(juce::Graphics& g, MainComponent& comp)
     paintCanvasDropdowns(g, comp);
 }
 
+void CanvasRenderer::paintGroups(juce::Graphics& g, MainComponent& comp)
+{
+    for (const auto& grp : comp.groups)
+    {
+        const auto b = grp.bounds;
+        if (b.isEmpty()) continue;
+
+        // Sfondo morbido semitrasparente pastello
+        g.setColour(grp.crayonColour.withAlpha(0.12f));
+        g.fillRoundedRectangle(b, 14.0f);
+
+        // Bordo a tratto tratteggiato sketchbook
+        g.setColour(grp.crayonColour.withAlpha(0.65f));
+        juce::Path borderPath;
+        borderPath.addRoundedRectangle(b, 14.0f);
+        juce::PathStrokeType stroke(1.8f);
+        float dashes[] = { 8.0f, 6.0f };
+        stroke.createDashedStroke(borderPath, borderPath, dashes, 2);
+        g.strokePath(borderPath, stroke);
+
+        // Header pill in alto a sinistra
+        const float pillW = std::max(120.0f, static_cast<float>(grp.name.length()) * 8.5f + 48.0f);
+        juce::Rectangle<float> headerPill(b.getX() + 14.0f, b.getY() - 12.0f, pillW, 24.0f);
+
+        g.setColour(MiMOLookAndFeel::paperCard);
+        g.fillRoundedRectangle(headerPill, 6.0f);
+        g.setColour(grp.crayonColour);
+        g.drawRoundedRectangle(headerPill, 6.0f, 1.4f);
+
+        // Nome Gruppo
+        g.setFont(juce::Font(11.0f, juce::Font::bold));
+        g.setColour(MiMOLookAndFeel::fountainInk);
+
+        const bool isEditing = (comp.isEditingGroup() && comp.editingGroupId == grp.id);
+        if (isEditing)
+        {
+            const bool blink = ((juce::Time::getMillisecondCounter() / 450) % 2 == 0);
+            g.drawText(comp.editingGroupText + (blink ? "|" : ""),
+                       static_cast<int>(headerPill.getX() + 8.0f), static_cast<int>(headerPill.getY()),
+                       static_cast<int>(headerPill.getWidth() - 30.0f), static_cast<int>(headerPill.getHeight()),
+                       juce::Justification::centredLeft);
+        }
+        else
+        {
+            g.drawText(grp.name, static_cast<int>(headerPill.getX() + 8.0f), static_cast<int>(headerPill.getY()),
+                       static_cast<int>(headerPill.getWidth() - 30.0f), static_cast<int>(headerPill.getHeight()),
+                       juce::Justification::centredLeft);
+        }
+
+        // Tasto Elimina Gruppo [X] sulla pill
+        juce::Rectangle<float> closeBtn(headerPill.getRight() - 18.0f, headerPill.getY() + 3.0f, 16.0f, 18.0f);
+        g.setColour(MiMOLookAndFeel::crayonCherry);
+        g.setFont(juce::Font(10.0f, juce::Font::bold));
+        g.drawText("x", closeBtn.toNearestInt(), juce::Justification::centred);
+
+        // Maniglia di ridimensionamento in basso a destra
+        const float rx = b.getRight() - 14.0f;
+        const float ry = b.getBottom() - 14.0f;
+        g.setColour(grp.crayonColour.withAlpha(0.70f));
+        g.drawLine(rx + 8.0f, ry, rx, ry + 8.0f, 1.6f);
+        g.drawLine(rx + 8.0f, ry + 4.0f, rx + 4.0f, ry + 8.0f, 1.6f);
+    }
+}
+
 void CanvasRenderer::paintCables(juce::Graphics& g, MainComponent& comp, const std::vector<PinHit>& allPins)
 {
-    auto findPinInfo = [&allPins](const juce::String& nId, const juce::String& pId, juce::Point<float>& outPos, juce::Point<float>& outNorm)
+    auto findPinInfo = [&allPins, &comp](const juce::String& nId, const juce::String& pId, juce::Point<float>& outPos, juce::Point<float>& outNorm)
     {
         for (const auto& p : allPins)
         {
@@ -47,6 +114,120 @@ void CanvasRenderer::paintCables(juce::Graphics& g, MainComponent& comp, const s
                 return;
             }
         }
+
+        // Fallback: se il pin è nascosto perché il gruppo/sottogruppo è collassato,
+        // àncora il cavo sul bordo destro della rispettiva testata chiusa
+        for (const auto& n : comp.nodes)
+        {
+            if (n.id == nId)
+            {
+                if (n.id == "hw-drum")
+                {
+                    float py = n.pos.y + 72.0f;
+                    const int numPads = !n.outputGroups.empty() ? static_cast<int>(n.outputGroups.size()) : comp.activePiezoCount;
+                    for (int i = 0; i < numPads; ++i)
+                    {
+                        const juce::String idxStr = juce::String(i + 1);
+                        if (pId.endsWith(idxStr))
+                        {
+                            outPos = { n.pos.x + n.size.x, py + 13.0f };
+                            outNorm = { 1.0f, 0.0f };
+                            return;
+                        }
+                        py += 28.0f;
+                        if (i < static_cast<int>(n.outputGroups.size()) && n.outputGroups[static_cast<size_t>(i)].isExpanded)
+                            py += 50.0f;
+                    }
+                }
+                else if (!n.outputGroups.empty())
+                {
+                    const bool isEye = n.isAnyVisionNode();
+                    const bool isMic = (n.isIntegratedMic || n.id == "hw-mic");
+                    float curY = isEye ? (n.pos.y + 168.0f) : (isMic ? (n.pos.y + 104.0f) : (n.pos.y + 96.0f));
+
+                    for (size_t gIdx = 0; gIdx < n.outputGroups.size(); ++gIdx)
+                    {
+                        const auto& grp = n.outputGroups[gIdx];
+                        if (!grp.parentGroup.isEmpty())
+                            continue;
+
+                        const float topHeaderCentreY = curY + 12.0f;
+                        curY += 26.0f;
+
+                        if (grp.items.empty()) // Ha sottogruppi
+                        {
+                            if (!grp.isExpanded)
+                            {
+                                for (const auto& sub : n.outputGroups)
+                                {
+                                    if (sub.parentGroup == grp.id)
+                                    {
+                                        for (const auto& item : sub.items)
+                                        {
+                                            if (item.pinId == pId)
+                                            {
+                                                outPos = { n.pos.x + n.size.x, topHeaderCentreY };
+                                                outNorm = { 1.0f, 0.0f };
+                                                return;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                for (const auto& sub : n.outputGroups)
+                                {
+                                    if (sub.parentGroup != grp.id)
+                                        continue;
+
+                                    const float subHeaderCentreY = curY + 11.0f;
+                                    curY += 23.0f;
+
+                                    if (!sub.isExpanded)
+                                    {
+                                        for (const auto& item : sub.items)
+                                        {
+                                            if (item.pinId == pId)
+                                            {
+                                                outPos = { n.pos.x + n.size.x, subHeaderCentreY };
+                                                outNorm = { 1.0f, 0.0f };
+                                                return;
+                                            }
+                                        }
+                                    }
+                                    else
+                                    {
+                                        curY += static_cast<float>(sub.items.size()) * 24.0f;
+                                    }
+                                }
+                            }
+                        }
+                        else // Gruppo lineare diretto
+                        {
+                            if (!grp.isExpanded)
+                            {
+                                for (const auto& item : grp.items)
+                                {
+                                    if (item.pinId == pId)
+                                    {
+                                        outPos = { n.pos.x + n.size.x, topHeaderCentreY };
+                                        outNorm = { 1.0f, 0.0f };
+                                        return;
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                curY += static_cast<float>(grp.items.size()) * 24.0f;
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+        }
+
         outPos = {};
         outNorm = {};
     };
@@ -61,7 +242,7 @@ void CanvasRenderer::paintCables(juce::Graphics& g, MainComponent& comp, const s
         juce::Point<float> p1, p2, n1, n2;
         findPinInfo(c.sourceNodeId, c.sourcePinId, p1, n1);
         findPinInfo(c.targetNodeId, c.targetPinId, p2, n2);
-        const bool isHover = (c.id == comp.hoveredAudioCableId || c.id == comp.selectedCableId);
+        const bool isHover = (c.id == comp.hoveredAudioCableId || comp.isCableSelected(c.id));
         const bool isTrigCable = (c.isTrigger || c.sourcePinId.startsWith("trigger:") || c.targetPinId.startsWith("trigger:"));
 
         bool cableMatches = false;
@@ -106,6 +287,21 @@ void CanvasRenderer::paintCables(juce::Graphics& g, MainComponent& comp, const s
                     }
                 }
             }
+            else if (trigSrc >= 5 && trigSrc <= 8)
+            {
+                const juce::String expectedSrc = (trigSrc == 5) ? "hw-brows"
+                                               : (trigSrc == 6) ? "hw-eyes"
+                                               : (trigSrc == 7) ? "hw-smile"
+                                                                : "hw-mustache";
+                if (c.sourceNodeId == expectedSrc)
+                {
+                    const juce::String lp = comp.getLastTriggerPin();
+                    if (lp.isEmpty() || c.sourcePinId == lp || c.sourcePinId == "inst:out" ||
+                        (c.sourcePinId == "inst:dx" && !comp.lastTriggerIsSecondary.load()) ||
+                        (c.sourcePinId == "inst:sx" && comp.lastTriggerIsSecondary.load()))
+                        cableMatches = true;
+                }
+            }
             else if (trigSrc == 4) // instrument
             {
                 if (c.targetNodeId == comp.selectedNodeId || c.sourceNodeId == comp.selectedNodeId)
@@ -113,8 +309,28 @@ void CanvasRenderer::paintCables(juce::Graphics& g, MainComponent& comp, const s
             }
         }
 
+        const bool isSyncCable = c.isSync || c.sourcePinId.startsWith("sync:") || c.targetPinId.startsWith("sync:");
+        const bool isMidiCable = (c.sourcePinId == "midi:out" || c.sourcePinId == "note:out" || c.targetPinId == "midi:in");
+        const bool isInstLinkCable = (c.sourcePinId.startsWith("inst:") || c.targetPinId == "inst:in");
         juce::Colour cableColor = c.colour;
-        if (!c.isModulation && !isTrigCable)
+        if (isSyncCable)
+        {
+            if (c.sourcePinId.startsWith("sync:step") || c.targetPinId.startsWith("sync:step"))
+                cableColor = MiMOLookAndFeel::crayonLilac;
+            else if (c.sourcePinId.startsWith("sync:chord") || c.targetPinId.startsWith("sync:chord"))
+                cableColor = juce::Colour(0xFF34A853);
+            else
+                cableColor = MiMOLookAndFeel::crayonOchre;
+        }
+        else if (isInstLinkCable)
+        {
+            cableColor = MiMOLookAndFeel::crayonCherry;
+        }
+        else if (isMidiCable)
+        {
+            cableColor = MiMOLookAndFeel::crayonLilac;
+        }
+        else if (!c.isModulation && !isTrigCable)
         {
             for (const auto& n : comp.nodes)
             {
@@ -147,7 +363,17 @@ void CanvasRenderer::paintLiveCable(juce::Graphics& g, MainComponent& comp)
             livePath.lineTo(pt);
         livePath.lineTo(comp.cableCurrentWorld);
 
-        if (comp.cableSourceIsTrigger)
+        if (comp.cableSourceIsSync || comp.cableSourceShape == MiMOLookAndFeel::PinShapeType::SyncSquare || comp.cableSourcePinId.startsWith("sync:"))
+        {
+            g.setColour(comp.cableSourceColour.withAlpha(0.95f));
+            g.strokePath(livePath, juce::PathStrokeType(4.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        else if (comp.cableSourceShape == MiMOLookAndFeel::PinShapeType::MidiPentagon || comp.cableSourcePinId == "midi:out" || comp.cableSourcePinId == "midi:in")
+        {
+            g.setColour(MiMOLookAndFeel::crayonLilac.withAlpha(0.92f));
+            g.strokePath(livePath, juce::PathStrokeType(4.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        else if (comp.cableSourceIsTrigger)
         {
             g.setColour(juce::Colour(0xFFFF7A18).withAlpha(0.9f));
             g.strokePath(livePath, juce::PathStrokeType(4.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
@@ -173,6 +399,18 @@ void CanvasRenderer::paintPinsForNode(juce::Graphics& g, MainComponent& comp, co
     const float pulseVal = comp.triggerPulseAlpha.load();
     const bool isPulse = (pulseVal > 0.08f);
 
+    PinHit dragSourcePin;
+    const bool isDrawingCable = (comp.dragMode == MainComponent::DragMode::DrawCable);
+    if (isDrawingCable)
+    {
+        dragSourcePin.nodeId = comp.cableSourceNodeId;
+        dragSourcePin.pinId = comp.cableSourcePinId;
+        dragSourcePin.isOutput = comp.cableSourceIsOutput;
+        dragSourcePin.isMod = comp.cableSourceIsMod;
+        dragSourcePin.colour = comp.cableSourceColour;
+        dragSourcePin.shapeType = comp.cableSourceShape;
+    }
+
     for (const auto& pin : allPins)
     {
         if (pin.nodeId != nodeId)
@@ -181,17 +419,8 @@ void CanvasRenderer::paintPinsForNode(juce::Graphics& g, MainComponent& comp, co
         const float r = (pin.shapeType == MiMOLookAndFeel::PinShapeType::TriggerDiamond) ? 7.5f : (pin.isMod ? 6.5f : 6.0f);
         const bool isHovered = (comp.hasHoveredPin && comp.hoveredPinNodeId == pin.nodeId && comp.hoveredPinId == pin.pinId);
         const bool isSelected = (comp.selectedPinNodeId == pin.nodeId && comp.selectedPinId == pin.pinId);
-
-        const bool pinIsTrig = (pin.shapeType == MiMOLookAndFeel::PinShapeType::TriggerDiamond || pin.pinId.startsWith("trigger:") || pin.pinId.startsWith("inst:"));
-        const bool pinIsMidiIn = (pin.pinId == "midi:in");
-        bool typeCompatible = false;
-        if (comp.cableSourceIsMod) typeCompatible = pin.isMod || pinIsMidiIn;
-        else if (pin.isMod) typeCompatible = (comp.cableSourcePinId == "midi:in");
-        else if (comp.cableSourceIsTrigger) typeCompatible = pinIsTrig || pinIsMidiIn || pin.pinId == "audio:in";
-        else typeCompatible = (!pinIsTrig) || pin.pinId.startsWith("trigger:") || pinIsMidiIn;
-
-        const bool isValidTarget = (comp.dragMode == MainComponent::DragMode::DrawCable && pin.nodeId != comp.cableSourceNodeId &&
-                                    (pin.isOutput != comp.cableSourceIsOutput) && typeCompatible);
+        const bool pinIsTrig = (pin.shapeType == MiMOLookAndFeel::PinShapeType::TriggerDiamond);
+        const bool isValidTarget = isDrawingCable && CanvasGeometry::arePinsCompatible(dragSourcePin, pin);
 
         bool pinMatches = false;
         if (isPulse)
@@ -224,6 +453,15 @@ void CanvasRenderer::paintPinsForNode(juce::Graphics& g, MainComponent& comp, co
                     pinMatches = true;
                 }
             }
+            else if (trigSrc >= 5 && trigSrc <= 8)
+            {
+                const juce::String expectedSrc = (trigSrc == 5) ? "hw-brows"
+                                               : (trigSrc == 6) ? "hw-eyes"
+                                               : (trigSrc == 7) ? "hw-smile"
+                                                                : "hw-mustache";
+                if (pin.nodeId == expectedSrc && pin.pinId == comp.getLastTriggerPin())
+                    pinMatches = true;
+            }
         }
         const bool isFiring = (pinIsTrig && pinMatches && isPulse);
 
@@ -249,7 +487,7 @@ void CanvasRenderer::paintCanvasDropdowns(juce::Graphics& g, MainComponent& comp
             continue;
 
         const bool isMicNode = (node.isIntegratedMic || node.id == "hw-mic");
-        const bool isCamNode = (node.isIntegratedCamera || node.id == "hw-webcam" || node.id == "hw-eye");
+        const bool isCamNode = node.isAnyVisionNode();
         if (isMicNode && !comp.micDropdownOpen)
             continue;
         if (isCamNode && !comp.camDropdownOpen)
@@ -275,8 +513,8 @@ void CanvasRenderer::paintCanvasDropdowns(juce::Graphics& g, MainComponent& comp
         MiMOLookAndFeel::drawSketchBox(g, dropdownBox, 888, MiMOLookAndFeel::crayonCyan, 0.40f,
                                        juce::Colours::transparentBlack, 1.2f, false, MiMOLookAndFeel::paperBg);
 
-        const int currentIdx = isMicNode ? comp.micDeviceIndex.load() : comp.cameraDeviceIndex.load();
-        const bool isPhoneActive = isCamNode && comp.useSmartphoneEye;
+        const int currentIdx = comp.micDeviceIndex.load();
+        const auto videoItems = isCamNode ? comp.getVideoSourceItems() : std::vector<VideoSourceItem>{};
 
         for (int i = 0; i < options.size(); ++i)
         {
@@ -286,9 +524,10 @@ void CanvasRenderer::paintCanvasDropdowns(juce::Graphics& g, MainComponent& comp
             bool isSelected = false;
             if (isCamNode)
             {
-                if (i == 0) isSelected = !isPhoneActive && (currentIdx == -1);
-                else if (i == options.size() - 1) isSelected = isPhoneActive;
-                else isSelected = !isPhoneActive && (currentIdx == (i - 1));
+                if (i == 0)
+                    isSelected = comp.preferredCameraName.isEmpty();
+                else if (i < static_cast<int>(videoItems.size()))
+                    isSelected = comp.preferredCameraName.equalsIgnoreCase(videoItems[static_cast<size_t>(i)].deviceName);
             }
             else
             {

@@ -154,11 +154,16 @@ public:
         std::fill(bufferR.begin(), bufferR.end(), 0.0f);
     }
 
+    void setBpm(float newBpm) override { bpm.store(juce::jlimit(30.0f, 300.0f, newBpm)); }
+    float getBpm() const noexcept override { return bpm.load(); }
+
     void setParameter(const juce::String& paramKey, float normalizedValue) override
     {
         const float v = juce::jlimit(0.0f, 1.0f, normalizedValue);
 
-        if (paramKey == "fb" || paramKey == "feedback" || paramKey == "overdub")
+        if (paramKey == "bpm" || paramKey == "tempo")
+            bpm.store(30.0f + v * 270.0f);
+        else if (paramKey == "fb" || paramKey == "feedback" || paramKey == "overdub")
             overdubFeedback.store(v * 0.99f);
         else if (paramKey == "mix" || paramKey == "drywet")
             setDryWet(v);
@@ -258,6 +263,7 @@ private:
     int recordHead = 0;
     double playHead = 0.0;
 
+    std::atomic<float> bpm { 120.0f };
     std::atomic<int> currentState { static_cast<int>(State::Empty) };
     std::atomic<float> overdubFeedback { 0.88f };
     std::atomic<bool> reverseMode { false };

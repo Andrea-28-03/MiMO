@@ -92,11 +92,15 @@ public:
         if (paramKey == "cutoff")
         {
             // Curva esponenziale 20 Hz .. 18000 Hz
-            cutoffHz = 20.0f * std::pow(900.0f, v);
+            baseCutoffHz = 20.0f * std::pow(900.0f, v);
         }
         else if (paramKey == "res" || paramKey == "resonance")
         {
-            resoQ = 0.1f + v * 9.9f;
+            baseResoQ = 0.1f + v * 9.9f;
+        }
+        else if (paramKey == "mod_wheel" || paramKey == "mod")
+        {
+            modWheel = v;
         }
         else if (paramKey == "mix" || paramKey == "drywet")
         {
@@ -133,13 +137,20 @@ public:
 private:
     void updateFilterParams()
     {
-        filterL.setParameters(cutoffHz, resoQ, currentMode);
-        filterR.setParameters(cutoffHz, resoQ, currentMode);
+        const float effCutoff = baseCutoffHz * std::pow(2.0f, modWheel * 4.0f);
+        const float effQ = juce::jlimit(0.1f, 12.0f, baseResoQ + modWheel * 2.5f);
+        cutoffHz = effCutoff;
+        resoQ = effQ;
+        filterL.setParameters(effCutoff, effQ, currentMode);
+        filterR.setParameters(effCutoff, effQ, currentMode);
     }
 
     SVF_ZDF filterL;
     SVF_ZDF filterR;
 
+    float baseCutoffHz = 1800.0f;
+    float baseResoQ = 1.2f;
+    float modWheel = 0.0f;
     float cutoffHz = 1800.0f;
     float resoQ = 1.2f;
     SVF_ZDF::Mode currentMode = SVF_ZDF::Mode::LowPass;

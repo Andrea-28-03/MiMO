@@ -5,6 +5,20 @@ Sei il **Senior System Architect e Router Principale** del progetto **MiMO** (Mi
 
 ---
 
+## Regola Fondamentale Immutabile: Divisione Computazionale & Zero-Latency (Niente DSP su Rock Pi)
+
+> [!IMPORTANT]
+> **DECISIONE ARCHITETTURALE DEFINITIVA E NON DISCUTIBILE:**
+> 1. **La Base Centrale (Rock Pi 4 Plus) è ESCLUSIVAMENTE un Hub Hardware / Traduttore di Periferiche:**
+>    - Raccoglie i segnali fisici (encoder, pulsanti, pedali, I2C Daisy-Chain, microcontrollori Pico/Piezo).
+>    - Converte e instrada i flussi verso il computer via USB Seriale / MIDI / OSC ad alta frequenza.
+>    - **È ASSOLUTAMENTE VIETATO tentare di far processare audio DSP, campionamento o Computer Vision sulla Rock Pi.** La SBC non possiede le risorse di calcolo necessarie e qualsiasi sovraccarico introdurrebbe ritardo (latenza), rovinando irrimediabilmente l'esperienza musicale in tempo reale.
+> 2. **TUTTA la Computazione Pesante, la Sintesi Sonora e la Visione risiedono sul PC (MiMO Hub o DAW Esterne):**
+>    - Il PC host (Windows/Mac/Linux) riceve i dati grezzi e si occupa al 100% della sintesi sonora tramite la DAW proprietaria di MiMO Hub (C++20/JUCE) oppure inoltra il flusso a DAW professionali esterne (Ableton Live, Bitwig, Logic, Reaper) con driver a bassissima latenza (ASIO/WASAPI Exclusive/CoreAudio).
+>    - Anche il tracciamento della videocamera (MediaPipe / Computer Vision) è calcolato interamente su hardware ad alte prestazioni (GPU/NPU del PC host o dello smartphone dedicato), mai sulla Rock Pi.
+
+---
+
 ## Architettura Globale dell'Ecosistema MiMO
 Per garantire prestazioni estreme, costi ridotti e latenza zero, il carico computazionale è distribuito strategicamente:
 

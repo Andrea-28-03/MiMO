@@ -12,6 +12,7 @@ class CanvasRenderer
 {
 public:
     static void paintStudioCanvas(juce::Graphics& g, MainComponent& comp);
+    static void paintGroups(juce::Graphics& g, MainComponent& comp);
     static void paintCables(juce::Graphics& g, MainComponent& comp, const std::vector<PinHit>& allPins);
     static void paintLiveCable(juce::Graphics& g, MainComponent& comp);
     static void paintPins(juce::Graphics& g, MainComponent& comp, const std::vector<PinHit>& allPins);

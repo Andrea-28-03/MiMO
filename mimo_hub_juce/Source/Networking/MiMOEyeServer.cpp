@@ -1,376 +1,169 @@
 #include "MiMOEyeServer.h"
 #include <cstring>
 
+#if JUCE_WINDOWS
+extern "C"
+{
+    __declspec(dllimport) void* __stdcall CreateFileMappingW(void* hFile, void* lpAttributes, unsigned long flProtect,
+                                                               unsigned long dwMaximumSizeHigh, unsigned long dwMaximumSizeLow, const wchar_t* lpName);
+    __declspec(dllimport) void* __stdcall MapViewOfFile(void* hFileMappingObject, unsigned long dwDesiredAccess,
+                                                        unsigned long dwFileOffsetHigh, unsigned long dwFileOffsetLow, size_t dwNumberOfBytesToMap);
+    __declspec(dllimport) int __stdcall UnmapViewOfFile(const void* lpBaseAddress);
+    __declspec(dllimport) void* __stdcall CreateEventW(void* lpEventAttributes, int bManualReset, int bInitialState, const wchar_t* lpName);
+    __declspec(dllimport) int __stdcall SetEvent(void* hEvent);
+    __declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void* hHandle, unsigned long dwMilliseconds);
+    __declspec(dllimport) int __stdcall CloseHandle(void* hObject);
+}
+#endif
+
 namespace mimo
 {
 
-// =============================================================================
-// Algoritmo Standard RFC 3174 SHA-1 (per Handshake WebSocket RFC 6455)
-// =============================================================================
-namespace Sha1
+namespace
 {
-    static inline void processBlock(uint32_t state[5], const uint8_t block[64])
-    {
-        uint32_t w[80];
-        for (int i = 0; i < 16; ++i)
-        {
-            w[i] = (static_cast<uint32_t>(block[i * 4])     << 24)
-                 | (static_cast<uint32_t>(block[i * 4 + 1]) << 16)
-                 | (static_cast<uint32_t>(block[i * 4 + 2]) << 8)
-                 | (static_cast<uint32_t>(block[i * 4 + 3]));
-        }
-        for (int i = 16; i < 80; ++i)
-        {
-            uint32_t val = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16];
-            w[i] = (val << 1) | (val >> 31);
-        }
+constexpr uint32_t kShmMagic = 0x4D494D32u; // "MIM2"
+constexpr size_t kShmHeaderSize = 32u;
+constexpr size_t kShmMaxBytes = kShmHeaderSize + 1280u * 960u * 3u;
 
-        uint32_t a = state[0], b = state[1], c = state[2], d = state[3], e = state[4];
+constexpr uint32_t kResShmMagic = 0x4D495253u; // "MIRS"
+constexpr size_t kResShmHeaderSize = 16u;
+constexpr size_t kResShmMaxBytes = 65536u;
+}
 
-        for (int i = 0; i < 80; ++i)
-        {
-            uint32_t f = 0, k = 0;
-            if (i < 20)      { f = (b & c) | ((~b) & d);          k = 0x5A827999; }
-            else if (i < 40) { f = b ^ c ^ d;                     k = 0x6ED9EBA1; }
-            else if (i < 60) { f = (b & c) | (b & d) | (c & d);   k = 0x8F1BBCDC; }
-            else             { f = b ^ c ^ d;                     k = 0xCA62C1D6; }
-
-            uint32_t temp = ((a << 5) | (a >> 27)) + f + e + k + w[i];
-            e = d;
-            d = c;
-            c = (b << 30) | (b >> 2);
-            b = a;
-            a = temp;
-        }
-
-        state[0] += a;
-        state[1] += b;
-        state[2] += c;
-        state[3] += d;
-        state[4] += e;
-    }
-
-    static inline std::array<uint8_t, 20> hash(const uint8_t* data, size_t len)
-    {
-        uint32_t state[5] = { 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0 };
-        size_t offset = 0;
-        while (len - offset >= 64)
-        {
-            processBlock(state, data + offset);
-            offset += 64;
-        }
-
-        uint8_t pad[128] = { 0 };
-        size_t rem = len - offset;
-        if (rem > 0)
-            std::memcpy(pad, data + offset, rem);
-        pad[rem] = 0x80;
-        size_t padLen = (rem < 56) ? 64 : 128;
-        uint64_t bitLen = static_cast<uint64_t>(len) * 8;
-        for (int i = 0; i < 8; ++i)
-            pad[padLen - 1 - i] = static_cast<uint8_t>((bitLen >> (i * 8)) & 0xFF);
-
-        processBlock(state, pad);
-        if (padLen == 128)
-            processBlock(state, pad + 64);
-
-        std::array<uint8_t, 20> digest;
-        for (int i = 0; i < 5; ++i)
-        {
-            digest[i * 4]     = static_cast<uint8_t>((state[i] >> 24) & 0xFF);
-            digest[i * 4 + 1] = static_cast<uint8_t>((state[i] >> 16) & 0xFF);
-            digest[i * 4 + 2] = static_cast<uint8_t>((state[i] >> 8)  & 0xFF);
-            digest[i * 4 + 3] = static_cast<uint8_t>((state[i])       & 0xFF);
-        }
-        return digest;
-    }
-
-    static inline juce::String computeWebSocketAccept(const juce::String& clientKey)
-    {
-        const juce::String magicGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-        const juce::String combined = clientKey.trim() + magicGuid;
-        const auto digest = hash(reinterpret_cast<const uint8_t*>(combined.toRawUTF8()), static_cast<size_t>(combined.getNumBytesAsUTF8()));
-        return juce::Base64::toBase64(digest.data(), digest.size());
-    }
-} // namespace Sha1
-
-// =============================================================================
-// Worker Sessione Streaming WebSocket (riceve frame a 60 FPS in background)
-// =============================================================================
-class MiMOEyeServer::WebSocketSessionWorker : public juce::Thread
+const std::array<GestureTriggerSpec, GestureTrackingState::kNumTriggers>& MiMOEyeServer::getGestureTriggerSpecs()
 {
-public:
-    WebSocketSessionWorker(std::unique_ptr<juce::StreamingSocket> socketToUse, MiMOEyeServer& parentServer)
-        : juce::Thread("MiMOWebSocketSession"),
-          socket(std::move(socketToUse)),
-          server(parentServer)
-    {
-        startThread();
-    }
+    static const std::array<GestureTriggerSpec, GestureTrackingState::kNumTriggers> specs {{
+        // 0..12: Gesture Mani DX (hw-gest-hands)
+        { "g_dx_fist",       "hw-gest-hands",  "trigger:g_dx_fist",       "Pugno DX",           0 },
+        { "g_dx_open",       "hw-gest-hands",  "trigger:g_dx_open",       "Mano Aperta DX",     1 },
+        { "g_dx_thumb_up",   "hw-gest-hands",  "trigger:g_dx_thumb_up",   "Pollice Su DX",      2 },
+        { "g_dx_thumb_down", "hw-gest-hands",  "trigger:g_dx_thumb_down", "Pollice Giu' DX",    3 },
+        { "g_dx_victory",    "hw-gest-hands",  "trigger:g_dx_victory",    "Vittoria DX",        4 },
+        { "g_dx_point",      "hw-gest-hands",  "trigger:g_dx_point",      "Indice Puntato DX",  5 },
+        { "g_dx_gun",        "hw-gest-hands",  "trigger:g_dx_gun",        "Pistola / L DX",     6 },
+        { "g_dx_shaka",      "hw-gest-hands",  "trigger:g_dx_shaka",      "Shaka / Surf DX",    7 },
+        { "g_dx_rock",       "hw-gest-hands",  "trigger:g_dx_rock",       "Rock / Corna DX",    8 },
+        { "g_dx_ok",         "hw-gest-hands",  "trigger:g_dx_ok",         "OK / Cerchio DX",    9 },
+        { "g_dx_snap",       "hw-gest-hands",  "trigger:g_dx_snap",       "Colpo Aria DX",     10 },
+        { "g_dx_swipe",      "hw-gest-hands",  "trigger:g_dx_swipe",      "Swipe Rapido DX",   11 },
+        { "g_dx_wave",       "hw-gest-hands",  "trigger:g_dx_wave",       "Onda / Saluto DX",  12 },
+        // 13..25: Gesture Mani SX (hw-gest-hands)
+        { "g_sx_fist",       "hw-gest-hands",  "trigger:g_sx_fist",       "Pugno SX",          13 },
+        { "g_sx_open",       "hw-gest-hands",  "trigger:g_sx_open",       "Mano Aperta SX",    14 },
+        { "g_sx_thumb_up",   "hw-gest-hands",  "trigger:g_sx_thumb_up",   "Pollice Su SX",     15 },
+        { "g_sx_thumb_down", "hw-gest-hands",  "trigger:g_sx_thumb_down", "Pollice Giu' SX",   16 },
+        { "g_sx_victory",    "hw-gest-hands",  "trigger:g_sx_victory",    "Vittoria SX",       17 },
+        { "g_sx_point",      "hw-gest-hands",  "trigger:g_sx_point",      "Indice Puntato SX", 18 },
+        { "g_sx_gun",        "hw-gest-hands",  "trigger:g_sx_gun",        "Pistola / L SX",    19 },
+        { "g_sx_shaka",      "hw-gest-hands",  "trigger:g_sx_shaka",      "Shaka / Surf SX",   20 },
+        { "g_sx_rock",       "hw-gest-hands",  "trigger:g_sx_rock",       "Rock / Corna SX",   21 },
+        { "g_sx_ok",         "hw-gest-hands",  "trigger:g_sx_ok",         "OK / Cerchio SX",   22 },
+        { "g_sx_snap",       "hw-gest-hands",  "trigger:g_sx_snap",       "Colpo Aria SX",     23 },
+        { "g_sx_swipe",      "hw-gest-hands",  "trigger:g_sx_swipe",      "Swipe Rapido SX",   24 },
+        { "g_sx_wave",       "hw-gest-hands",  "trigger:g_sx_wave",       "Onda / Saluto SX",  25 },
+        // 26: Gesture a 2 Mani
+        { "g_clap",          "hw-gest-hands",  "trigger:g_clap",          "Battimani DX+SX",   26 },
+        // 27..36: Gesture Volto & Testa (hw-gest-face)
+        { "gf_wink_dx",      "hw-gest-face",   "trigger:gf_wink_dx",      "Occhiolino DX",      0 },
+        { "gf_wink_sx",      "hw-gest-face",   "trigger:gf_wink_sx",      "Occhiolino SX",      1 },
+        { "gf_surprise",     "hw-gest-face",   "trigger:gf_surprise",     "Stupore Volto",      2 },
+        { "gf_frown",        "hw-gest-face",   "trigger:gf_frown",        "Corruccio",          3 },
+        { "gf_smile",        "hw-gest-face",   "trigger:gf_smile",        "Sorriso Deciso",     4 },
+        { "gf_mouth_o",      "hw-gest-face",   "trigger:gf_mouth_o",      "Bocca O / Pop",      5 },
+        { "gf_kiss",         "hw-gest-face",   "trigger:gf_kiss",         "Bacio / Pucker",     6 },
+        { "gf_smirk",        "hw-gest-face",   "trigger:gf_smirk",        "Smorfia Baffi",      7 },
+        { "gf_nod",          "hw-gest-face",   "trigger:gf_nod",          "Cenno Si' (Nod)",    8 },
+        { "gf_shake",        "hw-gest-face",   "trigger:gf_shake",        "Cenno No (Shake)",   9 },
+        // 37..44: Gesture Corpo & Sport (hw-gest-body)
+        { "gb_arm_dx_up",    "hw-gest-body",   "trigger:gb_arm_dx_up",    "Braccio DX Alzato",  0 },
+        { "gb_arm_sx_up",    "hw-gest-body",   "trigger:gb_arm_sx_up",    "Braccio SX Alzato",  1 },
+        { "gb_arms_both_up", "hw-gest-body",   "trigger:gb_arms_both_up", "Entrambe Braccia Su",2 },
+        { "gb_tpose",        "hw-gest-body",   "trigger:gb_tpose",        "T-Pose Aperta",      3 },
+        { "gb_jump",         "hw-gest-body",   "trigger:gb_jump",         "Salto / Stacco",     4 },
+        { "gb_squat",        "hw-gest-body",   "trigger:gb_squat",        "Squat / Giù",        5 },
+        { "gb_step_dx",      "hw-gest-body",   "trigger:gb_step_dx",      "Passo / Gin. DX",    6 },
+        { "gb_step_sx",      "hw-gest-body",   "trigger:gb_step_sx",      "Passo / Gin. SX",    7 },
+        // 45..51: Gesture Social / Interazione Multi-Persona (hw-gest-social)
+        { "sc_high_five",    "hw-gest-social", "trigger:sc_high_five",    "Batti il Cinque",    0 },
+        { "sc_fist_bump",    "hw-gest-social", "trigger:sc_fist_bump",    "Pugno contro Pugno", 1 },
+        { "sc_hands_touch",  "hw-gest-social", "trigger:sc_hands_touch",  "Tocco Mani",         2 },
+        { "sc_handshake",    "hw-gest-social", "trigger:sc_handshake",    "Mani Unite (Hold)",  3 },
+        { "sc_shoulder_tap", "hw-gest-social", "trigger:sc_shoulder_tap", "Tocco Spalla",       4 },
+        { "sc_head_pat",     "hw-gest-social", "trigger:sc_head_pat",     "Tocco Testa",        5 },
+        { "sc_hug_close",    "hw-gest-social", "trigger:sc_hug_close",    "Abbraccio / Vicini", 6 },
+    }};
+    return specs;
+}
 
-    ~WebSocketSessionWorker() override
-    {
-        signalThreadShouldExit();
-        if (socket != nullptr)
-            socket->close();
-        stopThread(1000);
-    }
-
-    bool isConnected() const
-    {
-        return isRunning && socket != nullptr && socket->isConnected();
-    }
-
-    bool readExact(void* dest, size_t numBytes)
-    {
-        uint8_t* ptr = static_cast<uint8_t*>(dest);
-        size_t total = 0;
-        while (total < numBytes && !threadShouldExit() && socket != nullptr && socket->isConnected())
-        {
-            const int remaining = static_cast<int>(numBytes - total);
-            const int r = socket->read(ptr + total, remaining, true);
-            if (r <= 0)
-                return false;
-            total += static_cast<size_t>(r);
-        }
-        return total == numBytes;
-    }
-
-private:
-    void run() override
-    {
-        isRunning = true;
-        std::vector<uint8_t> buffer;
-        buffer.reserve(32768);
-
-        while (!threadShouldExit() && socket != nullptr && socket->isConnected())
-        {
-            const int ready = socket->waitUntilReady(true, 250);
-            if (ready < 0)
-                break;
-            if (ready == 0)
-                continue;
-
-            // Leggi header del frame WebSocket (2 byte completi)
-            uint8_t header[2];
-            if (!readExact(header, 2))
-                break;
-
-            const uint8_t b0 = header[0];
-            const uint8_t b1 = header[1];
-            const uint8_t opcode = b0 & 0x0F;
-            const bool isMasked = (b1 & 0x80) != 0;
-            uint64_t payloadLen = b1 & 0x7F;
-
-            // Opcode di chiusura
-            if (opcode == 0x08)
-                break;
-
-            // Opcode di Ping -> invia Pong
-            if (opcode == 0x09)
-            {
-                uint8_t pong[2] = { 0x8A, 0x00 };
-                socket->write(pong, 2);
-                continue;
-            }
-
-            // Calcola lunghezza estesa se presente
-            if (payloadLen == 126)
-            {
-                uint8_t extLen[2];
-                if (!readExact(extLen, 2))
-                    break;
-                payloadLen = (static_cast<uint64_t>(extLen[0]) << 8) | extLen[1];
-            }
-            else if (payloadLen == 127)
-            {
-                uint8_t extLen[8];
-                if (!readExact(extLen, 8))
-                    break;
-                payloadLen = 0;
-                for (int i = 0; i < 8; ++i)
-                    payloadLen = (payloadLen << 8) | extLen[i];
-            }
-
-            // Chiave di mascheramento (4 byte dai client)
-            uint8_t maskKey[4] = { 0 };
-            if (isMasked)
-            {
-                if (!readExact(maskKey, 4))
-                    break;
-            }
-
-            if (payloadLen > 1024 * 1024) // Limite di sicurezza (1MB)
-                break;
-
-            // Leggi il payload completo (gestisce frammentazione TCP su fotogrammi JPEG 25KB)
-            buffer.resize(static_cast<size_t>(payloadLen));
-            if (payloadLen > 0)
-            {
-                if (!readExact(buffer.data(), static_cast<size_t>(payloadLen)))
-                    break;
-            }
-
-            // Smistamento / unmasking dei dati
-            if (isMasked)
-            {
-                for (size_t i = 0; i < payloadLen; ++i)
-                    buffer[i] ^= maskKey[i % 4];
-            }
-
-            // Se è un frame di testo (opcode 0x01) o continuazione, interpreta come JSON
-            if (opcode == 0x01 || opcode == 0x00)
-            {
-                juce::String jsonStr = juce::String::fromUTF8(reinterpret_cast<const char*>(buffer.data()), static_cast<int>(payloadLen));
-                server.parseIncomingHandJson(jsonStr);
-            }
-        }
-
-        isRunning = false;
-    }
-
-    std::unique_ptr<juce::StreamingSocket> socket;
-    MiMOEyeServer& server;
-    std::atomic<bool> isRunning { false };
-};
-
-// =============================================================================
-// Worker per Tunnel HTTPS Automatico (localhost.run via OpenSSH di sistema)
-// =============================================================================
-class MiMOEyeServer::HttpsTunnelWorker : public juce::Thread
+static juce::File resolveMediaPipeAssetFile(const juce::String& fileName)
 {
-public:
-    HttpsTunnelWorker(MiMOEyeServer& ownerServer, int targetLocalPort)
-        : juce::Thread("MiMOEyeHttpsTunnel"),
-          server(ownerServer),
-          localPort(targetLocalPort)
-    {
-        startThread();
-    }
+    const juce::String localAppData = juce::SystemStats::getEnvironmentVariable("LOCALAPPDATA", "");
+    juce::Array<juce::File> searchDirs;
 
-    ~HttpsTunnelWorker() override
-    {
-        signalThreadShouldExit();
-        child.kill();
-        stopThread(1200);
-    }
+    if (localAppData.isNotEmpty())
+        searchDirs.add(juce::File(localAppData).getChildFile("MiMOHub/Resources/mediapipe"));
 
-private:
-    void run() override
-    {
-        juce::StringArray cmd;
-        cmd.add("ssh");
-        cmd.add("-T");
-        cmd.add("-o");
-        cmd.add("StrictHostKeyChecking=no");
-       #if JUCE_WINDOWS
-        cmd.add("-o");
-        cmd.add("UserKnownHostsFile=NUL");
-       #else
-        cmd.add("-o");
-        cmd.add("UserKnownHostsFile=/dev/null");
-       #endif
-        cmd.add("-o");
-        cmd.add("ServerAliveInterval=15");
-        cmd.add("-o");
-        cmd.add("ServerAliveCountMax=3");
-        cmd.add("-R");
-        cmd.add("80:127.0.0.1:" + juce::String(localPort));
-        cmd.add("nokey@localhost.run");
-
-        // FONDAMENTALE: catturare sia wantStdOut che wantStdErr! ssh scrive su STDERR!
-        if (!child.start(cmd, juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr))
-            return;
-
-        juce::String accumulated;
-        char buf[1024];
-
-        while (!threadShouldExit() && child.isRunning())
-        {
-            const int n = child.readProcessOutput(buf, sizeof(buf) - 1);
-            if (n > 0)
-            {
-                buf[n] = '\0';
-                accumulated += juce::String::fromUTF8(buf, n);
-
-                // Cerca un URL https://<id>.lhr.life
-                int idx = accumulated.indexOf("https://");
-                while (idx >= 0)
-                {
-                    int endIdx = idx + 8;
-                    while (endIdx < accumulated.length())
-                    {
-                        const juce::juce_wchar ch = accumulated[endIdx];
-                        if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
-                            (ch >= '0' && ch <= '9') || ch == '.' || ch == '-')
-                        {
-                            ++endIdx;
-                        }
-                        else
-                        {
-                            break;
-                        }
-                    }
-
-                    const juce::String candidate = accumulated.substring(idx, endIdx);
-                    if (candidate.endsWithIgnoreCase(".lhr.life") && candidate.length() > 18)
-                    {
-                        server.setPublicHttpsUrl(candidate + "/eye");
-                        break;
-                    }
-
-                    idx = accumulated.indexOf(endIdx, "https://");
-                }
-
-                if (accumulated.length() > 16384)
-                    accumulated = accumulated.substring(accumulated.length() - 4096);
-            }
-            else
-            {
-                wait(40);
-            }
-        }
-    }
-
-    MiMOEyeServer& server;
-    int localPort = 8088;
-    juce::ChildProcess child;
-};
-
-// =============================================================================
-// Helper Ricerca File Asset MediaPipe
-// =============================================================================
-static juce::File findMediaPipeAssetFile(const juce::String& fileName)
-{
-    const juce::Array<juce::File> searchDirs = {
-        juce::File("C:/Users/Utente/AppData/Local/MiMOHub/Resources/mediapipe"),
-        juce::File::getSpecialLocation(juce::File::currentApplicationFile).getParentDirectory().getChildFile("Resources/mediapipe"),
-        juce::File("H:/Il mio Drive/5. Programmazione MIMO/MiMO_Project/mimo_hub_juce/Resources/mediapipe"),
-        juce::File::getCurrentWorkingDirectory().getChildFile("Resources/mediapipe"),
-        juce::File::getCurrentWorkingDirectory().getChildFile("mimo_hub_juce/Resources/mediapipe"),
-        juce::File::getSpecialLocation(juce::File::currentApplicationFile).getParentDirectory().getChildFile("Resources/mediapipe"),
-        juce::File::getSpecialLocation(juce::File::currentApplicationFile).getParentDirectory().getParentDirectory().getChildFile("Resources/mediapipe"),
-        juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("mimo_mp_cache")
-    };
+    searchDirs.add(juce::File::getSpecialLocation(juce::File::currentApplicationFile).getParentDirectory().getChildFile("Resources/mediapipe"));
+    searchDirs.add(juce::File::getSpecialLocation(juce::File::currentApplicationFile).getParentDirectory().getParentDirectory().getChildFile("Resources/mediapipe"));
+    searchDirs.add(juce::File("H:/Il mio Drive/5. Programmazione MIMO/MiMO_Project/mimo_hub_juce/Resources/mediapipe"));
+    searchDirs.add(juce::File::getCurrentWorkingDirectory().getChildFile("Resources/mediapipe"));
+    searchDirs.add(juce::File::getCurrentWorkingDirectory().getChildFile("mimo_hub_juce/Resources/mediapipe"));
 
     for (const auto& dir : searchDirs)
     {
-        auto f = dir.getChildFile(fileName);
-        if (f.existsAsFile())
-            return f;
+        if (dir.exists())
+        {
+            const auto candidate = dir.getChildFile(fileName);
+            if (candidate.existsAsFile())
+                return candidate;
+        }
     }
+
     return {};
 }
 
+static juce::File resolveEmbeddedPythonExe()
+{
+    const juce::String localAppData = juce::SystemStats::getEnvironmentVariable("LOCALAPPDATA", "");
+    juce::Array<juce::File> candidates;
+
+    if (localAppData.isNotEmpty())
+        candidates.add(juce::File(localAppData).getChildFile("MiMOHub/eye_env/Scripts/python.exe"));
+
+    candidates.add(juce::File::getSpecialLocation(juce::File::currentApplicationFile).getParentDirectory().getChildFile("eye_env/Scripts/python.exe"));
+    candidates.add(juce::File("H:/Il mio Drive/5. Programmazione MIMO/MiMO_Project/mimo_hub_juce/eye_env/Scripts/python.exe"));
+    candidates.add(juce::File::getCurrentWorkingDirectory().getChildFile("eye_env/Scripts/python.exe"));
+
+    for (const auto& f : candidates)
+    {
+        if (f.existsAsFile())
+            return f;
+    }
+
+    return {};
+}
+
+static void writeAllToSocket(juce::StreamingSocket& client, const char* data, int totalBytes)
+{
+    int written = 0;
+    while (written < totalBytes)
+    {
+        const int n = client.write(data + written, totalBytes - written);
+        if (n <= 0)
+            break;
+        written += n;
+    }
+}
+
 // =============================================================================
-// Worker MediaPipe HandLandmarker Locale sul PC (Headless Engine)
-// Analizza sul PC sia i fotogrammi della Webcam PC sia quelli dello Smartphone
+// Worker MediaPipe Locale (Python HandLandmarker + FaceLandmarker)
 // =============================================================================
 class MiMOEyeServer::LocalMediaPipeWorker : public juce::Thread
 {
 public:
-    LocalMediaPipeWorker(int targetLocalPort)
+    LocalMediaPipeWorker(MiMOEyeServer& ownerServer, int targetLocalPort)
         : juce::Thread("MiMOLocalMediaPipeWorker"),
+          owner(ownerServer),
           localPort(targetLocalPort)
     {
         startThread();
@@ -379,140 +172,127 @@ public:
     ~LocalMediaPipeWorker() override
     {
         signalThreadShouldExit();
-        child.kill();
-       #if JUCE_WINDOWS
-        juce::ChildProcess p;
-        p.start("taskkill /F /FI \"WINDOWTITLE eq *mediapipe*\"");
-       #endif
-        stopThread(1200);
+#if JUCE_WINDOWS
+        if (owner.resShmEvent != nullptr)
+            SetEvent(owner.resShmEvent);
+#endif
+        if (child.isRunning())
+            child.kill();
+        stopThread(1500);
+    }
+
+    void requestRestart()
+    {
+        restartRequested.store(true);
+#if JUCE_WINDOWS
+        if (owner.resShmEvent != nullptr)
+            SetEvent(owner.resShmEvent);
+#endif
     }
 
 private:
     void run() override
     {
-        wait(250);
-        if (threadShouldExit())
-            return;
+        int crashRestarts = 0;
 
-        // 1. Priorita Massima: Worker Python Nativo (Google MediaPipe 1.2+ CPU XNNPACK SIMD)
-        const juce::Array<juce::File> pythonCandidates = {
-            juce::File("C:/Users/Utente/AppData/Local/MiMOHub/eye_env/Scripts/python.exe"),
-            juce::File("C:/Users/Utente/AppData/Local/Programs/Python/Python311/python.exe"),
-            juce::File::getSpecialLocation(juce::File::currentApplicationFile).getParentDirectory().getChildFile("eye_env/Scripts/python.exe"),
-            juce::File("H:/Il mio Drive/5. Programmazione MIMO/MiMO_Project/mimo_hub_juce/eye_env/Scripts/python.exe"),
-            juce::File("H:/Il mio Drive/5. Programmazione MIMO/MiMO_Project/mimo_hub_juce/eye_env/Scripts/pythonw.exe"),
-            juce::File::getCurrentWorkingDirectory().getChildFile("eye_env/Scripts/python.exe"),
-            juce::File::getCurrentWorkingDirectory().getChildFile("eye_env/Scripts/pythonw.exe"),
-            juce::File::getCurrentWorkingDirectory().getChildFile("mimo_hub_juce/eye_env/Scripts/python.exe"),
-            juce::File::getCurrentWorkingDirectory().getChildFile("mimo_hub_juce/eye_env/Scripts/pythonw.exe"),
-            juce::File::getSpecialLocation(juce::File::currentApplicationFile).getParentDirectory().getChildFile("eye_env/Scripts/python.exe"),
-            juce::File::getSpecialLocation(juce::File::currentApplicationFile).getParentDirectory().getChildFile("eye_env/Scripts/pythonw.exe"),
-            juce::File("C:/Users/Utente/AppData/Local/Programs/Python/Python311/python.exe")
-        };
-
-        juce::File pyExe;
-        for (const auto& f : pythonCandidates)
+        while (!threadShouldExit())
         {
-            if (f.existsAsFile())
+            restartRequested.store(false);
+
+            const auto pyExe = resolveEmbeddedPythonExe();
+            const auto workerScript = resolveMediaPipeAssetFile("mediapipe_worker.py");
+            const auto handTask = resolveMediaPipeAssetFile("hand_landmarker.task");
+            const auto faceTask = resolveMediaPipeAssetFile("face_landmarker.task");
+            const auto poseTask = resolveMediaPipeAssetFile("pose_landmarker_lite.task");
+
+            if (!pyExe.existsAsFile())
             {
-                pyExe = f;
-                break;
+                owner.setWorkerHealth(WorkerState::Error, "Ambiente Python AI (eye_env) non trovato");
+                juce::Thread::sleep(1500);
+                continue;
             }
-        }
 
-        const auto workerScript = findMediaPipeAssetFile("mediapipe_worker.py");
+            if (!workerScript.existsAsFile())
+            {
+                owner.setWorkerHealth(WorkerState::Error, "Script mediapipe_worker.py non trovato");
+                juce::Thread::sleep(1500);
+                continue;
+            }
 
-        if (pyExe.existsAsFile() && workerScript.existsAsFile())
-        {
+            if (!handTask.existsAsFile() && !faceTask.existsAsFile() && !poseTask.existsAsFile())
+            {
+                owner.setWorkerHealth(WorkerState::Error, "Modelli .task MediaPipe mancanti in Resources/mediapipe");
+                juce::Thread::sleep(1500);
+                continue;
+            }
+
+            owner.setWorkerHealth(WorkerState::Starting, "Avvio motore MediaPipe AI...");
+
             juce::StringArray pyCmd;
             pyCmd.add(pyExe.getFullPathName());
             pyCmd.add(workerScript.getFullPathName());
             pyCmd.add(juce::String(localPort));
 
-            child.start(pyCmd, 0);
+            if (!child.start(pyCmd, 0))
+            {
+                owner.setWorkerHealth(WorkerState::Error, "Impossibile avviare processo Python AI");
+                juce::Thread::sleep(1500);
+                continue;
+            }
 
-            while (!threadShouldExit())
+            while (!threadShouldExit() && !restartRequested.load())
             {
                 if (!child.isRunning())
                 {
-                    wait(2000);
-                    if (!threadShouldExit())
-                        child.start(pyCmd, 0);
+                    ++crashRestarts;
+                    owner.handsModelReady.store(false);
+                    owner.faceModelReady.store(false);
+                    owner.poseModelReady.store(false);
+                    owner.shmWorkerAttached.store(false);
+                    if (crashRestarts > 3)
+                    {
+                        owner.setWorkerHealth(WorkerState::Error, "Motore AI arrestato piu' volte — premi Riavvia AI");
+                        while (!threadShouldExit() && !restartRequested.load())
+                            juce::Thread::sleep(400);
+                        crashRestarts = 0;
+                    }
+                    else
+                    {
+                        owner.setWorkerHealth(WorkerState::Error, "Motore AI interrotto — riavvio automatico (" + juce::String(crashRestarts) + "/3)");
+                        juce::Thread::sleep(900);
+                    }
+                    break;
                 }
-                wait(500);
+
+                // Se il worker ha iniziato a rispondere, azzera contatore crash
+                if (owner.getWorkerState() == WorkerState::Ready)
+                    crashRestarts = 0;
+
+                owner.waitAndConsumeResultSharedMemory(120);
             }
 
-            child.kill();
-            return;
+            if (child.isRunning())
+                child.kill();
         }
-
-        // 2. Fallback Secondario: Headless Browser Engine (Edge / Chrome)
-        juce::String browserExe;
-        const char* candidates[] = {
-            "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-            "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-            "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-            "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"
-        };
-        for (const char* c : candidates)
-        {
-            if (juce::File(c).existsAsFile())
-            {
-                browserExe = c;
-                break;
-            }
-        }
-
-        if (browserExe.isEmpty())
-            return;
-
-        auto profileDir = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                              .getChildFile("mimo_mp_worker_profile_" + juce::String(localPort));
-        profileDir.createDirectory();
-
-        juce::StringArray cmd;
-        cmd.add(browserExe);
-        cmd.add("--headless=new");
-        cmd.add("--remote-debugging-port=0");
-        cmd.add("--disable-gpu-sandbox");
-        cmd.add("--no-first-run");
-        cmd.add("--no-default-browser-check");
-        cmd.add("--disable-background-timer-throttling");
-        cmd.add("--disable-backgrounding-occluded-windows");
-        cmd.add("--disable-renderer-backgrounding");
-        cmd.add("--disable-features=CalculateNativeWinOcclusion");
-        cmd.add("--user-data-dir=" + profileDir.getFullPathName());
-        cmd.add("http://127.0.0.1:" + juce::String(localPort) + "/pc_worker");
-
-        child.start(cmd);
-
-        while (!threadShouldExit())
-        {
-            if (!child.isRunning())
-            {
-                wait(3000);
-                if (!threadShouldExit())
-                    child.start(cmd);
-            }
-            wait(500);
-        }
-
-        child.kill();
     }
 
-    int localPort = 8088;
+    MiMOEyeServer& owner;
+    int localPort = 47810;
+    std::atomic<bool> restartRequested { false };
     juce::ChildProcess child;
 };
 
 // =============================================================================
-// Implementazione Principale MiMOEyeServer
+// MiMOEyeServer Implementazione
 // =============================================================================
 MiMOEyeServer::MiMOEyeServer(int httpPortToUse, int oscPortToUse)
     : juce::Thread("MiMOEyeServerThread"),
       httpPort(httpPortToUse),
       oscPort(oscPortToUse)
 {
-    currentState.hasHand = false;
+    juce::OSCReceiver::addListener(this, "/mimo/eye/palm");
+    juce::OSCReceiver::addListener(this, "/mimo/eye/hand");
+    juce::OSCReceiver::addListener(this, "/mimo/eye/pinch");
 }
 
 MiMOEyeServer::~MiMOEyeServer()
@@ -522,75 +302,294 @@ MiMOEyeServer::~MiMOEyeServer()
 
 void MiMOEyeServer::startServer()
 {
-    stopServer();
-
+    initSharedMemory();
     connect(oscPort);
-    juce::OSCReceiver::addListener(this, "/mimo/eye/hand");
-    juce::OSCReceiver::addListener(this, "/mimo/eye/pinch");
-
     startThread();
 }
 
 void MiMOEyeServer::stopServer()
 {
     signalThreadShouldExit();
+    disconnect();
 
     mpWorker.reset();
-    tunnelWorker.reset();
-    activeSession.reset();
 
     if (serverSocket != nullptr)
+    {
         serverSocket->close();
+        serverSocket.reset();
+    }
 
-    httpPool.removeAllJobs(true, 1500);
-    disconnect();
+    httpPool.removeAllJobs(true, 1000);
     stopThread(1500);
-    serverSocket.reset();
-    clientConnected.store(false);
+    shutdownSharedMemory();
 }
 
-bool MiMOEyeServer::isSmartphoneStreaming() const
+void MiMOEyeServer::initSharedMemory()
 {
-    const juce::int64 lastMs = lastSmartphoneFrameMs.load();
-    if (lastMs <= 0)
-        return false;
-    return (juce::Time::currentTimeMillis() - lastMs) < 3500;
+#if JUCE_WINDOWS
+    shutdownSharedMemory();
+    const juce::String shmName = "MiMO_Vision_SHM_" + juce::String(httpPort);
+    const juce::String evtName = "MiMO_Vision_Evt_" + juce::String(httpPort);
+    shmHandle = CreateFileMappingW(reinterpret_cast<void*>(-1), nullptr, 0x04 /*PAGE_READWRITE*/,
+                                   0, static_cast<unsigned long>(kShmMaxBytes), shmName.toWideCharPointer());
+    if (shmHandle != nullptr)
+    {
+        shmPtr = MapViewOfFile(shmHandle, 0x000F001F /*FILE_MAP_ALL_ACCESS*/, 0, 0, kShmMaxBytes);
+        if (shmPtr != nullptr)
+        {
+            std::memset(shmPtr, 0, kShmHeaderSize);
+            shmEvent = CreateEventW(nullptr, 0 /*auto-reset*/, 0, evtName.toWideCharPointer());
+            writeSharedMemoryHeaderOnly();
+        }
+    }
+
+    const juce::String resShmName = "MiMO_Vision_ResSHM_" + juce::String(httpPort);
+    const juce::String resEvtName = "MiMO_Vision_ResEvt_" + juce::String(httpPort);
+    resShmHandle = CreateFileMappingW(reinterpret_cast<void*>(-1), nullptr, 0x04 /*PAGE_READWRITE*/,
+                                      0, static_cast<unsigned long>(kResShmMaxBytes), resShmName.toWideCharPointer());
+    if (resShmHandle != nullptr)
+    {
+        resShmPtr = MapViewOfFile(resShmHandle, 0x000F001F /*FILE_MAP_ALL_ACCESS*/, 0, 0, kResShmMaxBytes);
+        if (resShmPtr != nullptr)
+        {
+            std::memset(resShmPtr, 0, kResShmHeaderSize);
+            resShmEvent = CreateEventW(nullptr, 0 /*auto-reset*/, 0, resEvtName.toWideCharPointer());
+            lastResShmSeq = 0;
+        }
+    }
+#endif
+}
+
+void MiMOEyeServer::shutdownSharedMemory()
+{
+#if JUCE_WINDOWS
+    if (resShmEvent != nullptr)
+    {
+        CloseHandle(resShmEvent);
+        resShmEvent = nullptr;
+    }
+    if (resShmPtr != nullptr)
+    {
+        UnmapViewOfFile(resShmPtr);
+        resShmPtr = nullptr;
+    }
+    if (resShmHandle != nullptr)
+    {
+        CloseHandle(resShmHandle);
+        resShmHandle = nullptr;
+    }
+    if (shmEvent != nullptr)
+    {
+        CloseHandle(shmEvent);
+        shmEvent = nullptr;
+    }
+    if (shmPtr != nullptr)
+    {
+        UnmapViewOfFile(shmPtr);
+        shmPtr = nullptr;
+    }
+    if (shmHandle != nullptr)
+    {
+        CloseHandle(shmHandle);
+        shmHandle = nullptr;
+    }
+#endif
+}
+
+void MiMOEyeServer::writeSharedMemoryHeaderOnly()
+{
+#if JUCE_WINDOWS
+    if (shmPtr == nullptr)
+        return;
+    uint32_t hdr[8] {};
+    hdr[0] = kShmMagic;
+    hdr[1] = latestFrameSeq.load();
+    hdr[2] = static_cast<uint32_t>(lastFrameW.load());
+    hdr[3] = static_cast<uint32_t>(lastFrameH.load());
+    uint32_t flags = 0;
+    if (visionHandsEnabled.load())  flags |= 1u;
+    if (visionFaceEnabled.load())   flags |= 2u;
+    if (visionPoseEnabled.load())   flags |= 4u;
+    if (visionMirror.load())        flags |= 8u;
+    if (visionInvertSides.load())   flags |= 16u;
+    if (visionKinematicLead.load()) flags |= 256u;
+    flags |= (static_cast<uint32_t>(visionBackendMode.load() & 3) << 9);
+    hdr[4] = flags;
+    hdr[5] = static_cast<uint32_t>(juce::roundToInt(visionPinchSensitivity.load() * 1000.0f));
+    std::memcpy(shmPtr, hdr, sizeof(hdr));
+#endif
+}
+
+void MiMOEyeServer::waitAndConsumeResultSharedMemory(unsigned long waitMs)
+{
+#if JUCE_WINDOWS
+    if (resShmEvent == nullptr || resShmPtr == nullptr)
+    {
+        juce::Thread::sleep(static_cast<int>(waitMs));
+        return;
+    }
+
+    const unsigned long wr = WaitForSingleObject(resShmEvent, waitMs);
+    if (wr != 0 && wr != 0x00000102UL /*WAIT_TIMEOUT*/)
+        return;
+
+    uint32_t hdr[4] {};
+    std::memcpy(hdr, resShmPtr, sizeof(hdr));
+    const uint32_t slotOff = (hdr[3] >= kResShmHeaderSize) ? hdr[3] : static_cast<uint32_t>(kResShmHeaderSize);
+    if (hdr[0] != kResShmMagic || hdr[1] == lastResShmSeq || hdr[2] == 0
+        || static_cast<size_t>(slotOff) + static_cast<size_t>(hdr[2]) > kResShmMaxBytes)
+        return;
+
+    lastResShmSeq = hdr[1];
+    resShmActive.store(true);
+    const char* jsonPtr = reinterpret_cast<const char*>(static_cast<const uint8_t*>(resShmPtr) + slotOff);
+    const juce::String jsonText = juce::String::fromUTF8(jsonPtr, static_cast<int>(hdr[2]));
+    if (jsonText.isNotEmpty())
+        parseIncomingVisionJson(jsonText);
+#else
+    juce::Thread::sleep(static_cast<int>(waitMs));
+#endif
+}
+
+juce::String MiMOEyeServer::getActiveBackendName() const
+{
+    const juce::ScopedLock sl(healthLock);
+    return activeBackendName;
+}
+
+void MiMOEyeServer::restartWorker()
+{
+    setWorkerHealth(WorkerState::Starting, "Riavvio motore AI in corso...");
+    if (!isThreadRunning() || serverSocket == nullptr || mpWorker == nullptr)
+    {
+        stopServer();
+        startServer();
+        return;
+    }
+    mpWorker->requestRestart();
+}
+
+void MiMOEyeServer::setWorkerHealth(WorkerState state, const juce::String& statusMsg)
+{
+    workerStateInt.store(static_cast<int>(state));
+    const juce::ScopedLock sl(healthLock);
+    workerStatusText = statusMsg;
+}
+
+MiMOEyeServer::WorkerState MiMOEyeServer::getWorkerState() const
+{
+    return static_cast<WorkerState>(workerStateInt.load());
+}
+
+juce::String MiMOEyeServer::getWorkerStatusText() const
+{
+    const juce::ScopedLock sl(healthLock);
+    return workerStatusText;
 }
 
 bool MiMOEyeServer::isClientConnected() const
 {
-    return isSmartphoneStreaming() || clientConnected.load();
+    const juce::int64 now = juce::Time::currentTimeMillis();
+    const juce::int64 lastMs = lastMediaPipeDataMs.load();
+    return clientConnected.load() && (lastMs > 0) && ((now - lastMs) < 3000);
 }
 
 int MiMOEyeServer::getClientFps() const
 {
-    return clientFps.load();
+    return isClientConnected() ? clientFps.load() : 0;
 }
 
 juce::String MiMOEyeServer::getClientTypeDescription() const
 {
-    if (isSmartphoneStreaming())
-        return "Videocamera Smartphone Connessa";
+    const auto ws = getWorkerState();
+    if (ws == WorkerState::Error)
+        return "Errore AI";
+    if (isMediaPipeActive())
+        return "MediaPipe AI (" + juce::String(juce::jmax(1, clientFps.load())) + " FPS)";
+    if (ws == WorkerState::Starting)
+        return "Avvio AI...";
+    return "In attesa";
+}
 
-    if (!clientConnected.load())
-        return "In attesa";
-
-    const int t = connectionType.load();
-    if (t == 1)
-        return "Videocamera Smartphone";
-    if (t == 2)
-        return "Dispositivo OSC";
-    if (t == 3)
-        return "Simulatore Locale";
-    if (t == 4)
-        return "MediaPipe PC (21 Landmark)";
-    return "Connesso";
+bool MiMOEyeServer::isMediaPipeActive() const
+{
+    const juce::int64 now = juce::Time::currentTimeMillis();
+    const juce::int64 lastData = lastMediaPipeDataMs.load();
+    return (lastData > 0) && ((now - lastData) < 2500);
 }
 
 HandTrackingState MiMOEyeServer::getLatestState()
 {
     juce::ScopedLock sl(stateLock);
+    // Se il worker AI non risponde da oltre 1.2s, non esporre mani congelate/fantasma
+    const juce::int64 now = juce::Time::currentTimeMillis();
+    if (currentState.lastTimestamp > 0 && (now - currentState.lastTimestamp) > 1200)
+    {
+        currentState.hasHand = false;
+        currentState.hasSecondaryHand = false;
+        currentState.dxConfidence = 0.0f;
+        currentState.sxConfidence = 0.0f;
+        currentState.extraHands.clear();
+    }
     return currentState;
+}
+
+FaceTrackingState MiMOEyeServer::getLatestFaceState()
+{
+    juce::ScopedLock sl(stateLock);
+    const juce::int64 now = juce::Time::currentTimeMillis();
+    if (currentFaceState.lastTimestamp > 0 && (now - currentFaceState.lastTimestamp) > 1200)
+    {
+        currentFaceState.detected = false;
+    }
+    return currentFaceState;
+}
+
+BodyTrackingState MiMOEyeServer::getLatestBodyState()
+{
+    juce::ScopedLock sl(stateLock);
+    const juce::int64 now = juce::Time::currentTimeMillis();
+    if (currentBodyState.lastTimestamp > 0 && (now - currentBodyState.lastTimestamp) > 1200)
+    {
+        currentBodyState.detected = false;
+        currentBodyState.extraPoses.clear();
+    }
+    return currentBodyState;
+}
+
+GestureTrackingState MiMOEyeServer::getLatestGestureState()
+{
+    juce::ScopedLock sl(stateLock);
+    const juce::int64 now = juce::Time::currentTimeMillis();
+    if (currentGestureState.lastTimestamp > 0 && (now - currentGestureState.lastTimestamp) > 1200)
+    {
+        currentGestureState.activeTriggers.fill(false);
+        currentGestureState.gDxConf = 0.0f;
+        currentGestureState.gSxConf = 0.0f;
+        currentGestureState.gHandsSpeed = 0.0f;
+        currentGestureState.gbEnergy = 0.0f;
+        currentGestureState.scHandsDist = 0.0f;
+        currentGestureState.scPeopleDist = 0.0f;
+        currentGestureState.scPeopleCount = 0.0f;
+        currentGestureState.touchLinks.clear();
+    }
+    return currentGestureState;
+}
+
+void MiMOEyeServer::clearTrackingStates()
+{
+    juce::ScopedLock sl(stateLock);
+    currentState = HandTrackingState{};
+    currentFaceState = FaceTrackingState{};
+    currentBodyState = BodyTrackingState{};
+    currentGestureState = GestureTrackingState{};
+    prevPinchActiveState.fill(false);
+    prevSecondaryPinchActiveState.fill(false);
+    prevFaceTriggerState.fill(false);
+    prevGestureTriggerState.fill(false);
+    pendingPinchEvents.clear();
+    pendingVisionEvents.clear();
 }
 
 std::vector<MiMOEyeServer::PinchEvent> MiMOEyeServer::consumePinchTriggers()
@@ -605,128 +604,88 @@ std::vector<MiMOEyeServer::PinchEvent> MiMOEyeServer::consumePinchTriggers()
     return events;
 }
 
-juce::String MiMOEyeServer::getLocalWifiIpAddress()
+std::vector<MiMOEyeServer::VisionTriggerEvent> MiMOEyeServer::consumeVisionTriggers()
 {
-    auto addresses = juce::IPAddress::getAllAddresses();
-
-    for (const auto& ip : addresses)
-    {
-        auto s = ip.toString();
-        if (s.startsWith("192.168.") && !s.startsWith("192.168.56."))
-            return s;
-    }
-
-    for (const auto& ip : addresses)
-    {
-        auto s = ip.toString();
-        if (s.startsWith("10.") || s.startsWith("172.") || s.startsWith("192.168."))
-            return s;
-    }
-
-    for (const auto& ip : addresses)
-    {
-        auto s = ip.toString();
-        if (s != "127.0.0.1" && s != "0.0.0.0" && !s.contains(":"))
-            return s;
-    }
-
-    return "127.0.0.1";
+    juce::ScopedLock sl(stateLock);
+    auto events = pendingVisionEvents;
+    pendingVisionEvents.clear();
+    return events;
 }
 
-juce::String MiMOEyeServer::getLocalEyeUrl() const
+void MiMOEyeServer::setVisionConfig(bool enableHands, bool enableFace, bool enablePose,
+                                    bool mirror, bool invertSides, float pinchSensitivity)
 {
-    return "http://" + getLocalWifiIpAddress() + ":" + juce::String(httpPort) + "/eye";
+    visionHandsEnabled.store(enableHands);
+    visionFaceEnabled.store(enableFace);
+    visionPoseEnabled.store(enablePose);
+    visionMirror.store(mirror);
+    visionInvertSides.store(invertSides);
+    visionPinchSensitivity.store(juce::jlimit(0.65f, 1.60f, pinchSensitivity));
+    writeSharedMemoryHeaderOnly();
 }
 
-bool MiMOEyeServer::hasHttpsTunnel() const
-{
-    const juce::ScopedLock sl(urlLock);
-    return publicHttpsUrl.isNotEmpty();
-}
-
-void MiMOEyeServer::setPublicHttpsUrl(const juce::String& url)
-{
-    const juce::ScopedLock sl(urlLock);
-    publicHttpsUrl = url;
-}
-
-juce::String MiMOEyeServer::getEyeUrl() const
-{
-    {
-        const juce::ScopedLock sl(urlLock);
-        if (publicHttpsUrl.isNotEmpty())
-            return publicHttpsUrl;
-    }
-    return getLocalEyeUrl();
-}
-
-void MiMOEyeServer::setSmartphoneExclusive(bool usePhone)
-{
-    smartphoneExclusive.store(usePhone);
-}
-
-bool MiMOEyeServer::isSmartphoneExclusive() const
-{
-    return smartphoneExclusive.load();
-}
-
-void MiMOEyeServer::pushVideoFrameForAnalysis(const juce::Image& frame, bool fromSmartphone)
+void MiMOEyeServer::pushVideoFrameForAnalysis(const juce::Image& frame)
 {
     if (!frame.isValid())
         return;
 
-    if (fromSmartphone)
-    {
-        lastSmartphoneFrameMs.store(juce::Time::currentTimeMillis());
-        clientConnected.store(true);
-        connectionType.store(1);
-
-        // Se lo smartphone NON e la sorgente attiva scelta dall'utente, registra la presenza ma NON propagare il frame!
-        if (!smartphoneExclusive.load())
-            return;
-
-        if (onSmartphoneFrame)
-            onSmartphoneFrame(frame);
-    }
-    else
-    {
-        // Se lo smartphone e la sorgente attiva, ignora i frame della webcam PC per evitare qualsiasi sfarfallio!
-        if (smartphoneExclusive.load())
-            return;
-    }
-
-    juce::MemoryOutputStream mos;
-    juce::JPEGImageFormat jpegFmt;
-    jpegFmt.setQuality(0.75f);
-    if (jpegFmt.writeImageToStream(frame, mos))
-    {
-        const juce::ScopedLock sl(frameLock);
-        latestFrameJpeg.replaceAll(mos.getData(), mos.getDataSize());
-        latestFrameSeq.fetch_add(1);
-    }
-}
-
-bool MiMOEyeServer::isMediaPipeActive() const
-{
-    return (juce::Time::currentTimeMillis() - lastMediaPipeDataMs.load()) < 2500;
-}
-
-void MiMOEyeServer::updateFromLocalWebcam(const HandTrackingState& webcamState)
-{
-    if (isMediaPipeActive())
+    const int fw = frame.getWidth();
+    const int fh = frame.getHeight();
+    if (fw <= 0 || fh <= 0 || fw > 1280 || fh > 960)
         return;
 
-    juce::ScopedLock sl(stateLock);
-    currentState = webcamState;
-    currentState.lastTimestamp = juce::Time::currentTimeMillis();
+    uint32_t nextSeq = latestFrameSeq.load() + 1;
+    if (nextSeq == 0)
+        nextSeq = 1;
 
-    for (int i = 0; i < 4; ++i)
+    bool shmWrote = false;
+#if JUCE_WINDOWS
+    if (shmPtr != nullptr)
     {
-        if (webcamState.pinchTrigger[static_cast<size_t>(i)])
+        const size_t nBytes = static_cast<size_t>(fw) * static_cast<size_t>(fh) * 3u;
+        if (kShmHeaderSize + nBytes <= kShmMaxBytes)
         {
-            pendingPinchEvents.push_back({ i, webcamState.pinchVelocity[static_cast<size_t>(i)], false });
-            if (onPinchTrigger && pinchTriggerEnabled.load())
-                onPinchTrigger(i, webcamState.pinchVelocity[static_cast<size_t>(i)], false);
+            const juce::ScopedLock sl(frameLock);
+            uint8_t* dstPixels = static_cast<uint8_t*>(shmPtr) + kShmHeaderSize;
+            juce::Image::BitmapData bd(frame, juce::Image::BitmapData::readOnly);
+            for (int y = 0; y < fh; ++y)
+            {
+                const auto* srcLine = reinterpret_cast<const juce::PixelRGB*>(bd.getLinePointer(y));
+                uint8_t* dstRow = dstPixels + static_cast<size_t>(y) * static_cast<size_t>(fw) * 3u;
+                for (int x = 0; x < fw; ++x)
+                {
+                    dstRow[x * 3 + 0] = srcLine[x].getRed();
+                    dstRow[x * 3 + 1] = srcLine[x].getGreen();
+                    dstRow[x * 3 + 2] = srcLine[x].getBlue();
+                }
+            }
+            std::atomic_thread_fence(std::memory_order_release);
+            lastFrameW.store(fw);
+            lastFrameH.store(fh);
+            latestFrameSeq.store(nextSeq);
+            writeSharedMemoryHeaderOnly();
+            if (shmEvent != nullptr)
+                SetEvent(shmEvent);
+            shmWrote = true;
+        }
+    }
+#endif
+
+    // Salta la compressione JPEG quando il worker e' agganciato via SharedMemory (zero-copy latency!)
+    const juce::int64 nowMs = juce::Time::currentTimeMillis();
+    const juce::int64 lastPull = lastHttpFramePullMs.load();
+    const bool needJpeg = !shmWrote || !shmWorkerAttached.load() || (lastPull > 0 && (nowMs - lastPull) < 3000);
+    if (needJpeg)
+    {
+        juce::MemoryOutputStream mos;
+        juce::JPEGImageFormat jpegFmt;
+        jpegFmt.setQuality(0.80f);
+        if (jpegFmt.writeImageToStream(frame, mos))
+        {
+            const juce::ScopedLock sl(frameLock);
+            latestFrameJpeg.replaceAll(mos.getData(), mos.getDataSize());
+            if (!shmWrote)
+                latestFrameSeq.store(nextSeq);
         }
     }
 }
@@ -739,15 +698,15 @@ void MiMOEyeServer::injectTestPinch(int fingerIdx, float velocity)
     {
         juce::ScopedLock sl(stateLock);
         currentState.hasHand = true;
-        currentState.pinches[static_cast<size_t>(fingerIdx)] = 1.0f;
-        currentState.pinchActive[static_cast<size_t>(fingerIdx)] = true;
+        currentState.dxConfidence = 1.0f;
         currentState.pinchTrigger[static_cast<size_t>(fingerIdx)] = true;
         currentState.pinchVelocity[static_cast<size_t>(fingerIdx)] = velocity;
-        pendingPinchEvents.push_back({ fingerIdx, velocity, false });
+        currentState.pinches[static_cast<size_t>(fingerIdx)] = 1.0f;
         currentState.lastTimestamp = juce::Time::currentTimeMillis();
+        pendingPinchEvents.push_back({ fingerIdx, velocity, false });
     }
 
-    if (onPinchTrigger && pinchTriggerEnabled.load())
+    if (onPinchTrigger)
         onPinchTrigger(fingerIdx, velocity, false);
 }
 
@@ -755,72 +714,102 @@ void MiMOEyeServer::injectTestHandMove(float normX, float normY, float normZ)
 {
     juce::ScopedLock sl(stateLock);
     currentState.hasHand = true;
+    currentState.dxConfidence = 1.0f;
     currentState.palmX = juce::jlimit(0.0f, 1.0f, normX);
     currentState.palmY = juce::jlimit(0.0f, 1.0f, normY);
     currentState.palmZ = juce::jlimit(0.0f, 1.0f, normZ);
     currentState.lastTimestamp = juce::Time::currentTimeMillis();
 }
 
+void MiMOEyeServer::injectTestFaceTrigger(const juce::String& sourceNodeId, const juce::String& triggerPinId,
+                                          int subVoice, float velocity)
+{
+    {
+        juce::ScopedLock sl(stateLock);
+        pendingVisionEvents.push_back({ sourceNodeId, triggerPinId, subVoice, velocity });
+    }
+    if (onVisionTrigger)
+        onVisionTrigger(sourceNodeId, triggerPinId, subVoice, velocity);
+}
+
 void MiMOEyeServer::oscMessageReceived(const juce::OSCMessage& message)
 {
-    const auto address = message.getAddressPattern().toString();
-    if (address == "/mimo/eye/hand")
+    const juce::String addr = message.getAddressPattern().toString();
+    clientConnected.store(true);
+    lastMediaPipeDataMs.store(juce::Time::currentTimeMillis());
+
+    if (addr == "/mimo/eye/palm" && message.size() >= 2)
     {
+        juce::ScopedLock sl(stateLock);
+        currentState.hasHand = true;
+        currentState.dxConfidence = 0.9f;
+        currentState.palmX = message[0].getFloat32();
+        currentState.palmY = message[1].getFloat32();
         if (message.size() >= 3)
-        {
-            float x = message[0].isFloat32() ? message[0].getFloat32() : 0.5f;
-            float y = message[1].isFloat32() ? message[1].getFloat32() : 0.5f;
-            float z = message[2].isFloat32() ? message[2].getFloat32() : 0.5f;
-            {
-                juce::ScopedLock sl(stateLock);
-                currentState.hasHand = true;
-                currentState.palmX = x;
-                currentState.palmY = y;
-                currentState.palmZ = z;
-                clientConnected.store(true);
-                connectionType.store(2);
-                currentState.lastTimestamp = juce::Time::currentTimeMillis();
-            }
-        }
+            currentState.palmZ = message[2].getFloat32();
+        currentState.lastTimestamp = juce::Time::currentTimeMillis();
     }
-    else if (address == "/mimo/eye/pinch")
+    else if (addr == "/mimo/eye/hand" && message.size() >= 3)
     {
-        if (message.size() >= 2)
-        {
-            int finger = message[0].isInt32() ? message[0].getInt32() : 0;
-            float vel = message[1].isFloat32() ? message[1].getFloat32() : 0.8f;
+        juce::ScopedLock sl(stateLock);
+        currentState.hasHand = true;
+        currentState.dxConfidence = 0.9f;
+        currentState.palmX = message[0].getFloat32();
+        currentState.palmY = message[1].getFloat32();
+        currentState.palmZ = message[2].getFloat32();
+        if (message.size() >= 4)
+            currentState.fist = message[3].getFloat32();
+        currentState.lastTimestamp = juce::Time::currentTimeMillis();
+    }
+    else if (addr == "/mimo/eye/pinch" && message.size() >= 1)
+    {
+        const int finger = message[0].getInt32();
+        const float vel = (message.size() >= 2) ? message[1].getFloat32() : 0.85f;
+        if (finger >= 0 && finger < 4)
             injectTestPinch(finger, vel);
-        }
     }
 }
 
 void MiMOEyeServer::run()
 {
     serverSocket = std::make_unique<juce::StreamingSocket>();
-    if (!serverSocket->createListener(httpPort, ""))
+    const int candidatePorts[] = { httpPort, 47811, 47812, 47813, 47814, 47815, 0 };
+    bool bound = false;
+    for (int candPort : candidatePorts)
     {
-        httpPort = 8080;
-        if (!serverSocket->createListener(httpPort, ""))
-            return;
+        if (serverSocket->createListener(candPort, "127.0.0.1") || serverSocket->createListener(candPort, ""))
+        {
+            const int actualPort = serverSocket->getBoundPort();
+            if (actualPort > 0 && actualPort != httpPort)
+            {
+                httpPort = actualPort;
+                initSharedMemory();
+            }
+            bound = true;
+            break;
+        }
     }
 
-    // 1. Avvia il Tunnel HTTPS automatico per lo Smartphone
-    tunnelWorker = std::make_unique<HttpsTunnelWorker>(*this, httpPort);
+    if (!bound)
+    {
+        setWorkerHealth(WorkerState::Error, "Porta locale occupata (premi Riavvia AI)");
+        return;
+    }
 
-    // 2. Avvia il motore Google MediaPipe HandLandmarker locale sul PC
-    mpWorker = std::make_unique<LocalMediaPipeWorker>(httpPort);
+    mpWorker = std::make_unique<LocalMediaPipeWorker>(*this, httpPort);
 
     while (!threadShouldExit())
     {
         auto* rawClient = serverSocket->waitForNextConnection();
         if (rawClient == nullptr)
         {
-            wait(10);
+            if (threadShouldExit())
+                break;
+            juce::Thread::sleep(10);
             continue;
         }
 
-        httpPool.addJob([this, rawClient]()
-        {
+        httpPool.addJob([this, rawClient]() {
             handleIncomingConnection(std::unique_ptr<juce::StreamingSocket>(rawClient));
         });
     }
@@ -831,174 +820,111 @@ void MiMOEyeServer::handleIncomingConnection(std::unique_ptr<juce::StreamingSock
     if (client == nullptr)
         return;
 
-    if (client->waitUntilReady(true, 2500) != 1)
-    {
-        client->close();
-        return;
-    }
-
-    juce::MemoryBlock reqData;
     char buffer[8192];
-    int headerEndPos = -1;
-    int contentLength = 0;
 
-    for (int attempt = 0; attempt < 25 && !threadShouldExit(); ++attempt)
+    while (!threadShouldExit() && client->isConnected())
     {
-        if (attempt > 0 && client->waitUntilReady(true, 300) != 1)
-            break;
-
-        const int n = client->read(buffer, sizeof(buffer), false);
-        if (n <= 0)
-            break;
-
-        reqData.append(buffer, static_cast<size_t>(n));
-        const juce::String partial = juce::String::fromUTF8(static_cast<const char*>(reqData.getData()),
-                                                            static_cast<int>(reqData.getSize()));
-        headerEndPos = partial.indexOf("\r\n\r\n");
-        if (headerEndPos >= 0)
+        if (client->waitUntilReady(true, 2500) != 1)
         {
-            auto lines = juce::StringArray::fromLines(partial.substring(0, headerEndPos));
-            for (const auto& l : lines)
-            {
-                if (l.startsWithIgnoreCase("Content-Length:"))
-                {
-                    contentLength = l.fromFirstOccurrenceOf(":", false, false).trim().getIntValue();
-                    break;
-                }
-            }
-            break;
+            client->close();
+            return;
         }
-    }
 
-    if (reqData.getSize() == 0)
-    {
-        client->close();
-        return;
-    }
+        juce::MemoryBlock reqData;
+        int headerEndPos = -1;
+        int contentLength = 0;
 
-    if (headerEndPos >= 0 && contentLength > 0 && contentLength < 512 * 1024)
-    {
-        const juce::String currentStr = juce::String::fromUTF8(static_cast<const char*>(reqData.getData()),
-                                                               static_cast<int>(reqData.getSize()));
-        const int bodyStartByte = currentStr.substring(0, headerEndPos + 4).getNumBytesAsUTF8();
-        while (static_cast<int>(reqData.getSize()) - bodyStartByte < contentLength && !threadShouldExit())
+        for (int attempt = 0; attempt < 25 && !threadShouldExit(); ++attempt)
         {
-            if (client->waitUntilReady(true, 450) != 1)
+            if (attempt > 0 && client->waitUntilReady(true, 100) != 1)
                 break;
+
             const int n = client->read(buffer, sizeof(buffer), false);
             if (n <= 0)
                 break;
+
             reqData.append(buffer, static_cast<size_t>(n));
-        }
-    }
-
-    const juce::String request = juce::String::fromUTF8(static_cast<const char*>(reqData.getData()),
-                                                        static_cast<int>(reqData.getSize()));
-
-    if (request.containsIgnoreCase("Upgrade: websocket"))
-    {
-        juce::String wsKey;
-        auto lines = juce::StringArray::fromLines(request);
-        for (const auto& l : lines)
-        {
-            if (l.startsWithIgnoreCase("Sec-WebSocket-Key:"))
+            const juce::String partial = juce::String::fromUTF8(static_cast<const char*>(reqData.getData()),
+                                                               static_cast<int>(reqData.getSize()));
+            headerEndPos = partial.indexOf("\r\n\r\n");
+            if (headerEndPos >= 0)
             {
-                wsKey = l.fromFirstOccurrenceOf(":", false, false).trim();
+                auto lines = juce::StringArray::fromLines(partial.substring(0, headerEndPos));
+                for (const auto& l : lines)
+                {
+                    if (l.startsWithIgnoreCase("Content-Length:"))
+                    {
+                        contentLength = l.fromFirstOccurrenceOf(":", false, false).trim().getIntValue();
+                        break;
+                    }
+                }
                 break;
             }
         }
 
-        if (wsKey.isNotEmpty())
+        if (reqData.getSize() == 0)
         {
-            handleWebSocketSession(*client, wsKey);
-            activeSession = std::make_unique<WebSocketSessionWorker>(std::move(client), *this);
+            client->close();
             return;
         }
+
+        if (headerEndPos >= 0 && contentLength > 0 && contentLength < 512 * 1024)
+        {
+            const juce::String currentStr = juce::String::fromUTF8(static_cast<const char*>(reqData.getData()),
+                                                                  static_cast<int>(reqData.getSize()));
+            const int bodyStartByte = currentStr.substring(0, headerEndPos + 4).getNumBytesAsUTF8();
+            while (static_cast<int>(reqData.getSize()) - bodyStartByte < contentLength && !threadShouldExit())
+            {
+                if (client->waitUntilReady(true, 250) != 1)
+                    break;
+                const int n = client->read(buffer, sizeof(buffer), false);
+                if (n <= 0)
+                    break;
+                reqData.append(buffer, static_cast<size_t>(n));
+            }
+        }
+
+        const juce::String request = juce::String::fromUTF8(static_cast<const char*>(reqData.getData()),
+                                                            static_cast<int>(reqData.getSize()));
+
+        handleHttpRequest(*client, request);
     }
-
-    handleHttpRequest(*client, request);
 }
-
-static void writeAllToSocket(juce::StreamingSocket& client, const char* data, int totalBytes)
-{
-    int written = 0;
-    while (written < totalBytes)
-    {
-        if (client.waitUntilReady(false, 1500) != 1)
-            break;
-        const int w = client.write(data + written, totalBytes - written);
-        if (w <= 0)
-            break;
-        written += w;
-    }
-}
-
 
 void MiMOEyeServer::handleHttpRequest(juce::StreamingSocket& client, const juce::String& request)
 {
     const juce::String firstLine = request.upToFirstOccurrenceOf("\r\n", false, false);
 
-    if (firstLine.startsWithIgnoreCase("OPTIONS "))
+    if (firstLine.containsIgnoreCase("GET /frame.jpg"))
     {
-        const char corsResp[] =
-            "HTTP/1.1 204 No Content\r\n"
-            "Access-Control-Allow-Origin: *\r\n"
-            "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
-            "Access-Control-Allow-Headers: Content-Type\r\n"
-            "Connection: close\r\n\r\n";
-        writeAllToSocket(client, corsResp, static_cast<int>(sizeof(corsResp) - 1));
-    }
-    else if (firstLine.containsIgnoreCase("GET /pc_worker"))
-    {
-        const juce::String html = getLocalPcMediaPipeWorkerHtml();
-        juce::String response;
-        response << "HTTP/1.1 200 OK\r\n"
-                 << "Content-Type: text/html; charset=utf-8\r\n"
-                 << "Cache-Control: no-store\r\n"
-                 << "Content-Length: " << html.getNumBytesAsUTF8() << "\r\n"
-                 << "Connection: close\r\n\r\n"
-                 << html;
-        writeAllToSocket(client, response.toRawUTF8(), static_cast<int>(response.getNumBytesAsUTF8()));
-    }
-    else if (firstLine.containsIgnoreCase("GET /mp/"))
-    {
-        juce::String pathPart = firstLine.fromFirstOccurrenceOf("GET /mp/", false, true)
-                                         .upToFirstOccurrenceOf(" ", false, false)
-                                         .upToFirstOccurrenceOf("?", false, false);
-        auto assetFile = findMediaPipeAssetFile(pathPart);
-        juce::MemoryBlock fileData;
-        if (assetFile.existsAsFile() && assetFile.loadFileAsData(fileData))
+        lastHttpFramePullMs.store(juce::Time::currentTimeMillis());
+        // Legge eventuale ?last=N per evitare re-invio di frame duplicati
+        int workerLastSeq = -1;
+        const int qPos = firstLine.indexOf("?last=");
+        if (qPos >= 0)
         {
-            juce::String mime = "application/octet-stream";
-            if (pathPart.endsWithIgnoreCase(".wasm"))
-                mime = "application/wasm";
-            else if (pathPart.endsWithIgnoreCase(".js") || pathPart.endsWithIgnoreCase(".mjs"))
-                mime = "application/javascript; charset=utf-8";
+            const juce::String tail = firstLine.substring(qPos + 6).upToFirstOccurrenceOf(" ", false, false);
+            workerLastSeq = tail.getIntValue();
+        }
 
-            juce::String hdr;
-            hdr << "HTTP/1.1 200 OK\r\n"
-                << "Content-Type: " << mime << "\r\n"
-                << "Content-Length: " << static_cast<int>(fileData.getSize()) << "\r\n"
-                << "Access-Control-Allow-Origin: *\r\n"
-                << "Connection: close\r\n\r\n";
-            writeAllToSocket(client, hdr.toRawUTF8(), static_cast<int>(hdr.getNumBytesAsUTF8()));
-            writeAllToSocket(client, static_cast<const char*>(fileData.getData()), static_cast<int>(fileData.getSize()));
-        }
-        else
-        {
-            const char nf[] = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-            writeAllToSocket(client, nf, static_cast<int>(sizeof(nf) - 1));
-        }
-    }
-    else if (firstLine.containsIgnoreCase("GET /frame.jpg"))
-    {
         juce::MemoryBlock jpegCopy;
         uint32_t seq = 0;
         {
             const juce::ScopedLock sl(frameLock);
-            jpegCopy = latestFrameJpeg;
             seq = latestFrameSeq.load();
+            if (static_cast<int>(seq) != workerLastSeq)
+                jpegCopy = latestFrameJpeg;
         }
+
+        juce::String configHeaders;
+        configHeaders << "X-MiMO-Hands: " << (visionHandsEnabled.load() ? "1" : "0") << "\r\n"
+                      << "X-MiMO-Face: " << (visionFaceEnabled.load() ? "1" : "0") << "\r\n"
+                      << "X-MiMO-Pose: " << (visionPoseEnabled.load() ? "1" : "0") << "\r\n"
+                      << "X-MiMO-Mirror: " << (visionMirror.load() ? "1" : "0") << "\r\n"
+                      << "X-MiMO-InvertSides: " << (visionInvertSides.load() ? "1" : "0") << "\r\n"
+                      << "X-MiMO-Lead: " << (visionKinematicLead.load() ? "1" : "0") << "\r\n"
+                      << "X-MiMO-Backend: " << visionBackendMode.load() << "\r\n"
+                      << "X-MiMO-PinchSens: " << juce::String(visionPinchSensitivity.load(), 2) << "\r\n";
 
         if (jpegCopy.getSize() > 0)
         {
@@ -1007,92 +933,66 @@ void MiMOEyeServer::handleHttpRequest(juce::StreamingSocket& client, const juce:
                 << "Content-Type: image/jpeg\r\n"
                 << "Cache-Control: no-store\r\n"
                 << "X-Frame-Seq: " << static_cast<int>(seq) << "\r\n"
-                << "Access-Control-Allow-Origin: *\r\n"
-                << "Access-Control-Expose-Headers: X-Frame-Seq\r\n"
+                << configHeaders
                 << "Content-Length: " << static_cast<int>(jpegCopy.getSize()) << "\r\n"
-                << "Connection: close\r\n\r\n";
-            writeAllToSocket(client, hdr.toRawUTF8(), static_cast<int>(hdr.getNumBytesAsUTF8()));
-            writeAllToSocket(client, static_cast<const char*>(jpegCopy.getData()), static_cast<int>(jpegCopy.getSize()));
+                << "Connection: keep-alive\r\n\r\n";
+
+            juce::MemoryBlock packet;
+            packet.append(hdr.toRawUTF8(), hdr.getNumBytesAsUTF8());
+            packet.append(jpegCopy.getData(), jpegCopy.getSize());
+            writeAllToSocket(client, static_cast<const char*>(packet.getData()), static_cast<int>(packet.getSize()));
         }
         else
         {
-            const char emptyResp[] = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n";
-            writeAllToSocket(client, emptyResp, static_cast<int>(sizeof(emptyResp) - 1));
+            juce::String emptyResp;
+            emptyResp << "HTTP/1.1 204 No Content\r\n"
+                      << "X-Frame-Seq: " << static_cast<int>(seq) << "\r\n"
+                      << configHeaders
+                      << "Connection: keep-alive\r\n\r\n";
+            writeAllToSocket(client, emptyResp.toRawUTF8(), emptyResp.getNumBytesAsUTF8());
         }
-    }
-    else if (firstLine.containsIgnoreCase("GET /api/tunnel") || firstLine.containsIgnoreCase("GET /api/status"))
-    {
-        const juce::ScopedLock sl(urlLock);
-        juce::DynamicObject::Ptr json = new juce::DynamicObject();
-        json->setProperty("has_tunnel", publicHttpsUrl.isNotEmpty());
-        json->setProperty("https_url", publicHttpsUrl);
-        json->setProperty("local_url", getLocalEyeUrl());
-        const juce::String body = juce::JSON::toString(juce::var(json));
-
-        juce::String response;
-        response << "HTTP/1.1 200 OK\r\n"
-                 << "Content-Type: application/json; charset=utf-8\r\n"
-                 << "Access-Control-Allow-Origin: *\r\n"
-                 << "Cache-Control: no-cache\r\n"
-                 << "Content-Length: " << body.getNumBytesAsUTF8() << "\r\n"
-                 << "Connection: close\r\n\r\n"
-                 << body;
-        writeAllToSocket(client, response.toRawUTF8(), static_cast<int>(response.getNumBytesAsUTF8()));
-    }
-    else if (firstLine.containsIgnoreCase("GET /eye") || firstLine.containsIgnoreCase("GET / ") || firstLine.containsIgnoreCase("GET /index.html"))
-    {
-        const juce::String html = getEmbeddedWebAppHtml(httpPort);
-        juce::String response;
-        response << "HTTP/1.1 200 OK\r\n"
-                 << "Content-Type: text/html; charset=utf-8\r\n"
-                 << "Cache-Control: no-store, no-cache, must-revalidate\r\n"
-                 << "Content-Length: " << html.getNumBytesAsUTF8() << "\r\n"
-                 << "Connection: close\r\n"
-                 << "Access-Control-Allow-Origin: *\r\n\r\n"
-                 << html;
-
-        writeAllToSocket(client, response.toRawUTF8(), static_cast<int>(response.getNumBytesAsUTF8()));
-        juce::Thread::sleep(8);
+        return;
     }
     else if (firstLine.startsWithIgnoreCase("POST /data"))
     {
         const auto body = request.fromFirstOccurrenceOf("\r\n\r\n", false, false);
-        parseIncomingHandJson(body);
+        parseIncomingVisionJson(body);
 
         const char resp[] =
             "HTTP/1.1 200 OK\r\n"
             "Content-Type: text/plain\r\n"
             "Content-Length: 2\r\n"
-            "Connection: close\r\n"
-            "Access-Control-Allow-Origin: *\r\n\r\nOK";
+            "Connection: keep-alive\r\n\r\nOK";
         writeAllToSocket(client, resp, static_cast<int>(sizeof(resp) - 1));
-    }
-    else
-    {
-        const char notFound[] =
-            "HTTP/1.1 404 Not Found\r\n"
-            "Content-Length: 9\r\n"
-            "Connection: close\r\n\r\nNot Found";
-        writeAllToSocket(client, notFound, static_cast<int>(sizeof(notFound) - 1));
+        return;
     }
 
+    const char notFound[] =
+        "HTTP/1.1 404 Not Found\r\n"
+        "Content-Length: 0\r\n"
+        "Connection: close\r\n\r\n";
+    writeAllToSocket(client, notFound, static_cast<int>(sizeof(notFound) - 1));
     client.close();
 }
 
-void MiMOEyeServer::handleWebSocketSession(juce::StreamingSocket& client, const juce::String& wsKey)
+static void fillPointArray(const juce::var& arrVar, FacePoint* dst, size_t maxCount)
 {
-    const juce::String acceptVal = Sha1::computeWebSocketAccept(wsKey);
-
-    juce::String response;
-    response << "HTTP/1.1 101 Switching Protocols\r\n"
-             << "Upgrade: websocket\r\n"
-             << "Connection: Upgrade\r\n"
-             << "Sec-WebSocket-Accept: " << acceptVal << "\r\n\r\n";
-
-    writeAllToSocket(client, response.toRawUTF8(), static_cast<int>(response.getNumBytesAsUTF8()));
+    if (!arrVar.isArray())
+        return;
+    const auto* arr = arrVar.getArray();
+    const size_t n = juce::jmin(maxCount, static_cast<size_t>(arr->size()));
+    for (size_t i = 0; i < n; ++i)
+    {
+        const auto& pt = (*arr)[static_cast<int>(i)];
+        if (pt.isArray() && pt.size() >= 2)
+        {
+            dst[i].x = juce::jlimit(0.0f, 1.0f, static_cast<float>(pt[0]));
+            dst[i].y = juce::jlimit(0.0f, 1.0f, static_cast<float>(pt[1]));
+        }
+    }
 }
 
-void MiMOEyeServer::parseIncomingHandJson(const juce::String& jsonText)
+void MiMOEyeServer::parseIncomingVisionJson(const juce::String& jsonText)
 {
     auto varParsed = juce::JSON::parse(jsonText);
     if (!varParsed.isObject())
@@ -1102,1072 +1002,522 @@ void MiMOEyeServer::parseIncomingHandJson(const juce::String& jsonText)
     if (obj == nullptr)
         return;
 
-    const juce::String msgType = obj->getProperty("type").toString();
+    const juce::int64 nowMs = juce::Time::currentTimeMillis();
+    const bool ready = static_cast<bool>(obj->getProperty("ready"));
+    const bool hReady = static_cast<bool>(obj->getProperty("hands_ready"));
+    const bool fReady = static_cast<bool>(obj->getProperty("face_ready"));
+    const bool pReady = static_cast<bool>(obj->getProperty("pose_ready"));
+    const bool isShm  = static_cast<bool>(obj->getProperty("shm"));
+    const bool isResShm = static_cast<bool>(obj->getProperty("res_shm"));
+    const juce::String backendStr = obj->getProperty("backend").toString().trim();
+    const juce::String errText = obj->getProperty("error").toString().trim();
 
-    // 1. Ricezione Fotogramma Video dallo Smartphone (Smartphone come pura Videocamera!)
-    if (msgType == "smartphone_frame")
+    handsModelReady.store(hReady);
+    faceModelReady.store(fReady);
+    poseModelReady.store(pReady);
+    shmWorkerAttached.store(isShm);
+    if (isResShm)
+        resShmActive.store(true);
+    if (backendStr.isNotEmpty())
     {
-        const bool isActive = static_cast<bool>(obj->getProperty("active"));
-        if (!isActive)
-        {
-            lastSmartphoneFrameMs.store(0);
-            clientConnected.store(false);
-            return;
-        }
-
-        const juce::String jpegDataUrl = obj->getProperty("jpeg").toString();
-        const juce::String b64 = jpegDataUrl.contains(",")
-                               ? jpegDataUrl.fromFirstOccurrenceOf(",", false, false)
-                               : jpegDataUrl;
-        if (b64.isNotEmpty())
-        {
-            juce::MemoryOutputStream decoded;
-            if (juce::Base64::convertFromBase64(decoded, b64))
-            {
-                juce::JPEGImageFormat jpegFmt;
-                juce::MemoryInputStream mis(decoded.getData(), decoded.getDataSize(), false);
-                juce::Image img = jpegFmt.decodeImage(mis);
-                if (img.isValid())
-                    pushVideoFrameForAnalysis(img, true);
-            }
-        }
-        return;
+        const juce::ScopedLock sl(healthLock);
+        activeBackendName = backendStr;
     }
+    if (obj->hasProperty("inference_ms"))
+        workerInferenceMs.store(static_cast<float>(obj->getProperty("inference_ms")));
+    clientConnected.store(true);
+    lastMediaPipeDataMs.store(nowMs);
 
-    // 2. Ricezione Risultati Analisi MediaPipe HandLandmarker (dal worker PC o esterno)
-    std::vector<PinchEvent> newPinchEvents;
-    lastMediaPipeDataMs.store(juce::Time::currentTimeMillis());
-    connectionType.store(4);
+    if (errText.isNotEmpty())
+        setWorkerHealth(WorkerState::Error, errText);
+    else if (ready)
+    {
+        const juce::String bName = backendStr.isNotEmpty() ? backendStr : getActiveBackendName();
+        const juce::String trTag = (isResShm || resShmActive.load()) ? " [Dual-SHM Zero-HTTP]" : (isShm ? " [SHM]" : "");
+        setWorkerHealth(WorkerState::Ready, bName + trTag);
+    }
+    else
+        setWorkerHealth(WorkerState::Starting, "Caricamento modelli MediaPipe...");
+
+    const juce::String msgType = obj->getProperty("type").toString();
+    if (obj->hasProperty("fps"))
+        clientFps.store(static_cast<int>(obj->getProperty("fps")));
+
+    if (msgType == "vision_health")
+        return;
+
+    std::vector<PinchEvent> newlyTriggeredPinches;
+    std::vector<VisionTriggerEvent> newlyTriggeredVision;
 
     {
         juce::ScopedLock sl(stateLock);
 
-        if (obj->hasProperty("fps"))
-        {
-            currentState.fps = static_cast<float>(obj->getProperty("fps"));
-            clientFps.store(static_cast<int>(currentState.fps + 0.5f));
-        }
-
-        // Supporto per array multi-mano ("hands"): Mano Destra (DX) e Mano Sinistra (SX)
-        const juce::DynamicObject* chosenHand = nullptr;   // DX (Right)
-        const juce::DynamicObject* chosenHand2 = nullptr;  // SX (Left)
-        if (obj->hasProperty("hands") && obj->getProperty("hands").isArray())
-        {
-            auto* handsArr = obj->getProperty("hands").getArray();
-            for (const auto& hVar : *handsArr)
-            {
-                if (auto* hObj = hVar.getDynamicObject())
-                {
-                    const juce::String hSide = hObj->getProperty("handedness").toString();
-                    if (hSide.equalsIgnoreCase("Right"))
-                    {
-                        if (chosenHand == nullptr) chosenHand = hObj;
-                    }
-                    else if (hSide.equalsIgnoreCase("Left"))
-                    {
-                        if (chosenHand2 == nullptr) chosenHand2 = hObj;
-                    }
-                }
-            }
-            // Se nessuna associazione per nome ma c'è una mano rilevata
-            if (chosenHand == nullptr && chosenHand2 == nullptr && !handsArr->isEmpty())
-            {
-                if (auto* firstH = (*handsArr)[0].getDynamicObject())
-                {
-                    const juce::String hSide = firstH->getProperty("handedness").toString();
-                    if (hSide.equalsIgnoreCase("Left"))
-                        chosenHand2 = firstH;
-                    else
-                        chosenHand = firstH;
-                }
-            }
-        }
-        else if (obj->hasProperty("landmarks"))
-        {
-            const juce::String hSide = obj->getProperty("handedness").toString();
-            if (hSide.equalsIgnoreCase("Left"))
-                chosenHand2 = obj;
-            else
-                chosenHand = obj;
-        }
-
-        if (chosenHand == nullptr && chosenHand2 == nullptr)
-        {
-            currentState.hasHand = false;
-            currentState.hasSecondaryHand = false;
-            currentState.lastTimestamp = juce::Time::currentTimeMillis();
-            for (int i = 0; i < 4; ++i)
-            {
-                currentState.pinchActive[static_cast<size_t>(i)] = false;
-                currentState.pinchTrigger[static_cast<size_t>(i)] = false;
-                prevPinchActiveState[static_cast<size_t>(i)] = false;
-                currentState.secondaryPinchActive[static_cast<size_t>(i)] = false;
-                currentState.secondaryPinchTrigger[static_cast<size_t>(i)] = false;
-                prevSecondaryPinchActiveState[static_cast<size_t>(i)] = false;
-            }
-            return;
-        }
-
-        // =====================================================================
-        // MANO PRIMARIA (DX)
-        // =====================================================================
-        if (chosenHand != nullptr)
-        {
-            currentState.hasHand = true;
-            if (chosenHand->hasProperty("handedness"))
-                currentState.handedness = chosenHand->getProperty("handedness").toString();
-            else
-                currentState.handedness = "Right";
-
-        if (chosenHand->hasProperty("x"))
-            currentState.palmX = juce::jlimit(0.0f, 1.0f, static_cast<float>(chosenHand->getProperty("x")));
-        if (chosenHand->hasProperty("y"))
-            currentState.palmY = juce::jlimit(0.0f, 1.0f, static_cast<float>(chosenHand->getProperty("y")));
-        if (chosenHand->hasProperty("z"))
-            currentState.palmZ = juce::jlimit(0.0f, 1.0f, static_cast<float>(chosenHand->getProperty("z")));
-        if (chosenHand->hasProperty("fist"))
-            currentState.fist = juce::jlimit(0.0f, 1.0f, static_cast<float>(chosenHand->getProperty("fist")));
-        if (chosenHand->hasProperty("tilt"))
-            currentState.handTilt = juce::jlimit(0.0f, 1.0f, static_cast<float>(chosenHand->getProperty("tilt")));
-
-        // Flessione individuale delle 5 dita (3 falangi per dito)
-        auto flexVar = chosenHand->getProperty("fingerFlex");
-        if (flexVar.isArray())
-        {
-            auto* fArr = flexVar.getArray();
-            for (int i = 0; i < std::min(5, fArr->size()); ++i)
-                currentState.fingerFlex[static_cast<size_t>(i)] = juce::jlimit(0.0f, 1.0f, static_cast<float>((*fArr)[i]));
-        }
-
-        // Lettura 21 Landmarks
-        auto landmarksVar = chosenHand->getProperty("landmarks");
-        if (landmarksVar.isArray())
-        {
-            auto* arr = landmarksVar.getArray();
-            const int count = std::min(21, arr->size());
-            for (int i = 0; i < count; ++i)
-            {
-                const auto& ptVar = (*arr)[i];
-                if (ptVar.isArray() && ptVar.getArray()->size() >= 2)
-                {
-                    currentState.landmarks[static_cast<size_t>(i)].x = static_cast<float>((*ptVar.getArray())[0]);
-                    currentState.landmarks[static_cast<size_t>(i)].y = static_cast<float>((*ptVar.getArray())[1]);
-                    if (ptVar.getArray()->size() >= 3)
-                        currentState.landmarks[static_cast<size_t>(i)].z = static_cast<float>((*ptVar.getArray())[2]);
-                }
-            }
-        }
-
-        // Lettura distanze pinch e rilevamento onset trigger con isteresi
-        auto pinchesVar = chosenHand->getProperty("pinches");
-        if (pinchesVar.isArray())
-        {
-            auto* pArr = pinchesVar.getArray();
-            for (int i = 0; i < std::min(4, pArr->size()); ++i)
-            {
-                const float pVal = juce::jlimit(0.0f, 1.0f, static_cast<float>((*pArr)[i]));
-                currentState.pinches[static_cast<size_t>(i)] = pVal;
-
-                const bool wasAct = prevPinchActiveState[static_cast<size_t>(i)];
-                const bool nowAct = wasAct ? (pVal > 0.48f) : (pVal > 0.68f);
-                currentState.pinchActive[static_cast<size_t>(i)] = nowAct;
-
-                if (nowAct && !wasAct && pinchTriggerEnabled.load())
-                {
-                    currentState.pinchTrigger[static_cast<size_t>(i)] = true;
-                    currentState.pinchVelocity[static_cast<size_t>(i)] = 0.88f;
-                    pendingPinchEvents.push_back({ i, 0.88f, false });
-                    newPinchEvents.push_back({ i, 0.88f, false });
-                }
-                prevPinchActiveState[static_cast<size_t>(i)] = nowAct;
-            }
-        }
-
-        }
-        else
-        {
-            currentState.hasHand = false;
-        }
-
-        // =====================================================================
-        // MANO SECONDARIA (SX)
-        // =====================================================================
-        if (chosenHand2 != nullptr)
-        {
-            currentState.hasSecondaryHand = true;
-            if (chosenHand2->hasProperty("handedness"))
-                currentState.secondaryHandedness = chosenHand2->getProperty("handedness").toString();
-            else
-                currentState.secondaryHandedness = "Left";
-
-            if (chosenHand2->hasProperty("x"))
-                currentState.secondaryPalmX = juce::jlimit(0.0f, 1.0f, static_cast<float>(chosenHand2->getProperty("x")));
-            if (chosenHand2->hasProperty("y"))
-                currentState.secondaryPalmY = juce::jlimit(0.0f, 1.0f, static_cast<float>(chosenHand2->getProperty("y")));
-            if (chosenHand2->hasProperty("z"))
-                currentState.secondaryPalmZ = juce::jlimit(0.0f, 1.0f, static_cast<float>(chosenHand2->getProperty("z")));
-            if (chosenHand2->hasProperty("fist"))
-                currentState.secondaryFist = juce::jlimit(0.0f, 1.0f, static_cast<float>(chosenHand2->getProperty("fist")));
-            if (chosenHand2->hasProperty("tilt"))
-                currentState.secondaryHandTilt = juce::jlimit(0.0f, 1.0f, static_cast<float>(chosenHand2->getProperty("tilt")));
-
-            auto flex2Var = chosenHand2->getProperty("fingerFlex");
-            if (flex2Var.isArray())
-            {
-                auto* fArr = flex2Var.getArray();
-                for (int i = 0; i < std::min(5, fArr->size()); ++i)
-                    currentState.secondaryFingerFlex[static_cast<size_t>(i)] = juce::jlimit(0.0f, 1.0f, static_cast<float>((*fArr)[i]));
-            }
-
-            auto lm2Var = chosenHand2->getProperty("landmarks");
-            if (lm2Var.isArray())
-            {
-                auto* arr = lm2Var.getArray();
-                const int count = std::min(21, arr->size());
-                for (int i = 0; i < count; ++i)
-                {
-                    const auto& ptVar = (*arr)[i];
-                    if (ptVar.isArray() && ptVar.getArray()->size() >= 2)
-                    {
-                        currentState.secondaryLandmarks[static_cast<size_t>(i)].x = static_cast<float>((*ptVar.getArray())[0]);
-                        currentState.secondaryLandmarks[static_cast<size_t>(i)].y = static_cast<float>((*ptVar.getArray())[1]);
-                        if (ptVar.getArray()->size() >= 3)
-                            currentState.secondaryLandmarks[static_cast<size_t>(i)].z = static_cast<float>((*ptVar.getArray())[2]);
-                    }
-                }
-            }
-
-            auto pinches2Var = chosenHand2->getProperty("pinches");
-            if (pinches2Var.isArray())
-            {
-                auto* pArr = pinches2Var.getArray();
-                for (int i = 0; i < std::min(4, pArr->size()); ++i)
-                {
-                    const float pVal = juce::jlimit(0.0f, 1.0f, static_cast<float>((*pArr)[i]));
-                    currentState.secondaryPinches[static_cast<size_t>(i)] = pVal;
-
-                    const bool wasAct = prevSecondaryPinchActiveState[static_cast<size_t>(i)];
-                    const bool nowAct = wasAct ? (pVal > 0.48f) : (pVal > 0.68f);
-                    currentState.secondaryPinchActive[static_cast<size_t>(i)] = nowAct;
-
-                    if (nowAct && !wasAct && pinchTriggerEnabled.load())
-                    {
-                        currentState.secondaryPinchTrigger[static_cast<size_t>(i)] = true;
-                        currentState.secondaryPinchVelocity[static_cast<size_t>(i)] = 0.88f;
-                        pendingPinchEvents.push_back({ i, 0.88f, true });
-                        newPinchEvents.push_back({ i, 0.88f, true });
-                    }
-                    prevSecondaryPinchActiveState[static_cast<size_t>(i)] = nowAct;
-                }
-            }
-
-            if (!currentState.hasHand)
-            {
-                currentState.hasHand = true;
-                currentState.handedness = "Left";
-            }
-        }
-        else
-        {
-            currentState.hasSecondaryHand = false;
-            for (int i = 0; i < 4; ++i)
-            {
-                currentState.secondaryPinchActive[static_cast<size_t>(i)] = false;
-                currentState.secondaryPinchTrigger[static_cast<size_t>(i)] = false;
-                prevSecondaryPinchActiveState[static_cast<size_t>(i)] = false;
-            }
-        }
-
+        currentState.lastTimestamp = nowMs;
+        currentState.fps = static_cast<float>(clientFps.load());
         currentState.frameCount++;
-        currentState.lastTimestamp = juce::Time::currentTimeMillis();
-    }
 
-    if (onPinchTrigger && pinchTriggerEnabled.load())
-    {
-        for (const auto& ev : newPinchEvents)
-            onPinchTrigger(ev.fingerIndex, ev.velocity, ev.isSecondary);
-    }
-}
+        const int filter = handFilterMode.load();
+        const bool trigOn = pinchTriggerEnabled.load();
 
-// =============================================================================
-// Worker HTML/JS eseguito in background sul PC (Google MediaPipe HandLandmarker)
-// =============================================================================
-juce::String MiMOEyeServer::getLocalPcMediaPipeWorkerHtml()
-{
-    juce::String s;
-    s << R"HTML(<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><title>MiMO PC MediaPipe Engine</title></head>
-<body>
-<script type="module">
-import { HandLandmarker, FilesetResolver } from "/mp/vision_bundle.mjs";
+        // 1. PARSING MANI: Strict DX ('Right') / SX ('Left') isolation, ZERO swap!
+        const juce::DynamicObject* rightObj = nullptr;
+        const juce::DynamicObject* leftObj = nullptr;
 
-function dist3D(a, b) {
-    const dx = a.x - b.x;
-    const dy = a.y - b.y;
-    const dz = (a.z || 0) - (b.z || 0);
-    return Math.sqrt(dx * dx + dy * dy + dz * dz);
-}
+        auto handsVar = obj->getProperty("hands");
+        if (handsVar.isArray())
+        {
+            const auto* handsArr = handsVar.getArray();
+            for (const auto& hv : *handsArr)
+            {
+                if (auto* hObj = hv.getDynamicObject())
+                {
+                    const juce::String side = hObj->getProperty("handedness").toString();
+                    if (side.equalsIgnoreCase("Right") && filter != 2)
+                        rightObj = hObj;
+                    else if (side.equalsIgnoreCase("Left") && filter != 1)
+                        leftObj = hObj;
+                }
+            }
+        }
 
-(async () => {
-    let hl = null;
-    try {
-        const vision = await FilesetResolver.forVisionTasks("/mp");
-        hl = await HandLandmarker.createFromOptions(vision, {
-            baseOptions: {
-                modelAssetPath: "/mp/hand_landmarker.task",
-                delegate: "CPU"
-            },
-            runningMode: "IMAGE",
-            numHands: 2,
-            minHandDetectionConfidence: 0.35,
-            minHandPresenceConfidence: 0.35,
-            minTrackingConfidence: 0.35
-        });
-    } catch (e) {
-        console.error("Errore init HandLandmarker:", e);
-        return;
-    }
+        auto populateHandSlot = [&](const juce::DynamicObject* hObj,
+                                    bool& hasFlag,
+                                    float& confidence,
+                                    juce::String& handednessLabel,
+                                    const juce::String& fixedSide,
+                                    std::array<HandLandmark, 21>& landmarksOut,
+                                    float& palmX, float& palmY, float& palmZ,
+                                    float& fistOut, float& tiltOut,
+                                    std::array<float, 5>& flexOut,
+                                    std::array<float, 4>& pinchValsOut,
+                                    std::array<bool, 4>& pinchActiveOut,
+                                    std::array<bool, 4>& pinchTriggerOut,
+                                    std::array<float, 4>& pinchVelOut,
+                                    std::array<bool, 4>& prevPinchActive,
+                                    bool isSecondarySlot)
+        {
+            handednessLabel = fixedSide;
 
-    let lastSeq = -1;
-    let frameCount = 0;
-    let lastFpsTime = performance.now();
-    let currentFps = 30;
+            if (hObj == nullptr)
+            {
+                hasFlag = false;
+                confidence = 0.0f;
+                pinchActiveOut.fill(false);
+                pinchTriggerOut.fill(false);
+                pinchValsOut.fill(0.0f);
+                prevPinchActive.fill(false);
+                return;
+            }
 
-    while (true) {
-        try {
-            const resp = await fetch("/frame.jpg", { cache: "no-store" });
-            if (resp.status === 200) {
-                const seqHeader = resp.headers.get("X-Frame-Seq");
-                const seq = (seqHeader !== null && seqHeader !== "") ? parseInt(seqHeader, 10) : (lastSeq + 1);
-                if (seq !== lastSeq) {
-                    lastSeq = seq;
-                    const blob = await resp.blob();
-                    const bmp = await createImageBitmap(blob);
-                    const res = hl.detect(bmp);
-                    bmp.close();
+            hasFlag = true;
+            confidence = hObj->hasProperty("confidence") ? static_cast<float>(hObj->getProperty("confidence")) : 0.9f;
 
-                    frameCount++;
-                    const now = performance.now();
-                    if (now - lastFpsTime >= 1000) {
-                        currentFps = Math.round((frameCount * 1000) / (now - lastFpsTime));
-                        frameCount = 0;
-                        lastFpsTime = now;
+            if (auto* palmObj = hObj->getProperty("palm").getDynamicObject())
+            {
+                palmX = juce::jlimit(0.0f, 1.0f, static_cast<float>(palmObj->getProperty("x")));
+                palmY = juce::jlimit(0.0f, 1.0f, static_cast<float>(palmObj->getProperty("y")));
+                palmZ = juce::jlimit(0.0f, 1.0f, static_cast<float>(palmObj->getProperty("z")));
+            }
+
+            if (hObj->hasProperty("fist"))
+                fistOut = juce::jlimit(0.0f, 1.0f, static_cast<float>(hObj->getProperty("fist")));
+            if (hObj->hasProperty("tilt"))
+                tiltOut = juce::jlimit(0.0f, 1.0f, static_cast<float>(hObj->getProperty("tilt")));
+
+            if (const auto* fArr = hObj->getProperty("finger_flex").getArray())
+            {
+                for (int i = 0; i < juce::jmin(5, fArr->size()); ++i)
+                    flexOut[static_cast<size_t>(i)] = juce::jlimit(0.0f, 1.0f, static_cast<float>((*fArr)[i]));
+            }
+
+            if (const auto* lArr = hObj->getProperty("landmarks").getArray())
+            {
+                const int nPts = juce::jmin(21, lArr->size());
+                for (int i = 0; i < nPts; ++i)
+                {
+                    const auto& pVar = (*lArr)[i];
+                    if (pVar.isArray() && pVar.size() >= 2)
+                    {
+                        landmarksOut[static_cast<size_t>(i)].x = juce::jlimit(0.0f, 1.0f, static_cast<float>(pVar[0]));
+                        landmarksOut[static_cast<size_t>(i)].y = juce::jlimit(0.0f, 1.0f, static_cast<float>(pVar[1]));
+                        if (pVar.size() >= 3)
+                            landmarksOut[static_cast<size_t>(i)].z = static_cast<float>(pVar[2]);
                     }
+                }
+            }
 
-                    const handsOut = [];
-                    if (res.landmarks && res.landmarks.length > 0) {
-                        for (let h = 0; h < res.landmarks.length; h++) {
-                            const lm = res.landmarks[h];
-                            let side = "Right";
-                            if (res.handednesses && res.handednesses[h] && res.handednesses[h][0]) {
-                                // L'immagine e gia specchiata (mirror selfie): MediaPipe inverte Left/Right sulle immagini specchiate
-                                const rawLabel = res.handednesses[h][0].categoryName;
-                                side = (rawLabel === "Left") ? "Right" : "Left";
+            if (const auto* pArr = hObj->getProperty("pinches").getArray())
+            {
+                for (int i = 0; i < juce::jmin(4, pArr->size()); ++i)
+                    pinchValsOut[static_cast<size_t>(i)] = juce::jlimit(0.0f, 1.0f, static_cast<float>((*pArr)[i]));
+            }
+
+            const auto* pActArr = hObj->getProperty("pinch_active").getArray();
+            const auto* pVelArr = hObj->getProperty("pinch_vel").getArray();
+
+            for (size_t i = 0; i < 4; ++i)
+            {
+                const bool isAct = (pActArr != nullptr && static_cast<int>(i) < pActArr->size())
+                    ? static_cast<bool>((*pActArr)[static_cast<int>(i)])
+                    : (pinchValsOut[i] >= 0.85f);
+                const float vel = (pVelArr != nullptr && static_cast<int>(i) < pVelArr->size())
+                    ? juce::jlimit(0.35f, 1.0f, static_cast<float>((*pVelArr)[static_cast<int>(i)]))
+                    : 0.85f;
+
+                pinchActiveOut[i] = isAct;
+                pinchVelOut[i] = vel;
+
+                if (trigOn && isAct && !prevPinchActive[i])
+                {
+                    pinchTriggerOut[i] = true;
+                    PinchEvent ev { static_cast<int>(i), vel, isSecondarySlot };
+                    pendingPinchEvents.push_back(ev);
+                    newlyTriggeredPinches.push_back(ev);
+                }
+                prevPinchActive[i] = isAct;
+            }
+        };
+
+        populateHandSlot(rightObj,
+                         currentState.hasHand, currentState.dxConfidence, currentState.handedness, "Right",
+                         currentState.landmarks,
+                         currentState.palmX, currentState.palmY, currentState.palmZ,
+                         currentState.fist, currentState.handTilt,
+                         currentState.fingerFlex, currentState.pinches,
+                         currentState.pinchActive, currentState.pinchTrigger, currentState.pinchVelocity,
+                         prevPinchActiveState, false);
+
+        populateHandSlot(leftObj,
+                         currentState.hasSecondaryHand, currentState.sxConfidence, currentState.secondaryHandedness, "Left",
+                         currentState.secondaryLandmarks,
+                         currentState.secondaryPalmX, currentState.secondaryPalmY, currentState.secondaryPalmZ,
+                         currentState.secondaryFist, currentState.secondaryHandTilt,
+                         currentState.secondaryFingerFlex, currentState.secondaryPinches,
+                         currentState.secondaryPinchActive, currentState.secondaryPinchTrigger, currentState.secondaryPinchVelocity,
+                         prevSecondaryPinchActiveState, true);
+
+        currentState.extraHands.clear();
+        if (const auto* exHandsArr = obj->getProperty("extra_hands").getArray())
+        {
+            for (const auto& ehv : *exHandsArr)
+            {
+                if (auto* ehObj = ehv.getDynamicObject())
+                {
+                    ExtraHandOverlay ex;
+                    ex.handedness = ehObj->getProperty("handedness").toString();
+                    ex.confidence = ehObj->hasProperty("confidence")
+                        ? juce::jlimit(0.0f, 1.0f, static_cast<float>(ehObj->getProperty("confidence")))
+                        : 0.85f;
+                    if (auto* pObj = ehObj->getProperty("palm").getDynamicObject())
+                    {
+                        ex.palmX = juce::jlimit(0.0f, 1.0f, static_cast<float>(pObj->getProperty("x")));
+                        ex.palmY = juce::jlimit(0.0f, 1.0f, static_cast<float>(pObj->getProperty("y")));
+                    }
+                    if (const auto* lArr = ehObj->getProperty("landmarks").getArray())
+                    {
+                        const int nPts = juce::jmin(21, lArr->size());
+                        for (int li = 0; li < nPts; ++li)
+                        {
+                            const auto& pVar = (*lArr)[li];
+                            if (pVar.isArray() && pVar.size() >= 2)
+                            {
+                                ex.landmarks[static_cast<size_t>(li)].x = juce::jlimit(0.0f, 1.0f, static_cast<float>(pVar[0]));
+                                ex.landmarks[static_cast<size_t>(li)].y = juce::jlimit(0.0f, 1.0f, static_cast<float>(pVar[1]));
+                                if (pVar.size() >= 3)
+                                    ex.landmarks[static_cast<size_t>(li)].z = static_cast<float>(pVar[2]);
                             }
-
-                            const wrist = lm[0];
-                            const midMcp = lm[9];
-                            const palmScale = Math.max(0.04, dist3D(wrist, midMcp));
-                            const palmX = Math.max(0, Math.min(1, (wrist.x + midMcp.x) * 0.5));
-                            const palmY = Math.max(0, Math.min(1, 1.0 - (wrist.y + midMcp.y) * 0.5));
-                            const palmZ = Math.max(0, Math.min(1, (palmScale - 0.08) / 0.22));
-
-                            // Angolo rotazione palmo (0.0 = sinistra, 0.5 = verticale, 1.0 = destra)
-                            const ang = Math.atan2(midMcp.x - wrist.x, wrist.y - midMcp.y);
-                            const tilt = Math.max(0, Math.min(1, 0.5 + (ang / 1.4)));
-
-                            // Flessione individuale delle 5 dita (3 falangi ciascuna): [Pollice, Indice, Medio, Anulare, Mignolo]
-                            const tipIds = [4, 8, 12, 16, 20];
-                            const mcpIds = [2, 5, 9, 13, 17];
-                            const fingerFlex = [];
-                            for (let f = 0; f < 5; f++) {
-                                const dTip = dist3D(wrist, lm[tipIds[f]]);
-                                const dMcp = Math.max(0.03, dist3D(wrist, lm[mcpIds[f]]));
-                                const ratio = dTip / dMcp;
-                                const flex = (f === 0)
-                                    ? Math.max(0, Math.min(1, (1.55 - ratio) / 0.55))
-                                    : Math.max(0, Math.min(1, (1.88 - ratio) / 0.90));
-                                fingerFlex.push(flex);
-                            }
-
-                            const fist = (fingerFlex[1] + fingerFlex[2] + fingerFlex[3] + fingerFlex[4]) * 0.25;
-
-                            // 4 Pinch tra punta pollice [4] e punte [8, 12, 16, 20]
-                            const thumbTip = lm[4];
-                            const pinches = [8, 12, 16, 20].map(tIdx => {
-                                const d = dist3D(thumbTip, lm[tIdx]) / palmScale;
-                                return Math.max(0, Math.min(1, (0.45 - d) / 0.24));
-                            });
-
-                            handsOut.push({
-                                handedness: side,
-                                x: palmX,
-                                y: palmY,
-                                z: palmZ,
-                                fist: fist,
-                                tilt: tilt,
-                                fingerFlex: fingerFlex,
-                                pinches: pinches,
-                                landmarks: lm.map(p => [p.x, p.y, p.z || 0])
-                            });
                         }
                     }
-
-                    await fetch("/data", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ fps: currentFps, hands: handsOut })
-                    });
-                } else {
-                    await new Promise(r => setTimeout(r, 16));
+                    currentState.extraHands.push_back(std::move(ex));
                 }
-            } else {
-                await new Promise(r => setTimeout(r, 40));
             }
-        } catch (err) {
-            await new Promise(r => setTimeout(r, 80));
+        }
+
+        // 2. PARSING VOLTO: Sopracciglia DX/SX, Occhi DX/SX, Sorriso, Baffi
+        currentFaceState.faceReady = fReady;
+        currentFaceState.lastTimestamp = nowMs;
+
+        if (auto* faceObj = obj->getProperty("face").getDynamicObject())
+        {
+            const bool detected = static_cast<bool>(faceObj->getProperty("detected"));
+            currentFaceState.detected = detected;
+
+            if (!detected)
+            {
+                currentFaceState.hasOverlay = false;
+                prevFaceTriggerState.fill(false);
+            }
+            else
+            {
+                if (auto* br = faceObj->getProperty("brows").getDynamicObject())
+                {
+                    currentFaceState.browDxLift   = juce::jlimit(0.0f, 1.0f, static_cast<float>(br->getProperty("dx_lift")));
+                    currentFaceState.browDxFurrow = juce::jlimit(0.0f, 1.0f, static_cast<float>(br->getProperty("dx_furrow")));
+                    currentFaceState.browSxLift   = juce::jlimit(0.0f, 1.0f, static_cast<float>(br->getProperty("sx_lift")));
+                    currentFaceState.browSxFurrow = juce::jlimit(0.0f, 1.0f, static_cast<float>(br->getProperty("sx_furrow")));
+                    currentFaceState.browsTilt    = juce::jlimit(0.0f, 1.0f, static_cast<float>(br->getProperty("tilt")));
+                }
+
+                if (auto* ey = faceObj->getProperty("eyes").getDynamicObject())
+                {
+                    currentFaceState.eyeDxOpen  = juce::jlimit(0.0f, 1.0f, static_cast<float>(ey->getProperty("dx_open")));
+                    currentFaceState.eyeDxBlink = juce::jlimit(0.0f, 1.0f, static_cast<float>(ey->getProperty("dx_blink")));
+                    currentFaceState.eyeSxOpen  = juce::jlimit(0.0f, 1.0f, static_cast<float>(ey->getProperty("sx_open")));
+                    currentFaceState.eyeSxBlink = juce::jlimit(0.0f, 1.0f, static_cast<float>(ey->getProperty("sx_blink")));
+                    currentFaceState.gazeX      = juce::jlimit(0.0f, 1.0f, static_cast<float>(ey->getProperty("gaze_x")));
+                    currentFaceState.gazeY      = juce::jlimit(0.0f, 1.0f, static_cast<float>(ey->getProperty("gaze_y")));
+                    currentFaceState.eyesWide   = juce::jlimit(0.0f, 1.0f, static_cast<float>(ey->getProperty("wide")));
+                }
+
+                if (auto* sm = faceObj->getProperty("smile").getDynamicObject())
+                {
+                    currentFaceState.smileAmount = juce::jlimit(0.0f, 1.0f, static_cast<float>(sm->getProperty("amount")));
+                    currentFaceState.smileWidth  = juce::jlimit(0.0f, 1.0f, static_cast<float>(sm->getProperty("width")));
+                    currentFaceState.mouthOpen   = juce::jlimit(0.0f, 1.0f, static_cast<float>(sm->getProperty("mouth_open")));
+                    currentFaceState.smileDx     = juce::jlimit(0.0f, 1.0f, static_cast<float>(sm->getProperty("dx")));
+                    currentFaceState.smileSx     = juce::jlimit(0.0f, 1.0f, static_cast<float>(sm->getProperty("sx")));
+                }
+
+                if (auto* mf = faceObj->getProperty("mustache").getDynamicObject())
+                {
+                    currentFaceState.baffiCurl   = juce::jlimit(0.0f, 1.0f, static_cast<float>(mf->getProperty("curl")));
+                    currentFaceState.baffiWiggle = juce::jlimit(0.0f, 1.0f, static_cast<float>(mf->getProperty("wiggle")));
+                    currentFaceState.baffiDx     = juce::jlimit(0.0f, 1.0f, static_cast<float>(mf->getProperty("dx")));
+                    currentFaceState.baffiSx     = juce::jlimit(0.0f, 1.0f, static_cast<float>(mf->getProperty("sx")));
+                }
+
+                if (auto* ov = faceObj->getProperty("overlay").getDynamicObject())
+                {
+                    currentFaceState.hasOverlay = true;
+                    fillPointArray(ov->getProperty("brow_dx"),  currentFaceState.browDxPts.data(),  currentFaceState.browDxPts.size());
+                    fillPointArray(ov->getProperty("brow_sx"),  currentFaceState.browSxPts.data(),  currentFaceState.browSxPts.size());
+                    fillPointArray(ov->getProperty("eye_dx"),   currentFaceState.eyeDxPts.data(),   currentFaceState.eyeDxPts.size());
+                    fillPointArray(ov->getProperty("eye_sx"),   currentFaceState.eyeSxPts.data(),   currentFaceState.eyeSxPts.size());
+                    fillPointArray(ov->getProperty("mouth"),    currentFaceState.mouthPts.data(),    currentFaceState.mouthPts.size());
+                    fillPointArray(ov->getProperty("mustache"), currentFaceState.mustachePts.data(), currentFaceState.mustachePts.size());
+
+                    auto readSinglePt = [](const juce::var& v, FacePoint& p)
+                    {
+                        if (v.isArray() && v.size() >= 2)
+                        {
+                            p.x = juce::jlimit(0.0f, 1.0f, static_cast<float>(v[0]));
+                            p.y = juce::jlimit(0.0f, 1.0f, static_cast<float>(v[1]));
+                        }
+                    };
+                    readSinglePt(ov->getProperty("iris_dx"),   currentFaceState.irisDx);
+                    readSinglePt(ov->getProperty("iris_sx"),   currentFaceState.irisSx);
+                    readSinglePt(ov->getProperty("subnasale"), currentFaceState.subnasale);
+                }
+
+                if (auto* tr = faceObj->getProperty("triggers").getDynamicObject())
+                {
+                    auto handleFaceTrig = [&](size_t idx, const char* key, bool& stateField,
+                                              const char* nodeId, const char* pinId, int subVoice)
+                    {
+                        const bool active = static_cast<bool>(tr->getProperty(key));
+                        stateField = active;
+                        if (active && !prevFaceTriggerState[idx])
+                        {
+                            VisionTriggerEvent ev { nodeId, pinId, subVoice, 0.85f };
+                            pendingVisionEvents.push_back(ev);
+                            newlyTriggeredVision.push_back(ev);
+                        }
+                        prevFaceTriggerState[idx] = active;
+                    };
+
+                    handleFaceTrig(0,  "brow_dx_raise",     currentFaceState.trigBrowDxRaise,     "hw-brows",    "trigger:brow_dx_raise",     0);
+                    handleFaceTrig(1,  "brow_dx_furrow",    currentFaceState.trigBrowDxFurrow,    "hw-brows",    "trigger:brow_dx_furrow",    1);
+                    handleFaceTrig(2,  "brow_sx_raise",     currentFaceState.trigBrowSxRaise,     "hw-brows",    "trigger:brow_sx_raise",     2);
+                    handleFaceTrig(3,  "brow_sx_furrow",    currentFaceState.trigBrowSxFurrow,    "hw-brows",    "trigger:brow_sx_furrow",    3);
+                    handleFaceTrig(4,  "brows_both",        currentFaceState.trigBrowsBoth,       "hw-brows",    "trigger:brows_both",        4);
+                    handleFaceTrig(5,  "eye_dx_blink",      currentFaceState.trigEyeDxBlink,      "hw-eyes",     "trigger:eye_dx_blink",      0);
+                    handleFaceTrig(6,  "eye_sx_blink",      currentFaceState.trigEyeSxBlink,      "hw-eyes",     "trigger:eye_sx_blink",      1);
+                    handleFaceTrig(7,  "eyes_double_blink", currentFaceState.trigEyesDoubleBlink, "hw-eyes",     "trigger:eyes_double_blink", 2);
+                    handleFaceTrig(8,  "smile_snap",        currentFaceState.trigSmileSnap,       "hw-smile",    "trigger:smile_snap",        0);
+                    handleFaceTrig(9,  "mouth_pop",         currentFaceState.trigMouthPop,        "hw-smile",    "trigger:mouth_pop",         1);
+                    handleFaceTrig(10, "baffi_twitch",      currentFaceState.trigBaffiTwitch,     "hw-mustache", "trigger:baffi_twitch",      0);
+                    handleFaceTrig(11, "baffi_dx_snap",     currentFaceState.trigBaffiDxSnap,     "hw-mustache", "trigger:baffi_dx_snap",     1);
+                    handleFaceTrig(12, "baffi_sx_snap",     currentFaceState.trigBaffiSxSnap,     "hw-mustache", "trigger:baffi_sx_snap",     2);
+                }
+            }
+        }
+
+        // 3. PARSING CORPO INTERO (PoseLandmarker 33 -> 17 giunti canonici DX/SX + arti + corpi extra)
+        currentBodyState.bodyReady = pReady;
+        currentBodyState.lastTimestamp = nowMs;
+        currentBodyState.extraPoses.clear();
+
+        if (auto* poseObj = obj->getProperty("pose").getDynamicObject())
+        {
+            const bool pDet = static_cast<bool>(poseObj->getProperty("detected"));
+            currentBodyState.detected = pDet;
+            if (pDet)
+            {
+                if (auto* core = poseObj->getProperty("core").getDynamicObject())
+                {
+                    currentBodyState.bodyX     = juce::jlimit(0.0f, 1.0f, static_cast<float>(core->getProperty("body_x")));
+                    currentBodyState.bodyY     = juce::jlimit(0.0f, 1.0f, static_cast<float>(core->getProperty("body_y")));
+                    currentBodyState.bodyZ     = juce::jlimit(0.0f, 1.0f, static_cast<float>(core->getProperty("body_z")));
+                    currentBodyState.headX     = juce::jlimit(0.0f, 1.0f, static_cast<float>(core->getProperty("head_x")));
+                    currentBodyState.headY     = juce::jlimit(0.0f, 1.0f, static_cast<float>(core->getProperty("head_y")));
+                    currentBodyState.torsoLean = juce::jlimit(0.0f, 1.0f, static_cast<float>(core->getProperty("torso_lean")));
+                }
+
+                auto readArm = [](const juce::DynamicObject* aObj, float& wx, float& wy, float& ex, float& ey,
+                                  float& bend, float& raise, float& vis)
+                {
+                    if (aObj == nullptr) return;
+                    wx    = juce::jlimit(0.0f, 1.0f, static_cast<float>(aObj->getProperty("x")));
+                    wy    = juce::jlimit(0.0f, 1.0f, static_cast<float>(aObj->getProperty("y")));
+                    ex    = juce::jlimit(0.0f, 1.0f, static_cast<float>(aObj->getProperty("elbow_x")));
+                    ey    = juce::jlimit(0.0f, 1.0f, static_cast<float>(aObj->getProperty("elbow_y")));
+                    bend  = juce::jlimit(0.0f, 1.0f, static_cast<float>(aObj->getProperty("bend")));
+                    raise = juce::jlimit(0.0f, 1.0f, static_cast<float>(aObj->getProperty("raise")));
+                    vis   = juce::jlimit(0.0f, 1.0f, static_cast<float>(aObj->getProperty("vis")));
+                };
+
+                readArm(poseObj->getProperty("arm_dx").getDynamicObject(),
+                        currentBodyState.armDxX, currentBodyState.armDxY,
+                        currentBodyState.elbowDxX, currentBodyState.elbowDxY,
+                        currentBodyState.armDxBend, currentBodyState.armDxRaise, currentBodyState.armDxVis);
+
+                readArm(poseObj->getProperty("arm_sx").getDynamicObject(),
+                        currentBodyState.armSxX, currentBodyState.armSxY,
+                        currentBodyState.elbowSxX, currentBodyState.elbowSxY,
+                        currentBodyState.armSxBend, currentBodyState.armSxRaise, currentBodyState.armSxVis);
+
+                auto readLeg = [](const juce::DynamicObject* lObj, float& hipY, float& kx, float& ky,
+                                  float& ax, float& ay, float& vis)
+                {
+                    if (lObj == nullptr) return;
+                    hipY = juce::jlimit(0.0f, 1.0f, static_cast<float>(lObj->getProperty("hip_y")));
+                    kx   = juce::jlimit(0.0f, 1.0f, static_cast<float>(lObj->getProperty("knee_x")));
+                    ky   = juce::jlimit(0.0f, 1.0f, static_cast<float>(lObj->getProperty("knee_y")));
+                    ax   = juce::jlimit(0.0f, 1.0f, static_cast<float>(lObj->getProperty("ankle_x")));
+                    ay   = juce::jlimit(0.0f, 1.0f, static_cast<float>(lObj->getProperty("ankle_y")));
+                    vis  = juce::jlimit(0.0f, 1.0f, static_cast<float>(lObj->getProperty("vis")));
+                };
+
+                readLeg(poseObj->getProperty("leg_dx").getDynamicObject(),
+                        currentBodyState.hipDxY, currentBodyState.kneeDxX, currentBodyState.kneeDxY,
+                        currentBodyState.ankleDxX, currentBodyState.ankleDxY, currentBodyState.legDxVis);
+
+                readLeg(poseObj->getProperty("leg_sx").getDynamicObject(),
+                        currentBodyState.hipSxY, currentBodyState.kneeSxX, currentBodyState.kneeSxY,
+                        currentBodyState.ankleSxX, currentBodyState.ankleSxY, currentBodyState.legSxVis);
+
+                if (const auto* jArr = poseObj->getProperty("joints").getArray())
+                {
+                    const size_t nJ = juce::jmin(currentBodyState.joints.size(), static_cast<size_t>(jArr->size()));
+                    for (size_t ji = 0; ji < nJ; ++ji)
+                    {
+                        const auto& pt = (*jArr)[static_cast<int>(ji)];
+                        if (pt.isArray() && pt.size() >= 2)
+                        {
+                            currentBodyState.joints[ji].x = juce::jlimit(0.0f, 1.0f, static_cast<float>(pt[0]));
+                            currentBodyState.joints[ji].y = juce::jlimit(0.0f, 1.0f, static_cast<float>(pt[1]));
+                            currentBodyState.jointVis[ji] = (pt.size() >= 3)
+                                ? juce::jlimit(0.0f, 1.0f, static_cast<float>(pt[2]))
+                                : 0.8f;
+                        }
+                    }
+                }
+
+                if (const auto* epArr = poseObj->getProperty("extra_poses").getArray())
+                {
+                    for (const auto& epv : *epArr)
+                    {
+                        if (const auto* ejArr = epv.getArray())
+                        {
+                            BodyTrackingState::ExtraPoseOverlay ep;
+                            const size_t nJ = juce::jmin(ep.joints.size(), static_cast<size_t>(ejArr->size()));
+                            for (size_t ji = 0; ji < nJ; ++ji)
+                            {
+                                const auto& pt = (*ejArr)[static_cast<int>(ji)];
+                                if (pt.isArray() && pt.size() >= 2)
+                                {
+                                    ep.joints[ji].x = juce::jlimit(0.0f, 1.0f, static_cast<float>(pt[0]));
+                                    ep.joints[ji].y = juce::jlimit(0.0f, 1.0f, static_cast<float>(pt[1]));
+                                    ep.jointVis[ji] = (pt.size() >= 3)
+                                        ? juce::jlimit(0.0f, 1.0f, static_cast<float>(pt[2]))
+                                        : 0.7f;
+                                }
+                            }
+                            currentBodyState.extraPoses.push_back(std::move(ep));
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. PARSING GESTURE CATEGORIZZATE (Mani DX/SX, Volto/Testa, Corpo, Social Multi-Persona)
+        currentGestureState.lastTimestamp = nowMs;
+        currentGestureState.touchLinks.clear();
+        if (auto* gObj = obj->getProperty("gestures").getDynamicObject())
+        {
+            if (gObj->hasProperty("dx_conf"))         currentGestureState.gDxConf       = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("dx_conf")));
+            if (gObj->hasProperty("sx_conf"))         currentGestureState.gSxConf       = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("sx_conf")));
+            if (gObj->hasProperty("hands_speed"))     currentGestureState.gHandsSpeed   = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("hands_speed")));
+            if (gObj->hasProperty("head_tilt"))       currentGestureState.gfHeadTilt    = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("head_tilt")));
+            if (gObj->hasProperty("head_yaw"))        currentGestureState.gfHeadYaw     = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("head_yaw")));
+            if (gObj->hasProperty("head_pitch"))      currentGestureState.gfHeadPitch   = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("head_pitch")));
+            if (gObj->hasProperty("lean_x"))          currentGestureState.gbLeanX       = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("lean_x")));
+            if (gObj->hasProperty("energy"))          currentGestureState.gbEnergy      = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("energy")));
+            if (gObj->hasProperty("sc_hands_dist"))   currentGestureState.scHandsDist   = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("sc_hands_dist")));
+            if (gObj->hasProperty("sc_people_dist"))  currentGestureState.scPeopleDist  = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("sc_people_dist")));
+            if (gObj->hasProperty("sc_people_count")) currentGestureState.scPeopleCount = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("sc_people_count")));
+
+            if (const auto* tlArr = gObj->getProperty("touch_links").getArray())
+            {
+                for (const auto& tlv : *tlArr)
+                {
+                    if (const auto* tArr = tlv.getArray())
+                    {
+                        if (tArr->size() >= 5)
+                        {
+                            TouchLink tl;
+                            tl.x1 = juce::jlimit(0.0f, 1.0f, static_cast<float>((*tArr)[0]));
+                            tl.y1 = juce::jlimit(0.0f, 1.0f, static_cast<float>((*tArr)[1]));
+                            tl.x2 = juce::jlimit(0.0f, 1.0f, static_cast<float>((*tArr)[2]));
+                            tl.y2 = juce::jlimit(0.0f, 1.0f, static_cast<float>((*tArr)[3]));
+                            tl.kind = (*tArr)[4].toString();
+                            currentGestureState.touchLinks.push_back(std::move(tl));
+                        }
+                    }
+                }
+            }
+
+            if (auto* gTr = gObj->getProperty("triggers").getDynamicObject())
+            {
+                const auto& specs = getGestureTriggerSpecs();
+                for (size_t gi = 0; gi < specs.size(); ++gi)
+                {
+                    const bool active = static_cast<bool>(gTr->getProperty(specs[gi].jsonKey));
+                    currentGestureState.activeTriggers[gi] = active;
+                    if (active && !prevGestureTriggerState[gi])
+                    {
+                        currentGestureState.lastTriggerMs[gi] = nowMs;
+                        VisionTriggerEvent ev { specs[gi].sourceNodeId, specs[gi].pinId, specs[gi].subVoice, 0.88f };
+                        pendingVisionEvents.push_back(ev);
+                        newlyTriggeredVision.push_back(ev);
+                    }
+                    prevGestureTriggerState[gi] = active;
+                }
+            }
         }
     }
-})();
-</script>
-</body>
-</html>)HTML";
-    return s;
-}
 
-// =============================================================================
-// Web App HTML5 Minimale per Smartphone (Solo Videocamera Remota -> Analisi su PC)
-// Ottimizzata specificamente per Samsung Galaxy S22 Ultra e tutti gli smartphone Android/iOS
-// =============================================================================
-juce::String MiMOEyeServer::getEmbeddedWebAppHtml(int httpPortNumber)
-{
-    juce::ignoreUnused(httpPortNumber);
-    juce::String s;
-    s << R"HTML(<!DOCTYPE html>
-<html lang="it">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>MiMO Eye Camera</title>
-    <style>
-        :root {
-            --bg-dark: #080c14;
-            --card-bg: #121824;
-            --card-border: #232d40;
-            --cyan-pastel: #67e8f9;
-            --sage-pastel: #86efac;
-            --peach-pastel: #fca5a5;
-            --ochre-pastel: #fde047;
-            --text-main: #f8fafc;
-            --text-muted: #94a3b8;
-        }
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-            user-select: none;
-            -webkit-user-select: none;
-            -webkit-tap-highlight-color: transparent;
-        }
-        html, body {
-            width: 100vw;
-            height: 100dvh;
-            min-height: -webkit-fill-available;
-            max-height: 100dvh;
-            overflow: hidden;
-            position: fixed;
-            inset: 0;
-            background-color: var(--bg-dark);
-            color: var(--text-main);
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            padding-top: max(10px, env(safe-area-inset-top));
-            padding-bottom: max(14px, env(safe-area-inset-bottom));
-            padding-left: max(14px, env(safe-area-inset-left));
-            padding-right: max(14px, env(safe-area-inset-right));
-        }
-        header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 12px 16px;
-            background: rgba(18, 24, 36, 0.94);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
-            border-radius: 18px;
-            border: 1px solid var(--card-border);
-            z-index: 20;
-            margin-bottom: 10px;
-        }
-        .brand {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            font-weight: 800;
-            font-size: 1.05rem;
-            letter-spacing: -0.3px;
-            color: var(--text-main);
-        }
-        .brand-dot {
-            width: 9px;
-            height: 9px;
-            border-radius: 50%;
-            background: var(--cyan-pastel);
-            box-shadow: 0 0 10px var(--cyan-pastel);
-        }
-        .status-pill {
-            display: flex;
-            align-items: center;
-            gap: 7px;
-            padding: 6px 14px;
-            border-radius: 999px;
-            font-size: 0.78rem;
-            font-weight: 700;
-            background: rgba(253, 224, 71, 0.14);
-            color: var(--ochre-pastel);
-            border: 1px solid rgba(253, 224, 71, 0.35);
-            transition: all 0.25s ease;
-        }
-        .status-pill.connected {
-            background: rgba(134, 239, 172, 0.16);
-            color: var(--sage-pastel);
-            border-color: rgba(134, 239, 172, 0.45);
-        }
-        .status-pill.paused {
-            background: rgba(252, 165, 165, 0.16);
-            color: var(--peach-pastel);
-            border-color: rgba(252, 165, 165, 0.45);
-        }
-        .view-container {
-            position: relative;
-            flex: 1;
-            width: 100%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            overflow: hidden;
-            border-radius: 20px;
-            background: #04060a;
-            border: 1px solid var(--card-border);
-        }
-        #webcam {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            border-radius: 20px;
-            transition: opacity 0.25s ease;
-        }
-        #webcam.mirror {
-            transform: scaleX(-1);
-        }
-        #webcam.hidden {
-            opacity: 0;
-            pointer-events: none;
-        }
-        /* Mirino geometrico minimale al centro della camera */
-        .reticle {
-            position: absolute;
-            width: 120px;
-            height: 120px;
-            border: 1.5px dashed rgba(103, 232, 249, 0.35);
-            border-radius: 24px;
-            pointer-events: none;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .reticle::after {
-            content: "";
-            width: 6px;
-            height: 6px;
-            border-radius: 50%;
-            background: var(--cyan-pastel);
-            opacity: 0.6;
-        }
-        /* Overlay iniziale di richiesta permessi & stato disattivato */
-        .overlay-card {
-            position: absolute;
-            inset: 0;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 14px;
-            padding: 24px;
-            text-align: center;
-            background: rgba(8, 12, 20, 0.94);
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
-            border-radius: 20px;
-            z-index: 15;
-            transition: opacity 0.25s ease;
-        }
-        .overlay-card.hidden {
-            display: none;
-        }
-        .overlay-icon {
-            font-size: 2.8rem;
-            margin-bottom: 2px;
-        }
-        .overlay-title {
-            font-size: 1.25rem;
-            font-weight: 800;
-            color: var(--text-main);
-            letter-spacing: -0.2px;
-        }
-        .overlay-desc {
-            font-size: 0.88rem;
-            color: var(--text-muted);
-            max-width: 300px;
-            line-height: 1.45;
-        }
-        .btn-grant {
-            margin-top: 10px;
-            padding: 16px 28px;
-            border-radius: 16px;
-            border: 1.5px solid var(--cyan-pastel);
-            background: rgba(103, 232, 249, 0.18);
-            color: var(--cyan-pastel);
-            font-size: 1.05rem;
-            font-weight: 800;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            box-shadow: 0 4px 20px rgba(103, 232, 249, 0.15);
-            transition: all 0.15s ease;
-        }
-        .btn-grant:active {
-            transform: scale(0.97);
-            background: rgba(103, 232, 249, 0.28);
-        }
-        .https-alert {
-            margin-top: 10px;
-            padding: 10px 14px;
-            background: rgba(253, 224, 71, 0.12);
-            border: 1px solid rgba(253, 224, 71, 0.35);
-            color: var(--ochre-pastel);
-            border-radius: 12px;
-            font-size: 0.80rem;
-            line-height: 1.4;
-            max-width: 310px;
-        }
-        .https-btn {
-            display: inline-block;
-            margin-top: 8px;
-            padding: 7px 14px;
-            border-radius: 8px;
-            background: var(--ochre-pastel);
-            color: #000;
-            font-weight: 700;
-            text-decoration: none;
-            font-size: 0.80rem;
-        }
-        footer {
-            margin-top: 10px;
-            display: flex;
-            gap: 12px;
-            z-index: 20;
-        }
-        .btn-control {
-            flex: 1;
-            padding: 16px 20px;
-            border-radius: 16px;
-            border: 1.5px solid rgba(252, 165, 165, 0.45);
-            background: rgba(252, 165, 165, 0.16);
-            color: var(--peach-pastel);
-            font-size: 0.96rem;
-            font-weight: 700;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-            transition: all 0.15s ease;
-        }
-        .btn-control:active {
-            transform: scale(0.98);
-        }
-        .btn-control.activate-mode {
-            border-color: rgba(134, 239, 172, 0.45);
-            background: rgba(134, 239, 172, 0.18);
-            color: var(--sage-pastel);
-        }
-        .btn-rotate {
-            padding: 16px 20px;
-            border-radius: 16px;
-            border: 1.5px solid var(--card-border);
-            background: rgba(18, 24, 36, 0.94);
-            color: var(--text-main);
-            font-size: 0.96rem;
-            font-weight: 700;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 6px;
-            transition: all 0.15s ease;
-        }
-        .btn-rotate:active {
-            transform: scale(0.96);
-        }
-    </style>
-</head>
-<body>
-    <header>
-        <div class="brand">
-            <span class="brand-dot"></span>
-            <span>MiMO Eye</span>
-        </div>
-        <div class="status-pill" id="statusPill">
-            <span>●</span>
-            <span id="statusText">In connessione...</span>
-        </div>
-    </header>
+    if (onPinchTrigger)
+    {
+        for (const auto& ev : newlyTriggeredPinches)
+            onPinchTrigger(ev.fingerIndex, ev.velocity, ev.isSecondary);
+    }
 
-    <div class="view-container">
-        <video id="webcam" class="mirror hidden" playsinline autoplay muted></video>
-        <div class="reticle" id="reticle" style="display: none;"></div>
-
-        <!-- Schermata di avvio / Richiesta autorizzazione fotocamera Android -->
-        <div class="overlay-card" id="startOverlay">
-            <div class="overlay-icon">📸</div>
-            <div class="overlay-title" id="overlayTitle">Attiva Videocamera</div>
-            <div class="overlay-desc" id="overlayDesc">
-                Tocca il pulsante qui sotto per consentire l'accesso alla fotocamera. Il video viene trasmesso a MiMO Hub sul PC dove avviene il calcolo delle dita.
-            </div>
-            <button class="btn-grant" id="grantBtn">
-                <span>Consenti & Attiva</span>
-            </button>
-            <div class="https-alert" id="httpsNotice" style="display: none;">
-                <div>⚠️ Su Android la fotocamera richiede una connessione protetta HTTPS.</div>
-                <a class="https-btn" id="httpsRedirectBtn" href="#">Passa a HTTPS</a>
-            </div>
-        </div>
-    </div>
-
-    <footer>
-        <button class="btn-control" id="toggleCamBtn" style="display: none;">Disattiva Videocamera</button>
-        <button class="btn-rotate" id="flipCamBtn" style="display: none;" title="Ruota fotocamera">Gira ↺</button>
-    </footer>
-
-    <script>
-        const video = document.getElementById('webcam');
-        const reticle = document.getElementById('reticle');
-        const statusPill = document.getElementById('statusPill');
-        const statusText = document.getElementById('statusText');
-        const startOverlay = document.getElementById('startOverlay');
-        const overlayTitle = document.getElementById('overlayTitle');
-        const overlayDesc = document.getElementById('overlayDesc');
-        const grantBtn = document.getElementById('grantBtn');
-        const httpsNotice = document.getElementById('httpsNotice');
-        const httpsRedirectBtn = document.getElementById('httpsRedirectBtn');
-        const toggleCamBtn = document.getElementById('toggleCamBtn');
-        const flipCamBtn = document.getElementById('flipCamBtn');
-
-        const captureCanvas = document.createElement('canvas');
-        captureCanvas.width = 320;
-        captureCanvas.height = 240;
-        const captureCtx = captureCanvas.getContext('2d');
-
-        let cameraActive = false;
-        let isFacingUser = true;
-        let mediaStream = null;
-        let ws = null;
-        let inFlightPost = false;
-        let pcConnected = false;
-        let frameCount = 0;
-        let lastFpsCheck = Date.now();
-        let currentFps = 0;
-
-        // 1. Verifica Contesto di Sicurezza HTTPS per Android (Samsung Galaxy S22 Ultra, Chrome, Samsung Internet)
-        function checkSecureContextAndTunnel() {
-            const isSecure = (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1');
-            if (!isSecure) {
-                const pollTunnel = () => {
-                    fetch('/api/tunnel')
-                        .then(r => r.json())
-                        .then(data => {
-                            if (data && data.has_tunnel && data.https_url) {
-                                httpsRedirectBtn.href = data.https_url;
-                                httpsNotice.style.display = 'block';
-                                // Reindirizzamento istantaneo verso HTTPS certificato
-                                window.location.replace(data.https_url);
-                            } else {
-                                httpsNotice.style.display = 'block';
-                                httpsNotice.innerHTML = '<div>⚠️ La fotocamera richiede HTTPS sui dispositivi Android. Inquadra il QR Code sul PC con tunnel attivo o tocca qui sotto appena disponibile.</div>';
-                                setTimeout(pollTunnel, 1200);
-                            }
-                        })
-                        .catch(() => {
-                            setTimeout(pollTunnel, 1800);
-                        });
-                };
-                pollTunnel();
-            }
-        }
-        checkSecureContextAndTunnel();
-
-        // 2. Connessione WebSocket e Fallback HTTP
-        function connectWebSocket() {
-            try {
-                const proto = (location.protocol === 'https:') ? 'wss:' : 'ws:';
-                ws = new WebSocket(proto + '//' + location.host + '/ws');
-                ws.onopen = () => {
-                    pcConnected = true;
-                    updateUiState();
-                };
-                ws.onclose = () => {
-                    pcConnected = false;
-                    updateUiState();
-                    setTimeout(connectWebSocket, 2000);
-                };
-                ws.onerror = () => {
-                    try { ws.close(); } catch (e) {}
-                };
-            } catch (e) {}
-        }
-        connectWebSocket();
-
-        function updateUiState() {
-            if (!cameraActive) {
-                statusPill.className = 'status-pill paused';
-                statusText.textContent = 'Videocamera Disattivata';
-                toggleCamBtn.style.display = 'none';
-                flipCamBtn.style.display = 'none';
-                startOverlay.classList.remove('hidden');
-                reticle.style.display = 'none';
-                video.classList.add('hidden');
-            } else {
-                startOverlay.classList.add('hidden');
-                reticle.style.display = 'flex';
-                video.classList.remove('hidden');
-                toggleCamBtn.style.display = 'flex';
-                flipCamBtn.style.display = 'flex';
-                toggleCamBtn.className = 'btn-control';
-                toggleCamBtn.textContent = 'Disattiva Videocamera';
-
-                if (pcConnected) {
-                    statusPill.className = 'status-pill connected';
-                    statusText.textContent = 'Connesso a MiMO Hub • ' + (currentFps > 0 ? currentFps : 30) + ' FPS';
-                } else {
-                    statusPill.className = 'status-pill';
-                    statusText.textContent = 'In attesa del PC...';
-                }
-            }
-        }
-
-        function sendPayload(payload) {
-            if (ws && ws.readyState === WebSocket.OPEN) {
-                // Drop frame solo se il socket di rete e' congestionato (>64KB in coda, previene lag progressivo)
-                if (ws.bufferedAmount > 65536) {
-                    return;
-                }
-                ws.send(JSON.stringify(payload));
-                if (!pcConnected) {
-                    pcConnected = true;
-                    updateUiState();
-                }
-                return;
-            }
-            if (!inFlightPost) {
-                inFlightPost = true;
-                fetch('/data', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload),
-                    keepalive: true
-                }).then(r => {
-                    if (r.ok && !pcConnected) {
-                        pcConnected = true;
-                        updateUiState();
-                    }
-                    inFlightPost = false;
-                }).catch(() => {
-                    inFlightPost = false;
-                });
-            }
-        }
-
-        // Wrapper universale con supporto sia navigator.mediaDevices che legacy getUserMedia
-        function requestUniversalMedia(constraints) {
-            if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-                return navigator.mediaDevices.getUserMedia(constraints);
-            }
-            const legacyGUM = navigator.getUserMedia || navigator.webkitGetUserMedia || navigator.mozGetUserMedia || navigator.msGetUserMedia;
-            if (legacyGUM) {
-                return new Promise((resolve, reject) => {
-                    legacyGUM.call(navigator, constraints, resolve, reject);
-                });
-            }
-            return Promise.reject(new Error("SECURE_CONTEXT_REQUIRED"));
-        }
-
-        // 3. Richiesta Permessi e Avvio Fotocamera (Multi-Stage Graceful Fallback)
-        async function startCamera() {
-            try {
-                if (mediaStream) {
-                    mediaStream.getTracks().forEach(t => t.stop());
-                    mediaStream = null;
-                }
-
-                video.classList.toggle('mirror', isFacingUser);
-
-                let stream = null;
-                const facing = isFacingUser ? 'user' : 'environment';
-
-                // Tentativo 1: vincolo standard per smartphone Samsung
-                try {
-                    stream = await requestUniversalMedia({
-                        video: { facingMode: facing },
-                        audio: false
-                    });
-                } catch (err1) {
-                    // Tentativo 2: qualsiasi fotocamera video senza vincoli di orientamento
-                    try {
-                        stream = await requestUniversalMedia({
-                            video: true,
-                            audio: false
-                        });
-                    } catch (err2) {
-                        // Tentativo 3: vincoli di risoluzione ideale
-                        stream = await requestUniversalMedia({
-                            video: { width: { ideal: 640 }, height: { ideal: 480 } },
-                            audio: false
-                        });
-                    }
-                }
-
-                mediaStream = stream;
-                video.srcObject = mediaStream;
-                await video.play();
-
-                cameraActive = true;
-                updateUiState();
-                setTimeout(captureFrameTick, 50);
-            } catch (err) {
-                cameraActive = false;
-                updateUiState();
-                startOverlay.classList.remove('hidden');
-
-                if (err.message === "SECURE_CONTEXT_REQUIRED" || !window.isSecureContext) {
-                    overlayTitle.textContent = "Connessione HTTPS Richiesta";
-                    overlayDesc.textContent = "Android blocca l'accesso alla fotocamera sui siti HTTP locali. Apri l'indirizzo protetto HTTPS (lucchetto verde) generato dal QR Code sul PC.";
-                    httpsNotice.style.display = 'block';
-                    alert("Su Android la fotocamera richiede una connessione HTTPS sicura. Inquadra il QR Code aggiornato con il lucchetto HTTPS sul PC.");
-                } else if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
-                    overlayTitle.textContent = "Permesso Negato";
-                    overlayDesc.textContent = "L'autorizzazione fotocamera è stata bloccata. Tocca l'icona del lucchetto nella barra indirizzi del browser e imposta 'Fotocamera -> Consenti'.";
-                    alert("Permesso Negato dal telefono:\nApri le impostazioni del browser o tocca il lucchetto nella barra degli indirizzi e attiva l'accesso alla fotocamera.");
-                } else {
-                    overlayTitle.textContent = "Errore Fotocamera";
-                    overlayDesc.textContent = "Dettaglio: " + (err.name || "") + " " + (err.message || "");
-                    alert("Errore Fotocamera: " + (err.name || "Sconosciuto") + "\n" + (err.message || ""));
-                }
-            }
-        }
-
-        function stopCamera() {
-            cameraActive = false;
-            if (mediaStream) {
-                mediaStream.getTracks().forEach(t => t.stop());
-                mediaStream = null;
-            }
-            video.srcObject = null;
-            updateUiState();
-            sendPayload({ type: 'smartphone_frame', active: false });
-        }
-
-        // Il gesto dell'utente sul pulsante garantisce la richiesta permessi di sistema senza blocco
-        grantBtn.addEventListener('click', async () => {
-            const isSecure = (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1');
-            if (!isSecure) {
-                try {
-                    const r = await fetch('/api/tunnel');
-                    const d = await r.json();
-                    if (d && d.has_tunnel && d.https_url) {
-                        window.location.replace(d.https_url);
-                        return;
-                    }
-                } catch (e) {}
-            }
-            startCamera();
-        });
-
-        toggleCamBtn.addEventListener('click', () => {
-            if (cameraActive) {
-                stopCamera();
-            } else {
-                startCamera();
-            }
-        });
-
-        flipCamBtn.addEventListener('click', () => {
-            isFacingUser = !isFacingUser;
-            if (cameraActive) {
-                startCamera();
-            }
-        });
-
-        // 4. Streaming fluido a bassissima latenza (zero bufferbloat, scarta fotogrammi vecchi)
-        let isEncodingFrame = false;
-        function captureFrameTick() {
-            if (!cameraActive || !mediaStream || video.videoWidth === 0) {
-                setTimeout(captureFrameTick, 100);
-                return;
-            }
-
-            // Se la trasmissione di rete e' congestionata (>64KB in coda) o stiamo gia codificando, scarta il frame (mantiene latenza fissa ~35ms!)
-            if ((ws && ws.readyState === WebSocket.OPEN && ws.bufferedAmount > 65536) ||
-                (inFlightPost && (!ws || ws.readyState !== WebSocket.OPEN)) ||
-                isEncodingFrame) {
-                setTimeout(captureFrameTick, 25);
-                return;
-            }
-
-            isEncodingFrame = true;
-            try {
-                captureCtx.save();
-                if (isFacingUser) {
-                    captureCtx.translate(captureCanvas.width, 0);
-                    captureCtx.scale(-1, 1);
-                }
-                captureCtx.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
-                captureCtx.restore();
-
-                const jpegDataUrl = captureCanvas.toDataURL('image/jpeg', 0.45);
-                sendPayload({
-                    type: 'smartphone_frame',
-                    active: true,
-                    jpeg: jpegDataUrl
-                });
-
-                frameCount++;
-                const now = Date.now();
-                if (now - lastFpsCheck >= 1000) {
-                    currentFps = Math.round((frameCount * 1000) / (now - lastFpsCheck));
-                    frameCount = 0;
-                    lastFpsCheck = now;
-                    if (cameraActive && pcConnected) {
-                        statusText.textContent = 'Connesso a MiMO Hub • ' + currentFps + ' FPS';
-                    }
-                }
-            } catch (e) {}
-            isEncodingFrame = false;
-
-            setTimeout(captureFrameTick, 33); // ~30 FPS fluidi e sincronizzati
-        }
-
-        updateUiState();
-        captureFrameTick();
-    </script>
-</body>
-</html>)HTML";
-
-    return s;
+    if (onVisionTrigger)
+    {
+        for (const auto& ev : newlyTriggeredVision)
+            onVisionTrigger(ev.sourceNodeId, ev.triggerPinId, ev.subVoice, ev.velocity);
+    }
 }
 
 } // namespace mimo

@@ -1,5 +1,6 @@
 #include "CanvasContextMenu.h"
 #include "MainComponent.h"
+#include "PresetCatalog.h"
 #include "MiMOLookAndFeel.h"
 #include <algorithm>
 
@@ -26,21 +27,57 @@ namespace
 juce::PopupMenu CanvasContextMenu::buildInstrumentsSubMenu(MainComponent& comp, juce::Point<float> worldPos)
 {
     juce::PopupMenu m;
-
+    std::vector<juce::String> cats;
     for (const auto& item : comp.instrumentCatalog)
     {
-        addAction(m, item.name + " (" + item.engine + ")", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), item, worldPos]()
+        const juce::String cat = item.category.isNotEmpty() ? item.category : "Altro";
+        if (std::find(cats.begin(), cats.end(), cat) == cats.end())
+            cats.push_back(cat);
+    }
+
+    for (const auto& cat : cats)
+    {
+        juce::PopupMenu catMenu;
+        for (const auto& item : comp.instrumentCatalog)
         {
-            if (auto* c = safeComp.getComponent())
+            if ((item.category.isNotEmpty() ? item.category : "Altro") != cat)
+                continue;
+
+            addAction(catMenu, item.name + " (" + item.engine + ")", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), item, worldPos]()
             {
-                c->pushUndoSnapshot();
-                auto node = c->createInstrumentNodeFromCatalog(item, worldPos - juce::Point<float>{ 140.0f, 90.0f }, c->fxCounter++);
-                c->nodes.push_back(node);
-                c->selectSingleNode(node.id);
-                c->syncAudioRoutes();
-                c->repaint();
+                if (auto* c = safeComp.getComponent())
+                {
+                    c->pushUndoSnapshot();
+                    auto node = c->createInstrumentNodeFromCatalog(item, worldPos - juce::Point<float>{ 140.0f, 90.0f }, c->fxCounter++);
+                    c->nodes.push_back(node);
+                    c->selectSingleNode(node.id);
+                    c->syncAudioRoutes();
+                    c->repaint();
+                }
+            });
+
+            if (item.id == "ins-drum-analog")
+            {
+                juce::PopupMenu voicesMenu;
+                for (const auto& sv : PresetCatalog::getDrumSingleVoices())
+                {
+                    addAction(voicesMenu, sv.name + " (" + sv.engine + ")", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), sv, worldPos]()
+                    {
+                        if (auto* c = safeComp.getComponent())
+                        {
+                            c->pushUndoSnapshot();
+                            auto node = c->createInstrumentNodeFromCatalog(sv, worldPos - juce::Point<float>{ 115.0f, 65.0f }, c->fxCounter++);
+                            c->nodes.push_back(node);
+                            c->selectSingleNode(node.id);
+                            c->syncAudioRoutes();
+                            c->repaint();
+                        }
+                    });
+                }
+                catMenu.addSubMenu("Voci Singole Percussioni (8)", voicesMenu);
             }
-        });
+        }
+        m.addSubMenu(cat, catMenu);
     }
 
     return m;
@@ -95,27 +132,45 @@ juce::PopupMenu CanvasContextMenu::buildHardwareSubMenu(MainComponent& comp, juc
         }
     });
 
-    addAction(m, "Modulo Occhio 3D (Camera P2)", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), worldPos]()
+    auto addVisionMenuEntry = [&](const juce::String& label, const juce::String& modId)
     {
-        if (auto* c = safeComp.getComponent())
+        addAction(m, label, true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), worldPos, modId]()
         {
-            c->pushUndoSnapshot();
-            if (!c->isCameraInCanvas())
-                c->toggleCameraInCanvas();
-
-            for (auto& n : c->nodes)
+            if (auto* c = safeComp.getComponent())
             {
-                if (n.isIntegratedCamera || n.id == "hw-webcam" || n.id == "hw-eye")
+                c->pushUndoSnapshot();
+                const bool exists = std::any_of(c->nodes.begin(), c->nodes.end(), [&](const CanvasNode& n) {
+                    return (modId == "hw-eye") ? n.isHandVisionNode() : (n.id == modId);
+                });
+                if (!exists)
+                    c->toggleVisionModuleInCanvas(modId);
+
+                for (auto& n : c->nodes)
                 {
-                    n.pos = worldPos - n.size * 0.5f;
-                    n.targetPos = n.pos;
-                    n.isAnimatingPos = false;
-                    break;
+                    const bool match = (modId == "hw-eye") ? n.isHandVisionNode() : (n.id == modId);
+                    if (match)
+                    {
+                        n.pos = worldPos - n.size * 0.5f;
+                        n.targetPos = n.pos;
+                        n.isAnimatingPos = false;
+                        break;
+                    }
                 }
+                c->repaint();
             }
-            c->repaint();
-        }
-    });
+        });
+    };
+
+    addVisionMenuEntry("Modulo Mani AI (Destra / Sinistra P2)", "hw-eye");
+    addVisionMenuEntry("Modulo Sopracciglia AI (DX / SX)", "hw-brows");
+    addVisionMenuEntry("Modulo Occhi & Sguardo AI (DX / SX)", "hw-eyes");
+    addVisionMenuEntry("Modulo Sorriso AI (Intensita' & Bocca)", "hw-smile");
+    addVisionMenuEntry("Modulo Baffi AI (Arriccio & Guizzi)", "hw-mustache");
+    addVisionMenuEntry("Modulo Corpo Intero AI (Arti DX / SX, Busto)", "hw-body");
+    addVisionMenuEntry("Gesture Mani AI (Categorie Pose DX/SX ON/OFF)", "hw-gest-hands");
+    addVisionMenuEntry("Gesture Volto & Testa AI (Occhi, Cenni ON/OFF)", "hw-gest-face");
+    addVisionMenuEntry("Gesture Corpo & Sport AI (Pose, Salto ON/OFF)", "hw-gest-body");
+    addVisionMenuEntry("Gesture Social Multi-Persona (Tocco 2+ Persone)", "hw-gest-social");
 
     addAction(m, "Modulo Microfono Dinamico", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), worldPos]()
     {
@@ -135,6 +190,34 @@ juce::PopupMenu CanvasContextMenu::buildHardwareSubMenu(MainComponent& comp, juc
                     break;
                 }
             }
+            c->repaint();
+        }
+    });
+
+    addAction(m, "Tastiera MIDI USB (1 Ottava & Pitch CV)", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), worldPos]()
+    {
+        if (auto* c = safeComp.getComponent())
+        {
+            c->pushUndoSnapshot();
+            CatalogItem item { "hw-midi-keyboard", "Moduli", "Tastiera MIDI USB", "MIDI / CV", "Mini-Tastiera 1 Ottava & Pitch CV", MiMOLookAndFeel::crayonLilac, false, true, {} };
+            auto node = c->createInstrumentNodeFromCatalog(item, worldPos - juce::Point<float>{ 120.0f, 54.0f }, c->fxCounter++);
+            c->nodes.push_back(node);
+            c->selectSingleNode(node.id);
+            c->syncAudioRoutes();
+            c->repaint();
+        }
+    });
+
+    addAction(m, "Controller MIDI Macro (4 Fader CC)", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), worldPos]()
+    {
+        if (auto* c = safeComp.getComponent())
+        {
+            c->pushUndoSnapshot();
+            CatalogItem item { "hw-midi-controller", "Moduli", "Controller MIDI Macro", "MIDI CC", "4 Fader Macro CC per Modulazione CV", MiMOLookAndFeel::crayonPeach, false, true, {} };
+            auto node = c->createInstrumentNodeFromCatalog(item, worldPos - juce::Point<float>{ 105.0f, 62.0f }, c->fxCounter++);
+            c->nodes.push_back(node);
+            c->selectSingleNode(node.id);
+            c->syncAudioRoutes();
             c->repaint();
         }
     });
@@ -170,10 +253,10 @@ void CanvasContextMenu::showQuickAddMenu(MainComponent& comp, juce::Point<float>
     const auto worldPos = comp.screenToWorld(screenPos);
 
     juce::PopupMenu m;
-    m.addSubMenu("Strumenti Sonori", buildInstrumentsSubMenu(comp, worldPos));
-    m.addSubMenu("Effetti & Filtri", buildEffectsSubMenu(comp, worldPos));
-    m.addSubMenu("Moduli Hardware", buildHardwareSubMenu(comp, worldPos));
-    m.addSubMenu("Utility & Controllo", buildUtilitySubMenu(comp, worldPos));
+    m.addSubMenu("Moduli (Hardware)", buildHardwareSubMenu(comp, worldPos));
+    m.addSubMenu("Strumenti", buildInstrumentsSubMenu(comp, worldPos));
+    m.addSubMenu("Effetti", buildEffectsSubMenu(comp, worldPos));
+    m.addSubMenu("Buddy (Automi & Sequencer)", buildUtilitySubMenu(comp, worldPos));
 
     juce::PopupMenu::Options opt;
     opt = opt.withTargetScreenArea(juce::Rectangle<int>(static_cast<int>(screenPos.x), static_cast<int>(screenPos.y), 1, 1));
@@ -300,17 +383,6 @@ void CanvasContextMenu::showContextMenu(MainComponent& comp, juce::Point<float> 
                     }
                 });
 
-                if (nodeType == NodeType::NestedEffect || nodeType == NodeType::InstrumentNode)
-                {
-                    addAction(m, "Ispeziona Sub-Canvas (Doppio Click / TAB)", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), clickedNodeId]() {
-                        if (auto* c = safeComp.getComponent())
-                        {
-                            c->expandedNodeId = clickedNodeId;
-                            c->repaint();
-                        }
-                    });
-                }
-
                 addAction(m, "Elimina Nodo (CANC)", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), clickedNodeId]() {
                     if (auto* c = safeComp.getComponent())
                     {
@@ -332,10 +404,10 @@ void CanvasContextMenu::showContextMenu(MainComponent& comp, juce::Point<float> 
     m.addSubMenu("Aggiungi Nodo... (Shift+A)", [&comp, worldPos]()
     {
         juce::PopupMenu addMenu;
-        addMenu.addSubMenu("Strumenti Sonori", buildInstrumentsSubMenu(comp, worldPos));
-        addMenu.addSubMenu("Effetti & Filtri", buildEffectsSubMenu(comp, worldPos));
-        addMenu.addSubMenu("Moduli Hardware", buildHardwareSubMenu(comp, worldPos));
-        addMenu.addSubMenu("Utility & Controllo", buildUtilitySubMenu(comp, worldPos));
+        addMenu.addSubMenu("Moduli (Hardware)", buildHardwareSubMenu(comp, worldPos));
+        addMenu.addSubMenu("Strumenti", buildInstrumentsSubMenu(comp, worldPos));
+        addMenu.addSubMenu("Effetti", buildEffectsSubMenu(comp, worldPos));
+        addMenu.addSubMenu("Buddy (Automi & Sequencer)", buildUtilitySubMenu(comp, worldPos));
         return addMenu;
     }());
 

@@ -32,6 +32,65 @@ public:
     // Impostazione di un parametro o modulazione CV continua (valore normalizzato 0.0 - 1.0)
     virtual void setParameter(const juce::String& paramKey, float normalizedValue) {}
 
+    // Sincronizzazione Tempo BPM Globale
+    virtual void setBpm(float newBpm)
+    {
+        const float b = juce::jlimit(30.0f, 300.0f, newBpm);
+        setParameter("bpm", (b - 30.0f) / 270.0f);
+    }
+    virtual float getBpm() const noexcept { return 120.0f; }
+
+    // Sincronizzazione Numero di Passi dei Sequencer (P.5)
+    virtual void setSteps(int newSteps)
+    {
+        setParameter("steps", static_cast<float>(juce::jlimit(1, 64, newSteps) - 1) / 63.0f);
+    }
+    virtual int getSteps() const noexcept { return 16; }
+
+    // Sincronizzazione Accordo / Tonalità (Buddy Accordo - sync:chord)
+    virtual void setChord(int rootNote, int typeIdx)
+    {
+        chordRoot.store(juce::jlimit(0, 11, rootNote), std::memory_order_release);
+        chordType.store(juce::jlimit(0, 7, typeIdx), std::memory_order_release);
+        targetMidiNote.store(48 + chordRoot.load(std::memory_order_acquire));
+        setParameter("chord_root", static_cast<float>(chordRoot.load()) / 11.0f);
+        setParameter("chord_type", static_cast<float>(chordType.load()) / 7.0f);
+    }
+    virtual int getChordRoot() const noexcept { return chordRoot.load(std::memory_order_acquire); }
+    virtual int getChordType() const noexcept { return chordType.load(std::memory_order_acquire); }
+
+    // Impostazione Nota Musicale Precisa (MIDI Note 0-127) (P.10)
+    virtual void setTargetMidiNote(int midiNote)
+    {
+        targetMidiNote.store(juce::jlimit(0, 127, midiNote));
+        const float norm = juce::jlimit(0.0f, 1.0f, static_cast<float>(midiNote) / 127.0f);
+        setParameter("pitch", norm);
+        setParameter("note", norm);
+    }
+    virtual int getTargetMidiNote() const noexcept { return targetMidiNote.load(); }
+
+    virtual void triggerMidiNote(int midiNote, float velocity) noexcept
+    {
+        const int clamped = juce::jlimit(0, 127, midiNote);
+        setTargetMidiNote(clamped);
+        trigger(clamped % 12, velocity);
+    }
+
+    virtual void releaseMidiNote(int /*midiNote*/) noexcept
+    {
+        noteOff();
+    }
+
+    // Modalità di ingresso del pin trigger:in (false = avanza di 1 step, true = reset al primo step)
+    virtual void setTriggerIsReset(bool resetMode) noexcept
+    {
+        triggerInResetMode.store(resetMode, std::memory_order_release);
+    }
+    virtual bool isTriggerResetMode() const noexcept
+    {
+        return triggerInResetMode.load(std::memory_order_acquire);
+    }
+
     // ========================================================================
     // Standard V2: Controlli Universali di Nodo (Bypass, Volume, Mix Dry/Wet, VU-Meter)
     // ========================================================================
@@ -143,6 +202,10 @@ protected:
     std::atomic<float> dryWetMix { 1.0f };
     std::atomic<bool> isBypassed { false };
     std::atomic<float> peakLevel { 0.0f };
+    std::atomic<int> targetMidiNote { 60 };
+    std::atomic<int> chordRoot { 0 };
+    std::atomic<int> chordType { 0 };
+    std::atomic<bool> triggerInResetMode { false };
 };
 
 } // namespace mimo::audio

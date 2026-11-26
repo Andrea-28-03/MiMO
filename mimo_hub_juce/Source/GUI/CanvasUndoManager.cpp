@@ -9,44 +9,56 @@ CanvasUndoManager::CanvasUndoManager(size_t maxHistorySize)
 {
 }
 
-void CanvasUndoManager::pushSnapshot(const std::vector<CanvasNode>& nodes, const std::vector<CanvasCable>& cables)
+void CanvasUndoManager::pushSnapshot(const std::vector<CanvasNode>& nodes, const std::vector<CanvasCable>& cables, const std::vector<CanvasGroup>& groups)
 {
-    undoStack.push_back({ nodes, cables });
+    undoStack.push_back({ nodes, cables, groups });
     if (undoStack.size() > maxHistory)
         undoStack.erase(undoStack.begin());
     redoStack.clear();
 }
 
-bool CanvasUndoManager::undo(std::vector<CanvasNode>& currentNodes, std::vector<CanvasCable>& currentCables)
+bool CanvasUndoManager::undo(std::vector<CanvasNode>& currentNodes, std::vector<CanvasCable>& currentCables, std::vector<CanvasGroup>& currentGroups)
 {
     if (undoStack.empty())
         return false;
 
-    // Salva lo stato attuale nel redo stack prima di ripristinare
-    redoStack.push_back({ currentNodes, currentCables });
+    redoStack.push_back({ currentNodes, currentCables, currentGroups });
 
     auto snapshot = undoStack.back();
     undoStack.pop_back();
 
     currentNodes = std::move(snapshot.nodes);
     currentCables = std::move(snapshot.cables);
+    currentGroups = std::move(snapshot.groups);
     return true;
 }
 
-bool CanvasUndoManager::redo(std::vector<CanvasNode>& currentNodes, std::vector<CanvasCable>& currentCables)
+bool CanvasUndoManager::undo(std::vector<CanvasNode>& currentNodes, std::vector<CanvasCable>& currentCables)
+{
+    std::vector<CanvasGroup> dummy;
+    return undo(currentNodes, currentCables, dummy);
+}
+
+bool CanvasUndoManager::redo(std::vector<CanvasNode>& currentNodes, std::vector<CanvasCable>& currentCables, std::vector<CanvasGroup>& currentGroups)
 {
     if (redoStack.empty())
         return false;
 
-    // Salva lo stato attuale nell'undo stack prima di ripristinare
-    undoStack.push_back({ currentNodes, currentCables });
+    undoStack.push_back({ currentNodes, currentCables, currentGroups });
 
     auto snapshot = redoStack.back();
     redoStack.pop_back();
 
     currentNodes = std::move(snapshot.nodes);
     currentCables = std::move(snapshot.cables);
+    currentGroups = std::move(snapshot.groups);
     return true;
+}
+
+bool CanvasUndoManager::redo(std::vector<CanvasNode>& currentNodes, std::vector<CanvasCable>& currentCables)
+{
+    std::vector<CanvasGroup> dummy;
+    return redo(currentNodes, currentCables, dummy);
 }
 
 void CanvasUndoManager::copy(const std::vector<CanvasNode>& allNodes,

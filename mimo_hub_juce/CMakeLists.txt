@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Scaricamento automatico JUCE 7.0.12 (Tag stabile e leggero)
+set(FETCHCONTENT_UPDATES_DISCONNECTED ON CACHE BOOL "Skip FetchContent git updates when already populated")
 include(FetchContent)
 FetchContent_Declare(
     juce
@@ -15,16 +16,29 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(juce)
 
+# Libreria DSP Modulare Headless DaisySP (Electro-Smith / Mutable Instruments)
+add_subdirectory(libs/DaisySP)
+
+# Motore Scripting Sandboxed Lua 5.4.7 (Licenza MIT)
+file(GLOB LUA54_SOURCES CONFIGURE_DEPENDS "libs/lua/*.c")
+add_library(lua54 STATIC ${LUA54_SOURCES})
+target_include_directories(lua54 PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/libs/lua")
+target_compile_definitions(lua54 PRIVATE _CRT_SECURE_NO_WARNINGS)
+set_target_properties(lua54 PROPERTIES LINKER_LANGUAGE C)
+
 # Definizione Applicazione Grafica Standalone
 juce_add_gui_app(MiMOHub
     PRODUCT_NAME "MiMO Hub"
     VERSION 1.0.0
     BUNDLE_ID org.mimo.hub
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/mimo_logo.png"
+    ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Resources/mimo_logo.png"
 )
 
 juce_add_binary_data(MiMOBinaryData
     SOURCES
         Resources/mimo_device.png
+        Resources/mimo_logo.png
 )
 
 target_sources(MiMOHub PRIVATE
@@ -34,19 +48,55 @@ target_sources(MiMOHub PRIVATE
     Source/Audio/DSPUtils.h
     Source/Audio/NodeAudioProcessor.h
     Source/Audio/Modules/Instruments/AnalogDrumVoice.h
+    Source/Audio/Modules/Instruments/DaisyDrumVoice.h
+    Source/Audio/Modules/Instruments/MvaveFm1Bridge.h
     Source/Audio/Modules/Instruments/MelodicSynthVoice.h
     Source/Audio/Modules/Instruments/Theremin3DVoice.h
     Source/Audio/Modules/Instruments/KarplusPluckVoice.h
+    Source/Audio/Modules/Instruments/CT200SoundBank.h
+    Source/Audio/Modules/Instruments/CT200ToneProfiles.h
+    Source/Audio/Modules/Instruments/CT200PolyVoice.h
+    Source/Audio/Modules/Instruments/CT200PolyVoice.cpp
+    Source/Audio/Modules/Instruments/CT200DrumKit.h
+    Source/Audio/Modules/Instruments/MiMOSoundBank.h
+    Source/Audio/Modules/Instruments/MiMOSoundBank.cpp
+    Source/Audio/Modules/Instruments/SoundFontInstrumentProcessor.h
+    Source/Audio/Modules/Instruments/SoundFontInstrumentProcessor.cpp
+    Source/Audio/Modules/Plugins/PluginHostManager.h
+    Source/Audio/Modules/Plugins/PluginHostManager.cpp
+    Source/Audio/Modules/Plugins/Vst3BridgeProcessor.h
+    Source/Audio/Modules/Plugins/Vst3BridgeProcessor.cpp
+    Source/Audio/Modules/Scripting/LuaScriptNode.h
+    Source/Audio/Modules/Scripting/LuaScriptNode.cpp
     Source/Audio/Modules/Effects/SVFFilter.h
     Source/Audio/Modules/Effects/SoftSaturator.h
     Source/Audio/Modules/Effects/StereoTapeDelay.h
     Source/Audio/Modules/Effects/LushReverb.h
     Source/Audio/Modules/Effects/BBDChorus.h
     Source/Audio/Modules/Effects/MoogLadderFilter.h
+    Source/Audio/Modules/Effects/BitcrushNode.h
+    Source/Audio/Modules/Effects/AutotunePitchNode.h
+    Source/Audio/Modules/Effects/BufferShufflerNode.h
+    Source/Audio/Modules/Effects/MS20AcidFilter.h
+    Source/Audio/Modules/Effects/FormantVowelFilter.h
+    Source/Audio/Modules/Effects/ModalCombResonator.h
+    Source/Audio/Modules/Effects/SoapPhaserFilter.h
+    Source/Audio/Modules/Effects/CapacitorTiltFilter.h
     Source/Audio/Modules/Utilities/ScaleLock.h
     Source/Audio/Modules/Utilities/EnvelopeFollower.h
     Source/Audio/Modules/Utilities/TapeLooperProcessor.h
     Source/Audio/Modules/Utilities/MultiWaveLFO.h
+    Source/Audio/Modules/Utilities/GridsDrummerNode.h
+    Source/Audio/Modules/Utilities/MarblesMelodyNode.h
+    Source/Audio/Modules/Utilities/StochasSequencerNode.h
+    Source/Audio/Modules/Utilities/ParsimoniousChordNode.h
+    Source/Audio/Modules/Utilities/SequencerUnits.h
+    Source/Audio/Modules/Utilities/AdvancedSequencerUnits.h
+    Source/Audio/Modules/Utilities/BuddyBpmNode.h
+    Source/Audio/Modules/Utilities/BuddyStepsNode.h
+    Source/Audio/Modules/Utilities/HarmonicDirectorNode.h
+    Source/Audio/Modules/Utilities/MasterClockDirectorNode.h
+    Source/Audio/Modules/Utilities/SongMixerNode.h
     Source/GUI/MiMOLookAndFeel.h
     Source/GUI/MiMOLookAndFeel.cpp
     Source/GUI/CanvasGraph.h
@@ -56,6 +106,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/CanvasNodeRenderer.cpp
     Source/GUI/CanvasNodeRenderer_Advanced.h
     Source/GUI/CanvasNodeRenderer_Advanced.cpp
+    Source/GUI/CanvasStage14Modules.h
+    Source/GUI/CanvasStage14Modules.cpp
     Source/GUI/CanvasInteraction.h
     Source/GUI/CanvasInteraction.cpp
     Source/GUI/CanvasInteraction_DragDrop.cpp
@@ -69,6 +121,10 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/BottomDock.cpp
     Source/GUI/LiveAlbumView.h
     Source/GUI/LiveAlbumView.cpp
+    Source/Data/CommunityMarketplace.h
+    Source/Data/CommunityMarketplace.cpp
+    Source/GUI/CommunityView.h
+    Source/GUI/CommunityView.cpp
     Source/GUI/PresetCatalog.h
     Source/GUI/PresetCatalog.cpp
     Source/GUI/CanvasUndoManager.h
@@ -79,29 +135,45 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/ShortcutsModal.cpp
     Source/GUI/MiMOEyeDrawer.h
     Source/GUI/MiMOEyeDrawer.cpp
+    Source/GUI/PluginEditorWindow.h
+    Source/GUI/PluginEditorWindow.cpp
+    Source/GUI/PluginBridgeUi.h
+    Source/GUI/PluginBridgeUi.cpp
+    Source/GUI/ScriptNodeUi.h
+    Source/GUI/ScriptNodeUi.cpp
     Source/GUI/MainComponent.h
     Source/GUI/MainComponent.cpp
     Source/Devices/HardwareWorkers.h
     Source/Devices/HardwareWorkers.cpp
-    Source/Devices/HandTracker.h
-    Source/Devices/HandTracker.cpp
     Source/Devices/HardwareManager.h
     Source/Devices/HardwareManager.cpp
-    Source/Utils/qrcodegen.hpp
-    Source/Utils/qrcodegen.cpp
     Source/Networking/MiMOEyeServer.h
     Source/Networking/MiMOEyeServer.cpp
 )
 
 target_include_directories(MiMOHub PRIVATE
     Source
+    libs/DaisySP/Source
+    libs/TinySoundFont
 )
 
-# I sorgenti contengono simboli Unicode (✓, ✕, ●, ...): compila come UTF-8 su MSVC
-target_compile_options(MiMOHub PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+# I sorgenti contengono simboli Unicode (✓, ✕, ●, ...): compila come UTF-8 su MSVC e abilita compilazione multi-processo (/MP)
+target_compile_options(MiMOHub PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8 /MP>)
+
+# Precompiled Headers (STL core; gli header JUCE non possono essere nel PCH globale perche' i .cpp dei moduli JUCE li includono internamente)
+target_precompile_headers(MiMOHub PRIVATE
+    <vector>
+    <memory>
+    <atomic>
+    <array>
+    <algorithm>
+    <cmath>
+    <string>
+)
 
 target_compile_definitions(MiMOHub PRIVATE
     JUCE_STANDALONE_APPLICATION=1
+    JUCE_PLUGINHOST_VST3=1
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_USE_CAMERA=1
@@ -110,6 +182,8 @@ target_compile_definitions(MiMOHub PRIVATE
 
 target_link_libraries(MiMOHub PRIVATE
     MiMOBinaryData
+    DaisySP
+    lua54
     juce::juce_core
     juce::juce_events
     juce::juce_graphics

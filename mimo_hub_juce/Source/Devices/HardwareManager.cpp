@@ -9,25 +9,66 @@ namespace mimo
 
 void HardwareManager::processWebcamImage(MainComponent& comp, const juce::Image& image)
 {
-    if (!image.isValid() || comp.useSmartphoneEye)
+    if (!image.isValid())
         return;
 
     const int srcW = image.getWidth();
     const int srcH = image.getHeight();
-    const int targetW = 320;
-    const int targetH = (srcW > 0) ? std::max(120, (320 * srcH) / srcW) : 240;
+    if (srcW <= 0 || srcH <= 0)
+        return;
 
-    juce::Image analysisFrame = image.rescaled(targetW, targetH, juce::Graphics::mediumResamplingQuality);
-    if (comp.cameraMirror)
+    const int maxEdge = comp.visionFastRes ? 480 : 640;
+    int targetW = srcW;
+    int targetH = srcH;
+    if (srcW >= srcH)
     {
-        juce::Image mirrored(juce::Image::RGB, analysisFrame.getWidth(), analysisFrame.getHeight(), false);
-        juce::Graphics mg(mirrored);
-        mg.drawImageTransformed(analysisFrame, juce::AffineTransform::scale(-1.0f, 1.0f).translated(static_cast<float>(analysisFrame.getWidth()), 0.0f));
-        analysisFrame = mirrored;
+        targetW = std::min(srcW, maxEdge);
+        targetH = std::max(1, (targetW * srcH) / srcW);
+    }
+    else
+    {
+        targetH = std::min(srcH, maxEdge);
+        targetW = std::max(1, (targetH * srcW) / srcH);
+    }
+    targetW = std::max(64, targetW);
+    targetH = std::max(64, targetH);
+
+    // 1. Single-pass rescale + mirror a bassissima latenza preservando il 100% del campo visivo (zero crop)
+    juce::Image analysisFrame(juce::Image::RGB, targetW, targetH, false);
+    {
+        juce::Graphics mg(analysisFrame);
+        mg.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
+        if (comp.cameraMirror)
+        {
+            const float sx = -static_cast<float>(targetW) / static_cast<float>(srcW);
+            const float sy = static_cast<float>(targetH) / static_cast<float>(srcH);
+            mg.drawImageTransformed(image, juce::AffineTransform::scale(sx, sy).translated(static_cast<float>(targetW), 0.0f));
+        }
+        else
+        {
+            mg.drawImageWithin(image, 0, 0, targetW, targetH, juce::RectanglePlacement::stretchToFit);
+        }
     }
 
-    juce::Image small = analysisFrame.rescaled(targetW / 2, targetH / 2, juce::Graphics::lowResamplingQuality);
+    // 2. Pubblica istantaneamente il fotogramma alla GUI
+    {
+        const juce::ScopedLock sl(comp.cameraLock);
+        comp.latestWebcamImage = analysisFrame;
+        comp.cameraFrameCounter.fetch_add(1);
+        comp.hasNewWebcamFrame.store(true);
+        comp.cameraState.store(static_cast<int>(HwState::Running));
+        comp.cameraStatusText = "Attiva: " + getCameraDeviceLabel(comp);
+    }
 
+    // 3. Invia config live + frame al motore MediaPipe Python locale
+    if (comp.eyeServer != nullptr)
+    {
+        syncVisionConfig(comp);
+        comp.eyeServer->pushVideoFrameForAnalysis(analysisFrame);
+    }
+
+    // 4. Telemetria ottica leggera (Motion/Light) — nessun fallback pelle falsa!
+    juce::Image small = analysisFrame.rescaled(160, 90, juce::Graphics::lowResamplingQuality);
     float totalBrightness = 0.0f;
     float motionDiff = 0.0f;
     float weightedX = 0.0f;
@@ -40,75 +81,48 @@ void HardwareManager::processWebcamImage(MainComponent& comp, const juce::Image&
     const float invH = 1.0f / static_cast<float>(std::max(1, h));
 
     juce::Image::BitmapData currentBmp(small, juce::Image::BitmapData::readOnly);
+    const bool hasPrev = (comp.prevWebcamImage.isValid() && comp.prevWebcamImage.getWidth() == w && comp.prevWebcamImage.getHeight() == h);
+    std::unique_ptr<juce::Image::BitmapData> prevBmpPtr;
+    if (hasPrev)
+        prevBmpPtr = std::make_unique<juce::Image::BitmapData>(comp.prevWebcamImage, juce::Image::BitmapData::readOnly);
 
+    for (int y = 0; y < h; y += 2)
     {
-        juce::ScopedLock sl(comp.cameraLock);
-        const bool hasPrev = (comp.prevWebcamImage.isValid() && comp.prevWebcamImage.getWidth() == w && comp.prevWebcamImage.getHeight() == h);
-        std::unique_ptr<juce::Image::BitmapData> prevBmpPtr;
-        if (hasPrev)
-            prevBmpPtr = std::make_unique<juce::Image::BitmapData>(comp.prevWebcamImage, juce::Image::BitmapData::readOnly);
-
-        for (int y = 0; y < h; y += 2)
+        for (int x = 0; x < w; x += 2)
         {
-            for (int x = 0; x < w; x += 2)
-            {
-                const auto cCurr = currentBmp.getPixelColour(x, y);
-                const float bCurr = cCurr.getBrightness();
-                totalBrightness += bCurr;
+            const auto cCurr = currentBmp.getPixelColour(x, y);
+            const float bCurr = cCurr.getBrightness();
+            totalBrightness += bCurr;
 
-                if (prevBmpPtr != nullptr)
+            if (prevBmpPtr != nullptr)
+            {
+                const auto cPrev = prevBmpPtr->getPixelColour(x, y);
+                const float d = std::abs(bCurr - cPrev.getBrightness());
+                if (d > 0.045f)
                 {
-                    const auto cPrev = prevBmpPtr->getPixelColour(x, y);
-                    const float d = std::abs(bCurr - cPrev.getBrightness());
-                    if (d > 0.045f)
-                    {
-                        motionDiff += d;
-                        weightedX += static_cast<float>(x) * d;
-                        weightedY += static_cast<float>(y) * d;
-                        motionWeightTotal += d;
-                    }
+                    motionDiff += d;
+                    weightedX += static_cast<float>(x) * d;
+                    weightedY += static_cast<float>(y) * d;
+                    motionWeightTotal += d;
                 }
             }
         }
-
-        const float sampleCount = static_cast<float>((w / 2) * (h / 2));
-        comp.realCameraBrightness.store(sampleCount > 0.0f ? (totalBrightness / sampleCount) : 0.0f);
-        const float normMotion = juce::jlimit(0.0f, 1.0f, (sampleCount > 0.0f ? (motionDiff / sampleCount) : 0.0f) * 12.0f * comp.cameraSensitivity);
-        comp.realCameraMotion.store(normMotion);
-
-        if (motionWeightTotal > 0.01f)
-        {
-            const float cx = (weightedX / motionWeightTotal) * invW;
-            const float cy = (weightedY / motionWeightTotal) * invH;
-            comp.realCameraCentroidX.store(cx * 2.0f - 1.0f);
-            comp.realCameraCentroidY.store(cy * 2.0f - 1.0f);
-        }
-
-        comp.prevWebcamImage = small.createCopy();
-        comp.latestWebcamImage = analysisFrame;
-        comp.cameraFrameCounter.fetch_add(1);
-        comp.hasNewWebcamFrame.store(true);
     }
 
-    const auto handSt = comp.analyzeHandFrame(analysisFrame);
-    const bool mpActive = (comp.eyeServer != nullptr && comp.eyeServer->isMediaPipeActive());
+    const float sampleCount = static_cast<float>((w / 2) * (h / 2));
+    comp.realCameraBrightness.store(sampleCount > 0.0f ? (totalBrightness / sampleCount) : 0.0f);
+    const float normMotion = juce::jlimit(0.0f, 1.0f, (sampleCount > 0.0f ? (motionDiff / sampleCount) : 0.0f) * 12.0f * comp.cameraSensitivity);
+    comp.realCameraMotion.store(normMotion);
 
-    if (!mpActive)
+    if (motionWeightTotal > 0.01f)
     {
-        if (handSt.hasHand)
-        {
-            comp.latestEyeState = handSt;
-            if (comp.eyeServer != nullptr)
-                comp.eyeServer->updateFromLocalWebcam(handSt);
-        }
-        else
-        {
-            comp.latestEyeState.hasHand = false;
-        }
+        const float cx = (weightedX / motionWeightTotal) * invW;
+        const float cy = (weightedY / motionWeightTotal) * invH;
+        comp.realCameraCentroidX.store(cx * 2.0f - 1.0f);
+        comp.realCameraCentroidY.store(cy * 2.0f - 1.0f);
     }
 
-    if (comp.eyeServer != nullptr)
-        comp.eyeServer->pushVideoFrameForAnalysis(analysisFrame, false);
+    comp.prevWebcamImage = small;
 }
 
 void HardwareManager::updateHardwareDeviceStates(MainComponent& comp)
@@ -125,6 +139,9 @@ void HardwareManager::updateHardwareDeviceStates(MainComponent& comp)
         startRealCamera(comp);
     else if (!cameraInCanvas && comp.isCameraRecording)
         stopRealCamera(comp);
+
+    if (cameraInCanvas)
+        syncVisionConfig(comp);
 }
 
 void HardwareManager::startRealMicrophone(MainComponent& comp)
@@ -195,26 +212,13 @@ juce::String HardwareManager::getMicDeviceLabel(const MainComponent& comp)
 void HardwareManager::startRealCamera(MainComponent& comp)
 {
     comp.isCameraRecording = true;
-    if (comp.useSmartphoneEye)
+    const juce::String label = getCameraDeviceLabel(comp);
+    setCameraStatus(comp, HwState::Starting, "Avvio videocamera: " + label);
+    syncVisionConfig(comp);
+    if (comp.cameraWorker != nullptr)
     {
-        if (comp.eyeServer != nullptr)
-            comp.eyeServer->setSmartphoneExclusive(true);
-        if (comp.cameraWorker != nullptr)
-            comp.cameraWorker->setWanted(false);
-        const bool isStreaming = (comp.eyeServer != nullptr && comp.eyeServer->isSmartphoneStreaming());
-        setCameraStatus(comp, HwState::Running, isStreaming ? "Smartphone Connesso (Wi-Fi)" : "Smartphone in attesa stream...");
-    }
-    else
-    {
-        if (comp.eyeServer != nullptr)
-            comp.eyeServer->setSmartphoneExclusive(false);
-        const juce::String label = getCameraDeviceLabel(comp);
-        setCameraStatus(comp, HwState::Starting, "Avvio webcam: " + label);
-        if (comp.cameraWorker != nullptr)
-        {
-            comp.cameraWorker->setWanted(true);
-            comp.cameraWorker->requestReopen();
-        }
+        comp.cameraWorker->setWanted(true);
+        comp.cameraWorker->requestReopen();
     }
 }
 
@@ -223,6 +227,16 @@ void HardwareManager::stopRealCamera(MainComponent& comp)
     comp.isCameraRecording = false;
     if (comp.cameraWorker != nullptr)
         comp.cameraWorker->setWanted(false);
+    if (comp.eyeServer != nullptr)
+        comp.eyeServer->clearTrackingStates();
+    comp.latestEyeState = mimo::HandTrackingState{};
+    comp.latestFaceState = mimo::FaceTrackingState{};
+}
+
+void HardwareManager::refreshCameraDevices(MainComponent& comp)
+{
+    if (comp.cameraWorker != nullptr)
+        comp.cameraWorker->requestRefreshDevices();
 }
 
 void HardwareManager::cycleCameraDevice(MainComponent& comp)
@@ -232,14 +246,19 @@ void HardwareManager::cycleCameraDevice(MainComponent& comp)
         const juce::ScopedLock sl(comp.cameraInfoLock);
         list = comp.cameraDeviceList;
     }
-    if (list.size() <= 1)
+    if (list.isEmpty())
     {
-        selectVideoSource(comp, false, 0, list.size() > 0 ? list[0] : juce::String());
+        refreshCameraDevices(comp);
+        return;
+    }
+    if (list.size() == 1)
+    {
+        selectVideoSource(comp, 0, list[0]);
         return;
     }
 
     const int nextIdx = (std::max(0, comp.cameraDeviceIndex.load()) + 1) % list.size();
-    selectVideoSource(comp, false, nextIdx, list[nextIdx]);
+    selectVideoSource(comp, nextIdx, list[nextIdx]);
 }
 
 void HardwareManager::setCameraStatus(MainComponent& comp, HwState st, const juce::String& text)
@@ -254,90 +273,84 @@ void HardwareManager::setCameraStatus(MainComponent& comp, HwState st, const juc
 juce::String HardwareManager::getCameraStatusText(const MainComponent& comp)
 {
     const juce::ScopedLock sl(comp.cameraInfoLock);
-    return comp.cameraStatusText.isNotEmpty() ? comp.cameraStatusText : juce::String("Avvio webcam...");
+    return comp.cameraStatusText.isNotEmpty() ? comp.cameraStatusText : juce::String("Avvio videocamera...");
 }
 
 juce::String HardwareManager::getCameraDeviceLabel(const MainComponent& comp)
 {
-    if (comp.useSmartphoneEye)
-        return "Smartphone (Fotocamera Wi-Fi)";
-
     const juce::ScopedLock sl(comp.cameraInfoLock);
     juce::String name = comp.cameraDeviceName;
     if (name.isEmpty() && comp.cameraDeviceList.size() > 0)
         name = comp.cameraDeviceList[juce::jlimit(0, comp.cameraDeviceList.size() - 1, std::max(0, comp.cameraDeviceIndex.load()))];
     if (name.isEmpty())
-        return "HP Wide Vision HD (PC)";
+    {
+        if (comp.preferredCameraName.isNotEmpty())
+            return comp.preferredCameraName;
+        return "Auto (Camo / Webcam)";
+    }
 
     if (name.containsIgnoreCase("camo"))
-        return "Camo (Smartphone 60 FPS)";
+        return "Camo (Smartphone)";
+    if (name.containsIgnoreCase("phone link") || name.containsIgnoreCase("collegamento"))
+        return "Phone Link (Win11)";
     if (name.containsIgnoreCase("hp") || name.containsIgnoreCase("wide vision") || name.containsIgnoreCase("nvidia"))
-        return "HP Wide Vision HD (PC)";
+        return "HP Wide Vision (PC)";
     return name;
+}
+
+static juce::String formatCameraFriendlyLabel(const juce::String& rawName)
+{
+    if (rawName.containsIgnoreCase("camo"))
+        return "Camo • Smartphone USB/Wi-Fi (" + rawName + ")";
+    if (rawName.containsIgnoreCase("phone link") || rawName.containsIgnoreCase("collegamento"))
+        return "Collegamento al telefono Win11 (" + rawName + ")";
+    if (rawName.containsIgnoreCase("droidcam") || rawName.containsIgnoreCase("iriun"))
+        return "Smartphone Virtual Cam (" + rawName + ")";
+    if (rawName.containsIgnoreCase("hp") || rawName.containsIgnoreCase("wide vision"))
+        return rawName + " (Webcam PC)";
+    return rawName;
 }
 
 std::vector<VideoSourceItem> HardwareManager::getVideoSourceItems(const MainComponent& comp)
 {
     std::vector<VideoSourceItem> items;
 
-    juce::StringArray devList = juce::CameraDevice::getAvailableDevices();
-    if (devList.isEmpty())
+    juce::StringArray devList;
     {
         const juce::ScopedLock sl(comp.cameraInfoLock);
         devList = comp.cameraDeviceList;
     }
+    if (devList.isEmpty())
+        devList = juce::CameraDevice::getAvailableDevices();
 
-    int hpIdx = -1;
+    items.push_back({ "Auto (Camo / Webcam migliore)", {}, -1, false });
+
+    std::vector<int> sortedIndices;
+    sortedIndices.reserve(static_cast<size_t>(devList.size()));
     for (int i = 0; i < devList.size(); ++i)
+        sortedIndices.push_back(i);
+
+    std::sort(sortedIndices.begin(), sortedIndices.end(), [&](int a, int b)
     {
-        if (scoreCameraDeviceName(devList[i]) >= 200)
-        {
-            hpIdx = i;
-            break;
-        }
-    }
+        return scoreCameraDeviceName(devList[a]) > scoreCameraDeviceName(devList[b]);
+    });
 
-    const int pcDefaultIdx = (hpIdx >= 0) ? hpIdx : (devList.size() > 1 ? 1 : 0);
-    items.push_back({ "HP Wide Vision HD (Webcam PC Predefinita)", false, pcDefaultIdx });
-
-    const bool phoneStreaming = (comp.eyeServer != nullptr && comp.eyeServer->isSmartphoneStreaming());
-    items.push_back({ phoneStreaming ? "Smartphone (Web App Wi-Fi - Connesso)" : "Smartphone (Web App Fotocamera Wi-Fi)", true, -1 });
-
-    int camoIdx = -1;
-    for (int i = 0; i < devList.size(); ++i)
+    for (int idx : sortedIndices)
     {
-        if (devList[i].containsIgnoreCase("camo"))
-        {
-            camoIdx = i;
-            break;
-        }
-    }
-    if (camoIdx >= 0 && camoIdx != pcDefaultIdx)
-        items.push_back({ "Camo (Smartphone USB/Wi-Fi 60 FPS)", false, camoIdx });
-
-    for (int i = 0; i < devList.size(); ++i)
-    {
-        if (i == pcDefaultIdx || i == camoIdx)
-            continue;
-        items.push_back({ devList[i], false, i });
-    }
-
-    if (items.empty())
-    {
-        items.push_back({ "Webcam PC (Sensore Locale)", false, 0 });
-        items.push_back({ "Smartphone (Web App Fotocamera Wi-Fi)", true, -1 });
+        const auto& rawName = devList[idx];
+        const bool isPhoneVirtual = rawName.containsIgnoreCase("camo")
+                                 || rawName.containsIgnoreCase("phone link")
+                                 || rawName.containsIgnoreCase("collegamento")
+                                 || rawName.containsIgnoreCase("droidcam")
+                                 || rawName.containsIgnoreCase("iriun");
+        items.push_back({ formatCameraFriendlyLabel(rawName), rawName, idx, isPhoneVirtual });
     }
 
     return items;
 }
 
-void HardwareManager::selectVideoSource(MainComponent& comp, bool useSmartphone, int pcDeviceIdx, const juce::String& pcDeviceName)
+void HardwareManager::selectVideoSource(MainComponent& comp, int pcDeviceIdx, const juce::String& pcDeviceName)
 {
-    comp.useSmartphoneEye = useSmartphone;
-
-    if (comp.eyeServer != nullptr)
-        comp.eyeServer->setSmartphoneExclusive(useSmartphone);
-
     {
         const juce::ScopedLock sl(comp.cameraLock);
         comp.latestWebcamImage = juce::Image();
@@ -345,40 +358,30 @@ void HardwareManager::selectVideoSource(MainComponent& comp, bool useSmartphone,
         comp.hasNewWebcamFrame.store(false);
     }
 
-    comp.smoothedHandState = mimo::HandTrackingState{};
     comp.latestEyeState = mimo::HandTrackingState{};
-    comp.hasSmoothedHandState = false;
+    comp.latestFaceState = mimo::FaceTrackingState{};
 
-    if (useSmartphone)
+    comp.cameraDeviceIndex.store(pcDeviceIdx);
+    comp.preferredCameraName = (pcDeviceIdx >= 0) ? pcDeviceName : juce::String();
+
     {
-        if (comp.cameraWorker != nullptr)
-            comp.cameraWorker->setWanted(false);
-
-        const bool isStreaming = (comp.eyeServer != nullptr && comp.eyeServer->isSmartphoneStreaming());
-        setCameraStatus(comp, HwState::Running, isStreaming ? "Smartphone Connesso (Wi-Fi)" : "Smartphone in attesa stream...");
+        const juce::ScopedLock sl(comp.cameraInfoLock);
+        comp.cameraDeviceName = (pcDeviceIdx >= 0 && pcDeviceName.isNotEmpty()) ? pcDeviceName : juce::String();
     }
-    else
+
+    if (comp.isCameraInCanvas())
     {
-        if (pcDeviceIdx >= 0)
-            comp.cameraDeviceIndex.store(pcDeviceIdx);
-
-        if (pcDeviceName.isNotEmpty())
-        {
-            const juce::ScopedLock sl(comp.cameraInfoLock);
-            comp.cameraDeviceName = pcDeviceName;
-        }
-
         comp.isCameraRecording = true;
         if (comp.cameraWorker != nullptr)
         {
             comp.cameraWorker->setWanted(true);
             comp.cameraWorker->requestReopen();
         }
-
         const juce::String label = getCameraDeviceLabel(comp);
-        setCameraStatus(comp, HwState::Starting, "Avvio webcam: " + label);
+        setCameraStatus(comp, HwState::Starting, "Avvio videocamera: " + label);
     }
 
+    comp.saveSettings();
     comp.repaint();
 }
 
@@ -403,13 +406,22 @@ juce::StringArray HardwareManager::getMicDropdownOptions(const MainComponent& co
     return opts;
 }
 
+void HardwareManager::syncVisionConfig(MainComponent& comp)
+{
+    if (comp.eyeServer == nullptr)
+        return;
+
+    const bool needHands = comp.isAnyHandModuleInCanvas();
+    const bool needFace  = comp.isAnyFaceModuleInCanvas();
+    const bool needBody  = comp.isAnyBodyModuleInCanvas();
+    comp.eyeServer->setVisionConfig(needHands, needFace, needBody, comp.cameraMirror, comp.eyeInvertSides, comp.eyePinchSensitivity);
+    comp.eyeServer->setHandFilter(comp.eyeHandFilter);
+    comp.eyeServer->setPinchTriggerEnabled(comp.eyeGesturePinchTrig);
+}
+
 void HardwareManager::syncEyeNodeOutputsWithDetailSettings(MainComponent& comp)
 {
-    if (comp.eyeServer != nullptr)
-    {
-        comp.eyeServer->setHandFilter(0);
-        comp.eyeServer->setPinchTriggerEnabled(true);
-    }
+    syncVisionConfig(comp);
 
     for (auto& n : comp.nodes)
     {

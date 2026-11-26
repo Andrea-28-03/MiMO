@@ -1,0 +1,66 @@
+{
+  "manifest": {
+    "package_id": "mimo-ambient-motion-pack",
+    "version": "1.0.0",
+    "mimo_min_version": "0.9.0",
+    "created_at": "2026-11-16T00:00:00Z"
+  },
+  "package_info": {
+    "name": "Ambient Motion & Voice Showcase",
+    "author": "MiMO Studio",
+    "license": "CC0-1.0",
+    "description": "Set espressivo per Optical Flow Camera e Voice Pitch Tracker con Pad evolutivi e Shimmer.",
+    "tags": ["ambient", "camera", "voice", "motion"]
+  },
+  "instruments": {
+    "port_2": {
+      "sf2_url": "soundfonts/11_Synth_Pads.sf2",
+      "preset_name": "Warm Silk Pad",
+      "preset_index": 0,
+      "is_effect": false
+    },
+    "port_3": {
+      "sf2_url": "soundfonts/03_Mallets_Bells.sf2",
+      "preset_name": "Glass Chime",
+      "preset_index": 0,
+      "is_effect": false
+    }
+  },
+  "semantic_macros": [
+    { "id": "air", "name": "Aria", "encoder_target": "WORKSPACE", "default_val": 70 },
+    { "id": "shimmer", "name": "Luce", "encoder_target": "EFFECTS", "default_val": 64 },
+    { "id": "drift", "name": "Deriva", "encoder_target": "INSTRUMENTS", "default_val": 50 }
+  ],
+  "live_scenes": {
+    "scene_1": {
+      "name": "1. Nebbia Statica",
+      "instruments": { "port_2": "11_Synth_Pads.sf2#0" },
+      "effects_state": [ { "effect_id": "fx-shimmer", "bypass": false, "macro_val": 72 } ]
+    },
+    "scene_2": {
+      "name": "2. Raggi Camera",
+      "instruments": { "port_2": "11_Synth_Pads.sf2#0", "port_3": "03_Mallets_Bells.sf2#0" },
+      "effects_state": [ { "effect_id": "fx-delay", "bypass": false, "macro_val": 58 } ]
+    },
+    "scene_3": {
+      "name": "3. Voce Sospesa",
+      "instruments": { "port_2": "07_Strings_Choir.sf2#0", "port_3": "03_Mallets_Bells.sf2#0" },
+      "effects_state": [ { "effect_id": "fx-shimmer", "bypass": false, "macro_val": 80 } ]
+    },
+    "scene_4": {
+      "name": "4. Granulare Vivo",
+      "instruments": { "port_4": "14_Experimental_Synth.sf2#0" },
+      "effects_state": [ { "effect_id": "fx-granular", "bypass": false, "macro_val": 65 } ]
+    },
+    "scene_5": {
+      "name": "5. Risveglio Piano",
+      "instruments": { "port_2": "01_Piano.sf2#0", "port_3": "11_Synth_Pads.sf2#0" },
+      "effects_state": [ { "effect_id": "fx-reverb", "bypass": false, "macro_val": 55 } ]
+    }
+  },
+  "pro_daw_mapping": {
+    "virtual_midi_port": "MiMO Virtual Out",
+    "scene_change_behavior": "CC_MAPPING"
+  },
+  "studio_bpm": 74
+}

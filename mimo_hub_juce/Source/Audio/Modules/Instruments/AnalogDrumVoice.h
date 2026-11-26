@@ -212,6 +212,29 @@ public:
         updateCoefficients();
     }
 
+    void triggerMidiNote(int midiNote, float velocity) noexcept override
+    {
+        const int clamped = juce::jlimit(0, 127, midiNote);
+        targetMidiNote.store(clamped);
+        if (voiceMode != SingleVoiceMode::FullKit)
+        {
+            const float norm = juce::jlimit(0.0f, 1.0f, 0.5f + static_cast<float>(clamped - 48) / 24.0f);
+            setParameter("pitch", norm);
+            trigger(0, velocity);
+            return;
+        }
+        static constexpr int pcToVoice[12] = { 0, 0, 1, 1, 2, 3, 2, 3, 2, 3, 2, 4 };
+        int voice = pcToVoice[clamped % 12];
+        if (clamped == 35 || clamped == 36) voice = 0;
+        else if (clamped == 38 || clamped == 40) voice = 1;
+        else if (clamped == 42 || clamped == 44 || clamped == 46) voice = 2;
+        else if (clamped == 41 || clamped == 43 || clamped == 45 || clamped == 47 || clamped == 48 || clamped == 50) voice = 3;
+        else if (clamped == 39) voice = 4;
+        const float octShift = juce::jlimit(0.2f, 0.8f, 0.5f + static_cast<float>((clamped / 12) - 4) * 0.12f);
+        setParameter("pitch", octShift);
+        trigger(voice, velocity);
+    }
+
     void trigger(int subVoice, float velocity) noexcept override
     {
         const float v = juce::jlimit(0.15f, 1.0f, velocity);
@@ -377,17 +400,29 @@ public:
 
     void renderNextBlock(float* left, float* right, int numSamples, float gain = 1.0f) noexcept
     {
+        renderNextBlockWithSplit(left, right, nullptr, numSamples, gain);
+    }
+
+    float renderNextBlockWithSplit(float* left, float* right, float* piezoOuts[5], int numSamples, float gain = 1.0f) noexcept
+    {
+        if (numSamples <= 0)
+            return 0.0f;
+
         if (kickEnv <= 0.0005f && snareEnv <= 0.0005f && hatEnv <= 0.0005f && tomEnv <= 0.0005f &&
             clapEnv <= 0.0005f && cymbalEnv <= 0.0005f && woodEnv <= 0.0005f)
-            return;
+            return 0.0f;
 
         filterHat.setParameters(hatCutoffHz * globalPitchMult, hatSizzleQ, SVF_ZDF::Mode::HighPass);
         filterClap.setParameters(clapCutoffHz * globalPitchMult, 1.85f, SVF_ZDF::Mode::BandPass);
         filterWood.setParameters(woodPitchHz * globalPitchMult, 6.5f, SVF_ZDF::Mode::BandPass);
 
+        float maxPeak = 0.0f;
+        const float driveMult = (drive > 0.02f) ? (1.0f + drive * 1.8f) : 1.0f;
+
         for (int i = 0; i < numSamples; ++i)
         {
-            float smp = 0.0f;
+            float vKick = 0.0f, vSnare = 0.0f, vHat = 0.0f, vTom = 0.0f, vClap = 0.0f;
+            float smpExtra = 0.0f;
 
             // --- 1. CASSA (KICK 808 / ACUSTICA) ---
             if (kickEnv > 0.0005f)
@@ -398,7 +433,7 @@ public:
 
                 const float click = (kickPitch > 0.7f) ? (kickPitch * 0.35f * kickPunchAmount) : 0.0f;
                 const float rawKick = std::sin(kickPhase * juce::MathConstants<float>::twoPi) + click;
-                smp += softClipTanh(rawKick * (1.2f + drive * 1.5f)) * kickEnv * 1.15f;
+                vKick = softClipTanh(rawKick * (1.2f + drive * 1.5f)) * kickEnv * 1.15f;
 
                 kickPitch *= kickPitchRate;
                 kickEnv *= kickEnvCoeff;
@@ -416,7 +451,7 @@ public:
                 filterSnare.setParameters(snareToneHz * 7.5f * globalPitchMult, 1.6f, SVF_ZDF::Mode::BandPass);
                 const float rattle = filterSnare.process(white) * snareSnappyAmount;
 
-                smp += (body + rattle) * snareEnv * 0.95f;
+                vSnare = (body + rattle) * snareEnv * 0.95f;
                 snareEnv *= snareEnvCoeff;
             }
 
@@ -433,7 +468,7 @@ public:
                 metal += (std::fmod(hatPhase * 2.24f, 1.0f) > 0.5f ? 1.0f : -1.0f);
 
                 const float filteredHat = filterHat.process(metal * 0.25f);
-                smp += filteredHat * hatEnv * 0.75f;
+                vHat = filteredHat * hatEnv * 0.75f;
                 hatEnv *= hatEnvCoeff;
             }
 
@@ -445,7 +480,7 @@ public:
                 if (tomPhase >= 1.0f) tomPhase -= 1.0f;
                 const float tomWave = std::sin(tomPhase * juce::MathConstants<float>::twoPi)
                                     + 0.22f * std::sin(tomPhase * juce::MathConstants<float>::twoPi * 2.0f);
-                smp += tomWave * tomEnv * 0.88f;
+                vTom = tomWave * tomEnv * 0.88f;
                 tomEnv *= tomEnvCoeff;
             }
 
@@ -462,7 +497,7 @@ public:
                     burstGain = (1.0f - burstPhase * 0.82f) * 1.15f;
                 }
                 const float clapSig = filterClap.process(white) * burstGain;
-                smp += clapSig * 1.05f;
+                vClap = clapSig * 1.05f;
                 clapTimeSec += invSr;
                 clapEnv *= clapEnvCoeff;
             }
@@ -483,7 +518,7 @@ public:
                 rng = rng * 1664525u + 1013904223u;
                 const float air = ((static_cast<float>(rng & 0xFFFFu) / 32768.0f) - 1.0f) * 0.35f;
                 const float cymOut = filterHat.process(shimmer * 0.18f + air);
-                smp += cymOut * cymbalEnv * 0.85f;
+                smpExtra += cymOut * cymbalEnv * 0.85f;
                 cymbalEnv *= cymbalEnvCoeff;
             }
 
@@ -497,18 +532,30 @@ public:
                 const float grain = (static_cast<float>(rng & 0xFFFFu) / 32768.0f) - 1.0f;
                 const float woodBody = std::sin(woodPhase * juce::MathConstants<float>::twoPi) * 0.65f;
                 const float shaker = filterWood.process(grain) * 0.70f;
-                smp += (woodBody + shaker) * woodEnv * 0.95f;
+                smpExtra += (woodBody + shaker) * woodEnv * 0.95f;
                 woodEnv *= woodEnvCoeff;
             }
 
-            // Saturazione analogica complessiva (Drive)
+            if (piezoOuts != nullptr)
+            {
+                const float g = gain * masterVol;
+                if (piezoOuts[0] != nullptr) piezoOuts[0][i] += sanitizeSample(vKick  * g);
+                if (piezoOuts[1] != nullptr) piezoOuts[1][i] += sanitizeSample(vSnare * g);
+                if (piezoOuts[2] != nullptr) piezoOuts[2][i] += sanitizeSample(vHat   * g);
+                if (piezoOuts[3] != nullptr) piezoOuts[3][i] += sanitizeSample(vTom   * g);
+                if (piezoOuts[4] != nullptr) piezoOuts[4][i] += sanitizeSample(vClap  * g);
+            }
+
+            float smp = vKick + vSnare + vHat + vTom + vClap + smpExtra;
             if (drive > 0.02f)
-                smp = softClipTanh(smp * (1.0f + drive * 1.8f));
+                smp = softClipTanh(smp * driveMult);
 
             smp = sanitizeSample(smp * gain);
+            maxPeak = std::max(maxPeak, std::abs(smp));
             if (left != nullptr)  left[i]  += smp;
             if (right != nullptr) right[i] += smp;
         }
+        return maxPeak;
     }
 
     Preset getPreset() const noexcept { return currentPreset; }

@@ -27,11 +27,26 @@ void CanvasGraphEditor::toggleDrumInCanvas(MainComponent& comp)
         drum.subtitle = "1-5 Sensori Tattili Indipendenti";
         drum.portBadge = "P1";
         drum.pos = { -280.0f, 175.0f };
-        drum.size = { 265.0f, 255.0f };
+        drum.size = { 265.0f, 196.0f };
         drum.crayonColour = juce::Colour(0xFF4F647B);
         drum.modOutputs = {
             { "vel", "Velocity Dinamica", MiMOLookAndFeel::crayonCherry }
         };
+        static const char* defaultPadNames[] = { "Kick", "Snare", "Hi-Hat", "Tom" };
+        drum.outputGroups.clear();
+        for (int i = 0; i < 4; ++i)
+        {
+            NodeOutputGroup grp;
+            grp.id = "piezo_pad_" + juce::String(i + 1);
+            grp.name = "Pad " + juce::String(i + 1) + " (" + defaultPadNames[i] + ")";
+            grp.isExpanded = false;
+            grp.items = {
+                { "mod:piezo_vel_" + juce::String(i + 1), juce::CharPointer_UTF8("Velocità Dinamica"), MiMOLookAndFeel::crayonCherry, false, "(verso manopola)" },
+                { "audio:piezo_raw_" + juce::String(i + 1), "Audio RAW", MiMOLookAndFeel::crayonSage, false, "(audio puro piezo)" }
+            };
+            drum.outputGroups.push_back(grp);
+        }
+        drum.size.y = CanvasGeometry::getNodeCalculatedHeight(drum);
         comp.nodes.push_back(drum);
 
         comp.cables.push_back({ "c-drum-pi", "hw-drum", "audio:out", "rockpi", "audio:p1", false, MiMOLookAndFeel::fountainInk, {} });
@@ -81,44 +96,623 @@ void CanvasGraphEditor::toggleMicInCanvas(MainComponent& comp)
     comp.repaint();
 }
 
-void CanvasGraphEditor::toggleCameraInCanvas(MainComponent& comp)
+std::vector<NodeOutputGroup> CanvasGraphEditor::buildVisionOutputGroups(const juce::String& rawId)
 {
-    comp.camDropdownOpen = false;
-    if (comp.isCameraInCanvas())
+    const juce::String moduleId = (rawId == "hw-webcam") ? juce::String("hw-eye") : rawId;
+
+    if (moduleId == "hw-brows")
     {
-        comp.stopRealCamera();
+        NodeOutputGroup dx;
+        dx.id = "brows_dx";
+        dx.name = "Sopracciglia DX";
+        dx.isExpanded = true;
+        dx.items = {
+            { "mod:brow_dx_lift",      "Alzata DX",            MiMOLookAndFeel::crayonCyan,   false, "(verso manopola)" },
+            { "mod:brow_dx_furrow",    "Aggrottamento DX",     MiMOLookAndFeel::crayonLilac,  false, "(verso manopola)" },
+            { "trigger:brow_dx_raise", "Trigger Alza DX",      juce::Colour(0xFFFF7A18),      true,  "(verso TRIG strumento)" },
+            { "trigger:brow_dx_furrow","Trigger Aggrotta DX",  juce::Colour(0xFFFF7A18),      true,  "(verso TRIG strumento)" }
+        };
+
+        NodeOutputGroup sx;
+        sx.id = "brows_sx";
+        sx.name = "Sopracciglia SX";
+        sx.isExpanded = true;
+        sx.items = {
+            { "mod:brow_sx_lift",      "Alzata SX",            MiMOLookAndFeel::crayonPeach,  false, "(verso manopola)" },
+            { "mod:brow_sx_furrow",    "Aggrottamento SX",     MiMOLookAndFeel::crayonLilac,  false, "(verso manopola)" },
+            { "trigger:brow_sx_raise", "Trigger Alza SX",      juce::Colour(0xFFFF7A18),      true,  "(verso TRIG strumento)" },
+            { "trigger:brow_sx_furrow","Trigger Aggrotta SX",  juce::Colour(0xFFFF7A18),      true,  "(verso TRIG strumento)" }
+        };
+
+        NodeOutputGroup sync;
+        sync.id = "brows_sync";
+        sync.name = "Asse & Sincronia";
+        sync.isExpanded = false;
+        sync.items = {
+            { "mod:brows_tilt",   "Tilt DX / SX",       MiMOLookAndFeel::crayonOchre, false, "(verso manopola)" },
+            { "trigger:brows_both","Trigger Entrambe",  juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" }
+        };
+        return { dx, sx, sync };
+    }
+
+    if (moduleId == "hw-eyes")
+    {
+        NodeOutputGroup dx;
+        dx.id = "eyes_dx";
+        dx.name = "Occhio Destro (DX)";
+        dx.isExpanded = true;
+        dx.items = {
+            { "mod:eye_dx_open",    "Apertura DX",      MiMOLookAndFeel::crayonCyan,  false, "(verso manopola)" },
+            { "mod:eye_dx_blink",   "Chiusura / Blink", MiMOLookAndFeel::crayonSage,  false, "(verso manopola)" },
+            { "trigger:eye_dx_blink","Trigger Blink DX",juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" }
+        };
+
+        NodeOutputGroup sx;
+        sx.id = "eyes_sx";
+        sx.name = "Occhio Sinistro (SX)";
+        sx.isExpanded = true;
+        sx.items = {
+            { "mod:eye_sx_open",    "Apertura SX",      MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+            { "mod:eye_sx_blink",   "Chiusura / Blink", MiMOLookAndFeel::crayonSage,  false, "(verso manopola)" },
+            { "trigger:eye_sx_blink","Trigger Blink SX",juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" }
+        };
+
+        NodeOutputGroup gaze;
+        gaze.id = "eyes_gaze";
+        gaze.name = "Sguardo & Stupore";
+        gaze.isExpanded = false;
+        gaze.items = {
+            { "mod:gaze_x",             "Sguardo Orizz. X",      MiMOLookAndFeel::crayonCyan,   false, "(verso manopola)" },
+            { "mod:gaze_y",             "Sguardo Vert. Y",       MiMOLookAndFeel::crayonOchre,  false, "(verso manopola)" },
+            { "mod:eyes_wide",          "Occhi Spalancati",      MiMOLookAndFeel::crayonCherry, false, "(verso manopola)" },
+            { "trigger:eyes_double_blink","Trigger Doppio Blink",juce::Colour(0xFFFF7A18),      true,  "(verso TRIG strumento)" }
+        };
+        return { dx, sx, gaze };
+    }
+
+    if (moduleId == "hw-smile")
+    {
+        NodeOutputGroup mainGrp;
+        mainGrp.id = "smile_main";
+        mainGrp.name = "Sorriso & Bocca";
+        mainGrp.isExpanded = true;
+        mainGrp.items = {
+            { "mod:smile_amount", "Intensita' Sorriso", MiMOLookAndFeel::crayonPeach,  false, "(verso manopola)" },
+            { "mod:smile_width",  "Larghezza Sorriso",  MiMOLookAndFeel::crayonOchre,  false, "(verso manopola)" },
+            { "mod:mouth_open",   "Apertura Bocca",     MiMOLookAndFeel::crayonCherry, false, "(verso manopola)" },
+            { "trigger:smile_snap","Trigger Sorriso",   juce::Colour(0xFFFF7A18),      true,  "(verso TRIG strumento)" },
+            { "trigger:mouth_pop", "Trigger Pop Bocca", juce::Colour(0xFFFF7A18),      true,  "(verso TRIG strumento)" }
+        };
+
+        NodeOutputGroup sidesGrp;
+        sidesGrp.id = "smile_sides";
+        sidesGrp.name = "Sorriso DX / SX";
+        sidesGrp.isExpanded = false;
+        sidesGrp.items = {
+            { "mod:smile_dx", "Sorriso DX", MiMOLookAndFeel::crayonCyan,  false, "(verso manopola)" },
+            { "mod:smile_sx", "Sorriso SX", MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" }
+        };
+        return { mainGrp, sidesGrp };
+    }
+
+    if (moduleId == "hw-mustache")
+    {
+        NodeOutputGroup curlGrp;
+        curlGrp.id = "baffi_curl";
+        curlGrp.name = "Arriccio & Guizzo Baffi";
+        curlGrp.isExpanded = true;
+        curlGrp.items = {
+            { "mod:baffi_curl",   "Arriccio Baffi",       MiMOLookAndFeel::crayonOchre, false, "(verso manopola)" },
+            { "mod:baffi_wiggle", "Micro-Guizzo Baffi",   MiMOLookAndFeel::crayonSage,  false, "(verso manopola)" },
+            { "trigger:baffi_twitch","Trigger Guizzo Baffi",juce::Colour(0xFFFF7A18),   true,  "(verso TRIG strumento)" }
+        };
+
+        NodeOutputGroup sidesGrp;
+        sidesGrp.id = "baffi_sides";
+        sidesGrp.name = "Baffi DX / SX";
+        sidesGrp.isExpanded = true;
+        sidesGrp.items = {
+            { "mod:baffi_dx",       "Arriccio DX",       MiMOLookAndFeel::crayonCyan,  false, "(verso manopola)" },
+            { "mod:baffi_sx",       "Arriccio SX",       MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+            { "trigger:baffi_dx_snap","Trigger Guizzo DX",juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:baffi_sx_snap","Trigger Guizzo SX",juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" }
+        };
+        return { curlGrp, sidesGrp };
+    }
+
+    if (moduleId == "hw-body")
+    {
+        NodeOutputGroup core;
+        core.id = "body_core";
+        core.name = "Baricentro, Testa & Busto";
+        core.isExpanded = true;
+        core.items = {
+            { "mod:body_x",     "Posizione Corpo X",   MiMOLookAndFeel::crayonMint,   false, "(verso manopola)" },
+            { "mod:body_y",     "Altezza / Salto Y",   MiMOLookAndFeel::crayonCyan,   false, "(verso manopola)" },
+            { "mod:body_z",     "Distanza / Scala Z",  MiMOLookAndFeel::crayonOchre,  false, "(verso manopola)" },
+            { "mod:head_x",     "Testa Orizz. X",      MiMOLookAndFeel::crayonLilac,  false, "(verso manopola)" },
+            { "mod:head_y",     "Testa Vert. Y",       MiMOLookAndFeel::crayonLilac,  false, "(verso manopola)" },
+            { "mod:torso_lean", "Inclinazione Busto",  MiMOLookAndFeel::crayonSage,   false, "(verso manopola)" }
+        };
+
+        NodeOutputGroup armDx;
+        armDx.id = "body_arm_dx";
+        armDx.name = "Braccio Destro (DX)";
+        armDx.isExpanded = true;
+        armDx.items = {
+            { "mod:arm_dx_x",     "Polso DX Orizz. X",   MiMOLookAndFeel::crayonCyan,  false, "(verso manopola)" },
+            { "mod:arm_dx_y",     "Polso DX Altezza Y",  MiMOLookAndFeel::crayonCyan,  false, "(verso manopola)" },
+            { "mod:elbow_dx_x",   "Gomito DX X",         MiMOLookAndFeel::crayonSage,  false, "(verso manopola)" },
+            { "mod:elbow_dx_y",   "Gomito DX Y",         MiMOLookAndFeel::crayonSage,  false, "(verso manopola)" },
+            { "mod:arm_dx_bend",  "Piegamento Gomito DX",MiMOLookAndFeel::crayonOchre, false, "(verso manopola)" },
+            { "mod:arm_dx_raise", "Alzata Braccio DX",   MiMOLookAndFeel::crayonCyan,  false, "(verso manopola)" }
+        };
+
+        NodeOutputGroup armSx;
+        armSx.id = "body_arm_sx";
+        armSx.name = "Braccio Sinistro (SX)";
+        armSx.isExpanded = false;
+        armSx.items = {
+            { "mod:arm_sx_x",     "Polso SX Orizz. X",   MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+            { "mod:arm_sx_y",     "Polso SX Altezza Y",  MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+            { "mod:elbow_sx_x",   "Gomito SX X",         MiMOLookAndFeel::crayonOchre, false, "(verso manopola)" },
+            { "mod:elbow_sx_y",   "Gomito SX Y",         MiMOLookAndFeel::crayonOchre, false, "(verso manopola)" },
+            { "mod:arm_sx_bend",  "Piegamento Gomito SX",MiMOLookAndFeel::crayonOchre, false, "(verso manopola)" },
+            { "mod:arm_sx_raise", "Alzata Braccio SX",   MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" }
+        };
+
+        NodeOutputGroup legDx;
+        legDx.id = "body_leg_dx";
+        legDx.name = "Gamba Destra (DX)";
+        legDx.isExpanded = false;
+        legDx.items = {
+            { "mod:hip_dx_y",   "Anca DX Y",           MiMOLookAndFeel::crayonCyan,  false, "(verso manopola)" },
+            { "mod:knee_dx_x",  "Ginocchio DX X",      MiMOLookAndFeel::crayonCyan,  false, "(verso manopola)" },
+            { "mod:knee_dx_y",  "Ginocchio DX Y",      MiMOLookAndFeel::crayonCyan,  false, "(verso manopola)" },
+            { "mod:ankle_dx_x", "Piede / Caviglia DX X",MiMOLookAndFeel::crayonMint, false, "(verso manopola)" },
+            { "mod:ankle_dx_y", "Piede / Caviglia DX Y",MiMOLookAndFeel::crayonMint, false, "(verso manopola)" }
+        };
+
+        NodeOutputGroup legSx;
+        legSx.id = "body_leg_sx";
+        legSx.name = "Gamba Sinistra (SX)";
+        legSx.isExpanded = false;
+        legSx.items = {
+            { "mod:hip_sx_y",   "Anca SX Y",           MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+            { "mod:knee_sx_x",  "Ginocchio SX X",      MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+            { "mod:knee_sx_y",  "Ginocchio SX Y",      MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+            { "mod:ankle_sx_x", "Piede / Caviglia SX X",MiMOLookAndFeel::crayonOchre,false, "(verso manopola)" },
+            { "mod:ankle_sx_y", "Piede / Caviglia SX Y",MiMOLookAndFeel::crayonOchre,false, "(verso manopola)" }
+        };
+
+        return { core, armDx, armSx, legDx, legSx };
+    }
+
+    if (moduleId == "hw-gest-hands")
+    {
+        NodeOutputGroup dxG;
+        dxG.id = "gh_dx";
+        dxG.name = "Pose Mano Destra (DX)";
+        dxG.isExpanded = true;
+        dxG.items = {
+            { "trigger:g_dx_fist",       "Pugno Chiuso DX",   juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_dx_open",       "Mano Aperta DX",    juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_dx_thumb_up",   "Pollice Su DX",     juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_dx_thumb_down", "Pollice Giu' DX",   juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_dx_victory",    "Vittoria / Pace DX",juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_dx_point",      "Indice Puntato DX", juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_dx_gun",        "Pistola / L DX",    juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_dx_shaka",      "Shaka / Surf DX",   juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_dx_rock",       "Rock / Corna DX",   juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_dx_ok",         "OK / Anello DX",    juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "mod:g_dx_conf",           "Presenza Mano DX",  MiMOLookAndFeel::crayonCyan,  false, "(verso manopola)" }
+        };
+
+        NodeOutputGroup sxG;
+        sxG.id = "gh_sx";
+        sxG.name = "Pose Mano Sinistra (SX)";
+        sxG.isExpanded = false;
+        sxG.items = {
+            { "trigger:g_sx_fist",       "Pugno Chiuso SX",   juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_sx_open",       "Mano Aperta SX",    juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_sx_thumb_up",   "Pollice Su SX",     juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_sx_thumb_down", "Pollice Giu' SX",   juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_sx_victory",    "Vittoria / Pace SX",juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_sx_point",      "Indice Puntato SX", juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_sx_gun",        "Pistola / L SX",    juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_sx_shaka",      "Shaka / Surf SX",   juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_sx_rock",       "Rock / Corna SX",   juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:g_sx_ok",         "OK / Anello SX",    juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "mod:g_sx_conf",           "Presenza Mano SX",  MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" }
+        };
+
+        NodeOutputGroup dynG;
+        dynG.id = "gh_dyn";
+        dynG.name = "Colpi Aria, Swipe & Battimani";
+        dynG.isExpanded = true;
+        dynG.items = {
+            { "trigger:g_dx_snap",  "Colpo Giu' Aria DX", juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:g_sx_snap",  "Colpo Giu' Aria SX", juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:g_dx_swipe", "Swipe Rapido DX",    juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:g_sx_swipe", "Swipe Rapido SX",    juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:g_dx_wave",  "Saluto / Onda DX",   juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:g_sx_wave",  "Saluto / Onda SX",   juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:g_clap",     "Battimani DX+SX",    juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "mod:g_hands_speed",  "Velocita' Mani",     MiMOLookAndFeel::crayonOchre,false, "(verso manopola)" }
+        };
+
+        return { dxG, sxG, dynG };
+    }
+
+    if (moduleId == "hw-gest-face")
+    {
+        NodeOutputGroup eyesG;
+        eyesG.id = "gf_eyes";
+        eyesG.name = "Occhi & Sopracciglia";
+        eyesG.isExpanded = true;
+        eyesG.items = {
+            { "trigger:gf_wink_dx",  "Occhiolino DX (Wink)", juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
+            { "trigger:gf_wink_sx",  "Occhiolino SX (Wink)", juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
+            { "trigger:gf_surprise", "Stupore (Occhi+Sopr.)",juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
+            { "trigger:gf_frown",    "Corruccio / Focus",    juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" }
+        };
+
+        NodeOutputGroup mouthG;
+        mouthG.id = "gf_mouth";
+        mouthG.name = "Bocca & Espressioni";
+        mouthG.isExpanded = true;
+        mouthG.items = {
+            { "trigger:gf_smile",   "Sorriso Deciso", juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
+            { "trigger:gf_mouth_o", "Bocca O / Pop",  juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
+            { "trigger:gf_kiss",    "Bacio / Pucker", juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
+            { "trigger:gf_smirk",   "Smorfia Baffi",  juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" }
+        };
+
+        NodeOutputGroup headG;
+        headG.id = "gf_head";
+        headG.name = "Testa & Cenni";
+        headG.isExpanded = false;
+        headG.items = {
+            { "mod:gf_head_tilt",  "Tilt Testa DX / SX", MiMOLookAndFeel::crayonCyan,  false, "(verso manopola)" },
+            { "mod:gf_head_yaw",   "Rotazione Yaw DX/SX",MiMOLookAndFeel::crayonLilac, false, "(verso manopola)" },
+            { "mod:gf_head_pitch", "Su / Giu' Testa",    MiMOLookAndFeel::crayonOchre, false, "(verso manopola)" },
+            { "trigger:gf_nod",    "Cenno Si' (Nod)",    juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:gf_shake",  "Cenno No (Shake)",   juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" }
+        };
+
+        return { eyesG, mouthG, headG };
+    }
+
+    if (moduleId == "hw-gest-body")
+    {
+        NodeOutputGroup armsG;
+        armsG.id = "gb_arms";
+        armsG.name = "Braccia & Pose";
+        armsG.isExpanded = true;
+        armsG.items = {
+            { "trigger:gb_arm_dx_up",    "Braccio DX Alzato",    juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
+            { "trigger:gb_arm_sx_up",    "Braccio SX Alzato",    juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
+            { "trigger:gb_arms_both_up", "Entrambe Braccia Su",  juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
+            { "trigger:gb_tpose",        "T-Pose Braccia Aperte",juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" }
+        };
+
+        NodeOutputGroup torsoG;
+        torsoG.id = "gb_torso";
+        torsoG.name = "Busto, Salto & Energia";
+        torsoG.isExpanded = true;
+        torsoG.items = {
+            { "mod:gb_lean_x",   "Piega Busto DX / SX", MiMOLookAndFeel::crayonMint,   false, "(verso manopola)" },
+            { "mod:gb_energy",   "Energia Movimento",   MiMOLookAndFeel::crayonCherry, false, "(verso manopola)" },
+            { "trigger:gb_jump", "Salto / Stacco",      juce::Colour(0xFFFF7A18),      true,  "(verso TRIG strumento)" },
+            { "trigger:gb_squat","Squat / Abbassam.",   juce::Colour(0xFFFF7A18),      true,  "(verso TRIG strumento)" }
+        };
+
+        NodeOutputGroup legsG;
+        legsG.id = "gb_legs";
+        legsG.name = "Passi & Gambe DX / SX";
+        legsG.isExpanded = false;
+        legsG.items = {
+            { "trigger:gb_step_dx", "Passo / Ginocchio DX", juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
+            { "trigger:gb_step_sx", "Passo / Ginocchio SX", juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" }
+        };
+
+        return { armsG, torsoG, legsG };
+    }
+
+    if (moduleId == "hw-gest-social")
+    {
+        NodeOutputGroup handsTouchG;
+        handsTouchG.id = "sc_hands";
+        handsTouchG.name = "Contatti Mani (2+ Persone)";
+        handsTouchG.isExpanded = true;
+        handsTouchG.items = {
+            { "trigger:sc_high_five",   "Batti il Cinque",    juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:sc_fist_bump",   "Pugno contro Pugno", juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:sc_hands_touch", "Tocco Mani",         juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:sc_handshake",   "Mani Unite (Hold)",  juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "mod:sc_hands_dist",      "Prossimita' Mani",   MiMOLookAndFeel::crayonCyan, false, "(verso manopola)" }
+        };
+
+        NodeOutputGroup bodyTouchG;
+        bodyTouchG.id = "sc_bodies";
+        bodyTouchG.name = "Contatti Corpo & Vicinanza";
+        bodyTouchG.isExpanded = true;
+        bodyTouchG.items = {
+            { "trigger:sc_shoulder_tap", "Tocco Spalla",       juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:sc_head_pat",     "Tocco Testa",        juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:sc_hug_close",    "Abbraccio / Vicini", juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "mod:sc_people_dist",      "Vicinanza Corpi",    MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+            { "mod:sc_people_count",     "Numero Persone",     MiMOLookAndFeel::crayonMint,  false, "(verso manopola)" }
+        };
+
+        return { handsTouchG, bodyTouchG };
+    }
+
+    // Default: "hw-eye" (Modulo Mani AI)
+    NodeOutputGroup grpDxRoot;
+    grpDxRoot.id = "eye_dx";
+    grpDxRoot.name = "Mano Destra (DX)";
+    grpDxRoot.isExpanded = true;
+
+    NodeOutputGroup grpDxPalm;
+    grpDxPalm.id = "eye_dx_palm";
+    grpDxPalm.name = "Palmo 3D";
+    grpDxPalm.parentGroup = "eye_dx";
+    grpDxPalm.isExpanded = true;
+    grpDxPalm.items = {
+        { "mod:dx_x",    "Posizione Orizz. X",  MiMOLookAndFeel::crayonCyan,   false, "(verso manopola)" },
+        { "mod:dx_y",    "Altezza Vert. Y",     MiMOLookAndFeel::crayonOchre,  false, "(verso manopola)" },
+        { "mod:dx_z",    "Distanza / Prof. Z",  MiMOLookAndFeel::crayonCherry, false, "(verso manopola)" },
+        { "mod:dx_fist", "Apertura / Pugno",    MiMOLookAndFeel::crayonSage,   false, "(verso manopola)" },
+        { "mod:dx_tilt", "Inclinazione Polso",  MiMOLookAndFeel::crayonPeach,  false, "(verso manopola)" }
+    };
+
+    NodeOutputGroup grpDxFingers;
+    grpDxFingers.id = "eye_dx_fingers";
+    grpDxFingers.name = "Dita & Falangi";
+    grpDxFingers.parentGroup = "eye_dx";
+    grpDxFingers.isExpanded = false;
+    grpDxFingers.items = {
+        { "mod:dx_thumb", "Chiusura Pollice",  MiMOLookAndFeel::crayonOchre,  false, "(verso manopola)" },
+        { "mod:dx_idx",   "Chiusura Indice",   MiMOLookAndFeel::crayonCyan,   false, "(verso manopola)" },
+        { "mod:dx_mid",   "Chiusura Medio",    MiMOLookAndFeel::crayonSage,   false, "(verso manopola)" },
+        { "mod:dx_rng",   "Chiusura Anulare",  MiMOLookAndFeel::crayonOchre,  false, "(verso manopola)" },
+        { "mod:dx_pky",   "Chiusura Mignolo",  MiMOLookAndFeel::crayonCherry, false, "(verso manopola)" }
+    };
+
+    NodeOutputGroup grpDxPinches;
+    grpDxPinches.id = "eye_dx_pinches";
+    grpDxPinches.name = "Trigger Pinch";
+    grpDxPinches.parentGroup = "eye_dx";
+    grpDxPinches.isExpanded = false;
+    grpDxPinches.items = {
+        { "trigger:dx_pinch_idx", "Pinch Indice",  juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
+        { "trigger:dx_pinch_mid", "Pinch Medio",   juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
+        { "trigger:dx_pinch_rng", "Pinch Anulare", juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
+        { "trigger:dx_pinch_pky", "Pinch Mignolo", juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" }
+    };
+
+    NodeOutputGroup grpSxRoot;
+    grpSxRoot.id = "eye_sx";
+    grpSxRoot.name = "Mano Sinistra (SX)";
+    grpSxRoot.isExpanded = false;
+
+    NodeOutputGroup grpSxPalm;
+    grpSxPalm.id = "eye_sx_palm";
+    grpSxPalm.name = "Palmo 3D";
+    grpSxPalm.parentGroup = "eye_sx";
+    grpSxPalm.isExpanded = true;
+    grpSxPalm.items = {
+        { "mod:sx_x",    "Posizione Orizz. X",  MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+        { "mod:sx_y",    "Altezza Vert. Y",     MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+        { "mod:sx_z",    "Distanza / Prof. Z",  MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+        { "mod:sx_fist", "Apertura / Pugno",    MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+        { "mod:sx_tilt", "Inclinazione Polso",  MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" }
+    };
+
+    NodeOutputGroup grpSxFingers;
+    grpSxFingers.id = "eye_sx_fingers";
+    grpSxFingers.name = "Dita & Falangi";
+    grpSxFingers.parentGroup = "eye_sx";
+    grpSxFingers.isExpanded = false;
+    grpSxFingers.items = {
+        { "mod:sx_thumb", "Chiusura Pollice",  MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+        { "mod:sx_idx",   "Chiusura Indice",   MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+        { "mod:sx_mid",   "Chiusura Medio",    MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+        { "mod:sx_rng",   "Chiusura Anulare",  MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+        { "mod:sx_pky",   "Chiusura Mignolo",  MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" }
+    };
+
+    NodeOutputGroup grpSxPinches;
+    grpSxPinches.id = "eye_sx_pinches";
+    grpSxPinches.name = "Trigger Pinch";
+    grpSxPinches.parentGroup = "eye_sx";
+    grpSxPinches.isExpanded = false;
+    grpSxPinches.items = {
+        { "trigger:sx_pinch_idx", "Pinch Indice",  juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
+        { "trigger:sx_pinch_mid", "Pinch Medio",   juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
+        { "trigger:sx_pinch_rng", "Pinch Anulare", juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" },
+        { "trigger:sx_pinch_pky", "Pinch Mignolo", juce::Colour(0xFFFF7A18), true, "(verso TRIG strumento)" }
+    };
+
+    return {
+        grpDxRoot, grpDxPalm, grpDxFingers, grpDxPinches,
+        grpSxRoot, grpSxPalm, grpSxFingers, grpSxPinches
+    };
+}
+
+CanvasNode CanvasGraphEditor::createVisionModuleNode(const juce::String& rawId, juce::Point<float> pos)
+{
+    const juce::String moduleId = (rawId == "hw-webcam") ? juce::String("hw-eye") : rawId;
+    CanvasNode n;
+    n.id = moduleId;
+    n.type = NodeType::HardwareModule;
+    n.isIntegratedCamera = (moduleId == "hw-eye");
+    n.pos = pos;
+    n.targetPos = pos;
+    n.size = { 255.0f, 380.0f };
+
+    if (moduleId == "hw-brows")
+    {
+        n.label = "Modulo Sopracciglia";
+        n.subtitle = "Alzata & Aggrott. DX / SX";
+        n.portBadge = "V1";
+        n.crayonColour = MiMOLookAndFeel::crayonLilac;
+    }
+    else if (moduleId == "hw-eyes")
+    {
+        n.label = "Modulo Occhi";
+        n.subtitle = "Blink, Aperture & Sguardo";
+        n.portBadge = "V2";
+        n.crayonColour = MiMOLookAndFeel::crayonCyan;
+    }
+    else if (moduleId == "hw-smile")
+    {
+        n.label = "Modulo Sorriso";
+        n.subtitle = "Sorriso, Larghezza & Bocca";
+        n.portBadge = "V3";
+        n.crayonColour = MiMOLookAndFeel::crayonPeach;
+    }
+    else if (moduleId == "hw-mustache")
+    {
+        n.label = "Modulo Baffi";
+        n.subtitle = "Arriccio & Micro-Guizzi";
+        n.portBadge = "V4";
+        n.crayonColour = MiMOLookAndFeel::crayonOchre;
+    }
+    else if (moduleId == "hw-body")
+    {
+        n.label = "Modulo Corpo Intero";
+        n.subtitle = "Arti DX/SX, Busto & Gambe";
+        n.portBadge = "V5";
+        n.crayonColour = MiMOLookAndFeel::crayonMint;
+    }
+    else if (moduleId == "hw-gest-hands")
+    {
+        n.label = "Gesture Mani";
+        n.subtitle = "Categorie Pose DX/SX ON/OFF";
+        n.portBadge = "G1";
+        n.crayonColour = MiMOLookAndFeel::crayonCyan;
+    }
+    else if (moduleId == "hw-gest-face")
+    {
+        n.label = "Gesture Volto & Testa";
+        n.subtitle = "Occhi, Bocca, Cenni ON/OFF";
+        n.portBadge = "G2";
+        n.crayonColour = MiMOLookAndFeel::crayonLilac;
+    }
+    else if (moduleId == "hw-gest-body")
+    {
+        n.label = "Gesture Corpo";
+        n.subtitle = "Pose, Salto, Passi ON/OFF";
+        n.portBadge = "G3";
+        n.crayonColour = MiMOLookAndFeel::crayonSage;
+    }
+    else if (moduleId == "hw-gest-social")
+    {
+        n.label = "Gesture Social";
+        n.subtitle = "Tocco Multi-Persona ON/OFF";
+        n.portBadge = "G4";
+        n.crayonColour = MiMOLookAndFeel::crayonPeach;
+    }
+    else
+    {
+        n.label = "Modulo Mani";
+        n.subtitle = "Tracking Mani 3D DX / SX";
+        n.portBadge = "P2";
+        n.crayonColour = juce::Colour(0xFF5D7690);
+    }
+
+    n.outputGroups = buildVisionOutputGroups(moduleId);
+    n.size.y = CanvasGeometry::getNodeCalculatedHeight(n);
+    return n;
+}
+
+void CanvasGraphEditor::toggleVisionModuleInCanvas(MainComponent& comp, const juce::String& rawId)
+{
+    const juce::String targetId = (rawId == "hw-webcam") ? juce::String("hw-eye") : rawId;
+    comp.camDropdownOpen = false;
+    const bool wasAnyVision = comp.isCameraInCanvas();
+
+    auto matchesTarget = [&targetId](const CanvasNode& n)
+    {
+        return (targetId == "hw-eye") ? n.isHandVisionNode() : (n.id == targetId);
+    };
+
+    const bool exists = std::any_of(comp.nodes.begin(), comp.nodes.end(), matchesTarget);
+    if (exists)
+    {
         comp.cables.erase(std::remove_if(comp.cables.begin(), comp.cables.end(),
-            [](const CanvasCable& c) {
-                return c.sourceNodeId == "hw-eye" || c.targetNodeId == "hw-eye" ||
-                       c.sourceNodeId == "hw-webcam" || c.targetNodeId == "hw-webcam";
+            [&targetId](const CanvasCable& c) {
+                auto matchStr = [&targetId](const juce::String& nid) {
+                    return nid == targetId || (targetId == "hw-eye" && nid == "hw-webcam");
+                };
+                return matchStr(c.sourceNodeId) || matchStr(c.targetNodeId);
             }), comp.cables.end());
-        comp.nodes.erase(std::remove_if(comp.nodes.begin(), comp.nodes.end(),
-            [](const CanvasNode& n) { return n.id == "hw-eye" || n.id == "hw-webcam" || n.isIntegratedCamera; }), comp.nodes.end());
-        if (comp.selectedNodeId == "hw-eye" || comp.selectedNodeId == "hw-webcam")
+        comp.nodes.erase(std::remove_if(comp.nodes.begin(), comp.nodes.end(), matchesTarget), comp.nodes.end());
+        if (comp.selectedNodeId == targetId || (targetId == "hw-eye" && comp.selectedNodeId == "hw-webcam"))
             comp.selectedNodeId.clear();
     }
     else
     {
-        CanvasNode eye;
-        eye.id = "hw-eye";
-        eye.type = NodeType::HardwareModule;
-        eye.isIntegratedCamera = true;
-        eye.label = "Modulo Occhio";
-        eye.subtitle = "Tracking Mano 3D - 60 FPS";
-        eye.portBadge = "P2";
-        eye.pos = { 35.0f, 175.0f };
-        eye.size = { 255.0f, 380.0f };
-        eye.crayonColour = juce::Colour(0xFF5D7690);
-        comp.nodes.push_back(eye);
+        juce::Point<float> pos { 35.0f, 175.0f };
+        int idxOffset = 0;
+        if (targetId == "hw-brows") idxOffset = 1;
+        else if (targetId == "hw-eyes") idxOffset = 2;
+        else if (targetId == "hw-smile") idxOffset = 3;
+        else if (targetId == "hw-mustache") idxOffset = 4;
+        else if (targetId == "hw-body") idxOffset = 5;
+        else if (targetId == "hw-gest-hands") idxOffset = 6;
+        else if (targetId == "hw-gest-face") idxOffset = 7;
+        else if (targetId == "hw-gest-body") idxOffset = 8;
+        else if (targetId == "hw-gest-social") idxOffset = 9;
 
-        comp.cables.push_back({ "c-eye-pi", "hw-eye", "audio:out", "rockpi", "audio:p2", false, MiMOLookAndFeel::fountainInk, {} });
-        comp.syncEyeNodeOutputsWithDetailSettings();
-        comp.startRealCamera();
+        pos = { 35.0f + static_cast<float>(idxOffset % 4) * 280.0f, 175.0f + static_cast<float>(idxOffset / 4) * 240.0f };
+        for (int tries = 0; tries < 6; ++tries)
+        {
+            bool clash = false;
+            for (const auto& existing : comp.nodes)
+            {
+                if (existing.pos.getDistanceFrom(pos) < 60.0f)
+                {
+                    clash = true;
+                    break;
+                }
+            }
+            if (!clash)
+                break;
+            pos.y += 65.0f;
+            pos.x += 25.0f;
+        }
+
+        CanvasNode visionNode = createVisionModuleNode(targetId, pos);
+        comp.nodes.push_back(visionNode);
+
+        if (targetId == "hw-eye")
+        {
+            const bool p2Used = std::any_of(comp.cables.begin(), comp.cables.end(),
+                [](const CanvasCable& c) { return c.targetNodeId == "rockpi" && c.targetPinId == "audio:p2"; });
+            if (!p2Used)
+                comp.cables.push_back({ "c-eye-pi", "hw-eye", "audio:out", "rockpi", "audio:p2", false, MiMOLookAndFeel::fountainInk, {} });
+            comp.syncEyeNodeOutputsWithDetailSettings();
+        }
     }
 
+    const bool nowAnyVision = comp.isCameraInCanvas();
+    if (!wasAnyVision && nowAnyVision)
+        comp.startRealCamera();
+    else if (wasAnyVision && !nowAnyVision)
+        comp.stopRealCamera();
+
+    comp.syncVisionConfig();
     comp.updateHardwareDeviceStates();
     comp.syncAudioRoutes();
     comp.repaint();
+}
+
+void CanvasGraphEditor::toggleCameraInCanvas(MainComponent& comp)
+{
+    toggleVisionModuleInCanvas(comp, "hw-eye");
 }
 
 void CanvasGraphEditor::insertEffectOnCable(MainComponent& comp, const CatalogItem& fx, const juce::String& cableId, juce::Point<float> worldPos)
@@ -315,9 +909,9 @@ void CanvasGraphEditor::deleteNode(MainComponent& comp, const juce::String& node
         comp.repaint();
         return;
     }
-    if (nodeToDelete.isIntegratedCamera || nodeToDelete.id == "hw-webcam" || nodeToDelete.id == "hw-eye")
+    if (nodeToDelete.isAnyVisionNode())
     {
-        toggleCameraInCanvas(comp);
+        toggleVisionModuleInCanvas(comp, nodeToDelete.id);
         if (comp.selectedNodeId == nodeId)
             comp.selectedNodeId.clear();
         comp.syncAudioRoutes();
@@ -485,36 +1079,57 @@ void CanvasGraphEditor::assignInstrumentToHardware(MainComponent& comp, const ju
     // Assegna la presa corretta in base al numero di strumenti già collegati
     juce::String srcSocket = "inst:out";
     juce::String dstSocket = "inst:in";
-    if (hwNode->isIntegratedCamera || hwNode->id == "hw-webcam" || hwNode->id == "hw-eye")
+    if (hwNode->id == "hw-eye" || hwNode->id == "hw-webcam" || hwNode->isIntegratedCamera ||
+        hwNode->id == "hw-brows" || hwNode->id == "hw-eyes" ||
+        hwNode->id == "hw-body" || hwNode->id == "hw-gest-hands")
     {
         if (connectedInsts.empty()) srcSocket = "inst:dx";
         else if (connectedInsts.size() == 1) srcSocket = "inst:sx";
         else srcSocket = "inst:out";
     }
+    else if (hwNode->id == "hw-smile" || hwNode->id == "hw-mustache" ||
+             hwNode->id == "hw-gest-face" || hwNode->id == "hw-gest-body" || hwNode->id == "hw-gest-social")
+    {
+        srcSocket = "inst:out";
+    }
     else if (hwNode->id == "hw-drum")
     {
-        const int padIdx = static_cast<int>(connectedInsts.size()) + 1;
-        if (padIdx <= 5)
-        {
-            srcSocket = "trigger:piezo" + juce::String(padIdx);
-            dstSocket = "trigger:in";
-        }
-        else srcSocket = "inst:out";
+        const int padIdx = (static_cast<int>(connectedInsts.size()) % 5) + 1;
+        srcSocket = "trigger:piezo" + juce::String(padIdx);
+        dstSocket = "trigger:in";
     }
 
     comp.cables.push_back({
         "c-trig-" + instNode.id,
         hwNode->id, srcSocket,
         instNode.id, dstSocket,
-        false, dstSocket == "inst:in" ? MiMOLookAndFeel::crayonCherry : juce::Colour(0xFFFF7A18), {}, true
+        false, dstSocket == "inst:in" ? MiMOLookAndFeel::crayonCherry : juce::Colour(0xFFFF7A18), {}, (dstSocket != "inst:in"), false
     });
 
     if (connectedInsts.empty())
     {
         if (hwNode->id == "hw-drum")
             comp.cables.push_back({ "c-vel-" + instNode.id, hwNode->id, "mod:vel", instNode.id, "param:direct.vol", true, MiMOLookAndFeel::crayonCherry, {} });
-        else if (hwNode->isIntegratedCamera || hwNode->id == "hw-webcam" || hwNode->id == "hw-eye")
+        else if (hwNode->isHandVisionNode())
             comp.cables.push_back({ "c-mod-" + instNode.id, hwNode->id, "mod:dx_y", instNode.id, "param:direct.cutoff", true, MiMOLookAndFeel::crayonOchre, {} });
+        else if (hwNode->id == "hw-brows")
+            comp.cables.push_back({ "c-mod-" + instNode.id, hwNode->id, "mod:brow_dx_lift", instNode.id, "param:direct.cutoff", true, MiMOLookAndFeel::crayonOchre, {} });
+        else if (hwNode->id == "hw-eyes")
+            comp.cables.push_back({ "c-mod-" + instNode.id, hwNode->id, "mod:eye_dx_open", instNode.id, "param:direct.cutoff", true, MiMOLookAndFeel::crayonOchre, {} });
+        else if (hwNode->id == "hw-smile")
+            comp.cables.push_back({ "c-mod-" + instNode.id, hwNode->id, "mod:smile_amount", instNode.id, "param:direct.cutoff", true, MiMOLookAndFeel::crayonOchre, {} });
+        else if (hwNode->id == "hw-mustache")
+            comp.cables.push_back({ "c-mod-" + instNode.id, hwNode->id, "mod:baffi_curl", instNode.id, "param:direct.cutoff", true, MiMOLookAndFeel::crayonOchre, {} });
+        else if (hwNode->id == "hw-body")
+            comp.cables.push_back({ "c-mod-" + instNode.id, hwNode->id, "mod:arm_dx_y", instNode.id, "param:direct.cutoff", true, MiMOLookAndFeel::crayonMint, {} });
+        else if (hwNode->id == "hw-gest-hands")
+            comp.cables.push_back({ "c-mod-" + instNode.id, hwNode->id, "mod:g_hands_speed", instNode.id, "param:direct.cutoff", true, MiMOLookAndFeel::crayonCyan, {} });
+        else if (hwNode->id == "hw-gest-face")
+            comp.cables.push_back({ "c-mod-" + instNode.id, hwNode->id, "mod:gf_head_tilt", instNode.id, "param:direct.cutoff", true, MiMOLookAndFeel::crayonLilac, {} });
+        else if (hwNode->id == "hw-gest-body")
+            comp.cables.push_back({ "c-mod-" + instNode.id, hwNode->id, "mod:gb_energy", instNode.id, "param:direct.cutoff", true, MiMOLookAndFeel::crayonSage, {} });
+        else if (hwNode->id == "hw-gest-social")
+            comp.cables.push_back({ "c-mod-" + instNode.id, hwNode->id, "mod:sc_hands_dist", instNode.id, "param:direct.cutoff", true, MiMOLookAndFeel::crayonPeach, {} });
     }
 
     hwNode->hasInstrument = true;

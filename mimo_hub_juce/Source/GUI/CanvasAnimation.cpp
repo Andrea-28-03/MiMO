@@ -1,6 +1,7 @@
 #include "CanvasAnimation.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
+#include "../Audio/Modules/Instruments/MiMOSoundBank.h"
 #include <cmath>
 #include <algorithm>
 
@@ -14,7 +15,13 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
 
     for (const auto& c : comp.cables)
     {
-        if (!c.isModulation || (!c.targetPinId.startsWith("param:") && c.targetPinId != "inst:tone"))
+        const bool isValidModTarget = c.targetPinId.startsWith("param:") ||
+                                      c.targetPinId == "inst:tone" ||
+                                      c.targetPinId == "mod:in" ||
+                                      c.targetPinId == "mod:a" ||
+                                      c.targetPinId == "mod:b" ||
+                                      c.targetPinId == "cv:pitch";
+        if (!c.isModulation || !isValidModTarget)
             continue;
 
         float modVal = -1.0f;
@@ -30,8 +37,9 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
             }
         }
 
-        if (srcNode != nullptr && (srcNode->isIntegratedCamera || srcNode->id == "hw-webcam" || srcNode->id == "hw-eye" ||
-                                   srcNode->isIntegratedMic || srcNode->id == "hw-mic" || srcNode->id == "hw-drum"))
+        if (srcNode != nullptr && (srcNode->isAnyVisionNode() ||
+                                   srcNode->isIntegratedMic || srcNode->id == "hw-mic" || srcNode->id == "hw-drum" ||
+                                   srcNode->id.startsWith("hw-midi-keyboard") || srcNode->id.startsWith("hw-midi-controller")))
         {
             if ((srcNode->isIntegratedMic || srcNode->id == "hw-mic") && comp.isMicRecording)
             {
@@ -53,12 +61,17 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
             }
             else if (srcNode->id.startsWith("hw-midi-keyboard"))
             {
-                if (c.sourcePinId == "cv:pitch" || c.sourcePinId == "mod:pitch")
-                    modVal = 0.5f;
+                const float kbdPitch = (srcNode->directParams.size() >= 2) ? srcNode->directParams[1].value : 0.50f;
+                const float kbdVel   = (srcNode->directParams.size() >= 3) ? srcNode->directParams[2].value : 0.85f;
+                if (c.sourcePinId == "cv:pitch" || c.sourcePinId == "mod:pitch" || c.sourcePinId == "note:out")
+                    modVal = kbdPitch;
                 else if (c.sourcePinId == "mod:vel")
-                    modVal = 0.85f;
+                    modVal = kbdVel;
                 else if (c.sourcePinId == "mod:gate")
-                    modVal = 1.0f;
+                {
+                    const float dspGate = comp.audioEngine.getNodeModulationValue(srcNode->id, "mod:gate");
+                    modVal = (dspGate >= 0.0f) ? dspGate : 0.0f;
+                }
             }
             else if (srcNode->id.startsWith("hw-midi-controller"))
             {
@@ -72,92 +85,74 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
                     }
                 }
             }
-            else if (srcNode->isIntegratedCamera || srcNode->id == "hw-webcam" || srcNode->id == "hw-eye")
+            else if (srcNode->isAnyVisionNode() && !comp.isPinEnabled(srcNode->id, c.sourcePinId))
+            {
+                modVal = -1.0f;
+            }
+            else if (srcNode->isHandVisionNode())
             {
                 const bool dxOn = comp.isHandEnabled(false);
                 const bool sxOn = comp.isHandEnabled(true);
 
-                const bool hasPrimary = comp.latestEyeState.hasHand;
-                const bool hasSecondary = comp.latestEyeState.hasSecondaryHand;
+                // Strict DX/SX identity lock: DX pins read exclusively hasHand (Right slot),
+                // SX pins read exclusively hasSecondaryHand (Left slot) with zero cross-hand substitution.
+                const bool hasDx = comp.latestEyeState.hasHand;
+                const bool hasSx = comp.latestEyeState.hasSecondaryHand;
+                const bool handsAiReady = (comp.eyeServer != nullptr && comp.eyeServer->isHandsModelReady());
 
-                if (hasPrimary || hasSecondary)
+                if (hasDx || hasSx)
                 {
-                    const bool useSecondaryForDx = !hasPrimary && hasSecondary;
-                    const bool usePrimaryForSx = !hasSecondary && hasPrimary;
-
-                    const float pX = hasPrimary ? comp.latestEyeState.palmX : (useSecondaryForDx ? comp.latestEyeState.secondaryPalmX : -1.0f);
-                    const float pY = hasPrimary ? comp.latestEyeState.palmY : (useSecondaryForDx ? comp.latestEyeState.secondaryPalmY : -1.0f);
-                    const float pZ = hasPrimary ? comp.latestEyeState.palmZ : (useSecondaryForDx ? comp.latestEyeState.secondaryPalmZ : -1.0f);
-                    const float pFist = hasPrimary ? comp.latestEyeState.fist : (useSecondaryForDx ? comp.latestEyeState.secondaryFist : -1.0f);
-                    const float pTilt = hasPrimary ? comp.latestEyeState.handTilt : (useSecondaryForDx ? comp.latestEyeState.secondaryHandTilt : -1.0f);
-
-                    const float sX = hasSecondary ? comp.latestEyeState.secondaryPalmX : (usePrimaryForSx ? comp.latestEyeState.palmX : -1.0f);
-                    const float sY = hasSecondary ? comp.latestEyeState.secondaryPalmY : (usePrimaryForSx ? comp.latestEyeState.palmY : -1.0f);
-                    const float sZ = hasSecondary ? comp.latestEyeState.secondaryPalmZ : (usePrimaryForSx ? comp.latestEyeState.palmZ : -1.0f);
-                    const float sFist = hasSecondary ? comp.latestEyeState.secondaryFist : (usePrimaryForSx ? comp.latestEyeState.fist : -1.0f);
-                    const float sTilt = hasSecondary ? comp.latestEyeState.secondaryHandTilt : (usePrimaryForSx ? comp.latestEyeState.handTilt : -1.0f);
-
-                    auto getDxFinger = [&](int idx) -> float {
-                        if (hasPrimary) return comp.latestEyeState.fingerFlex[static_cast<size_t>(idx)];
-                        if (useSecondaryForDx) return comp.latestEyeState.secondaryFingerFlex[static_cast<size_t>(idx)];
-                        return -1.0f;
-                    };
-                    auto getSxFinger = [&](int idx) -> float {
-                        if (hasSecondary) return comp.latestEyeState.secondaryFingerFlex[static_cast<size_t>(idx)];
-                        if (usePrimaryForSx) return comp.latestEyeState.fingerFlex[static_cast<size_t>(idx)];
-                        return -1.0f;
-                    };
-
-                    if (dxOn)
+                    if (dxOn && hasDx)
                     {
                         if (c.sourcePinId == "mod:dx_x" || c.sourcePinId == "mod:x")
-                            modVal = comp.isGroupEnabled("eye_dx_palm") ? pX : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_dx_palm") ? comp.latestEyeState.palmX : -1.0f;
                         else if (c.sourcePinId == "mod:dx_y" || c.sourcePinId == "mod:y")
-                            modVal = comp.isGroupEnabled("eye_dx_palm") ? pY : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_dx_palm") ? comp.latestEyeState.palmY : -1.0f;
                         else if (c.sourcePinId == "mod:dx_z" || c.sourcePinId == "mod:z" || c.sourcePinId == "mod:mot")
-                            modVal = comp.isGroupEnabled("eye_dx_palm") ? pZ : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_dx_palm") ? comp.latestEyeState.palmZ : -1.0f;
                         else if (c.sourcePinId == "mod:dx_fist" || c.sourcePinId == "mod:fist")
-                            modVal = comp.isGroupEnabled("eye_dx_palm") ? pFist : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_dx_palm") ? comp.latestEyeState.fist : -1.0f;
                         else if (c.sourcePinId == "mod:dx_tilt" || c.sourcePinId == "mod:tilt")
-                            modVal = comp.isGroupEnabled("eye_dx_palm") ? pTilt : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_dx_palm") ? comp.latestEyeState.handTilt : -1.0f;
                         else if (c.sourcePinId == "mod:dx_thumb" || c.sourcePinId == "mod:thumb")
-                            modVal = comp.isGroupEnabled("eye_dx_fingers") ? getDxFinger(0) : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_dx_fingers") ? comp.latestEyeState.fingerFlex[0] : -1.0f;
                         else if (c.sourcePinId == "mod:dx_idx" || c.sourcePinId == "mod:idx" || c.sourcePinId == "mod:pinch_idx")
-                            modVal = comp.isGroupEnabled("eye_dx_fingers") ? getDxFinger(1) : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_dx_fingers") ? comp.latestEyeState.fingerFlex[1] : -1.0f;
                         else if (c.sourcePinId == "mod:dx_mid" || c.sourcePinId == "mod:mid" || c.sourcePinId == "mod:pinch_mid")
-                            modVal = comp.isGroupEnabled("eye_dx_fingers") ? getDxFinger(2) : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_dx_fingers") ? comp.latestEyeState.fingerFlex[2] : -1.0f;
                         else if (c.sourcePinId == "mod:dx_rng" || c.sourcePinId == "mod:rng" || c.sourcePinId == "mod:pinch_rng")
-                            modVal = comp.isGroupEnabled("eye_dx_fingers") ? getDxFinger(3) : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_dx_fingers") ? comp.latestEyeState.fingerFlex[3] : -1.0f;
                         else if (c.sourcePinId == "mod:dx_pky" || c.sourcePinId == "mod:pky" || c.sourcePinId == "mod:pinch_pky")
-                            modVal = comp.isGroupEnabled("eye_dx_fingers") ? getDxFinger(4) : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_dx_fingers") ? comp.latestEyeState.fingerFlex[4] : -1.0f;
                     }
 
-                    if (sxOn && modVal < 0.0f)
+                    if (sxOn && hasSx && modVal < 0.0f)
                     {
                         if (c.sourcePinId == "mod:sx_x")
-                            modVal = comp.isGroupEnabled("eye_sx_palm") ? sX : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_sx_palm") ? comp.latestEyeState.secondaryPalmX : -1.0f;
                         else if (c.sourcePinId == "mod:sx_y")
-                            modVal = comp.isGroupEnabled("eye_sx_palm") ? sY : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_sx_palm") ? comp.latestEyeState.secondaryPalmY : -1.0f;
                         else if (c.sourcePinId == "mod:sx_z")
-                            modVal = comp.isGroupEnabled("eye_sx_palm") ? sZ : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_sx_palm") ? comp.latestEyeState.secondaryPalmZ : -1.0f;
                         else if (c.sourcePinId == "mod:sx_fist")
-                            modVal = comp.isGroupEnabled("eye_sx_palm") ? sFist : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_sx_palm") ? comp.latestEyeState.secondaryFist : -1.0f;
                         else if (c.sourcePinId == "mod:sx_tilt")
-                            modVal = comp.isGroupEnabled("eye_sx_palm") ? sTilt : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_sx_palm") ? comp.latestEyeState.secondaryHandTilt : -1.0f;
                         else if (c.sourcePinId == "mod:sx_thumb")
-                            modVal = comp.isGroupEnabled("eye_sx_fingers") ? getSxFinger(0) : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_sx_fingers") ? comp.latestEyeState.secondaryFingerFlex[0] : -1.0f;
                         else if (c.sourcePinId == "mod:sx_idx")
-                            modVal = comp.isGroupEnabled("eye_sx_fingers") ? getSxFinger(1) : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_sx_fingers") ? comp.latestEyeState.secondaryFingerFlex[1] : -1.0f;
                         else if (c.sourcePinId == "mod:sx_mid")
-                            modVal = comp.isGroupEnabled("eye_sx_fingers") ? getSxFinger(2) : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_sx_fingers") ? comp.latestEyeState.secondaryFingerFlex[2] : -1.0f;
                         else if (c.sourcePinId == "mod:sx_rng")
-                            modVal = comp.isGroupEnabled("eye_sx_fingers") ? getSxFinger(3) : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_sx_fingers") ? comp.latestEyeState.secondaryFingerFlex[3] : -1.0f;
                         else if (c.sourcePinId == "mod:sx_pky")
-                            modVal = comp.isGroupEnabled("eye_sx_fingers") ? getSxFinger(4) : -1.0f;
+                            modVal = comp.isGroupEnabled("eye_sx_fingers") ? comp.latestEyeState.secondaryFingerFlex[4] : -1.0f;
                     }
                 }
-                else if (comp.isCameraRecording)
+                else if (comp.isCameraRecording && !handsAiReady)
                 {
+                    // Optical pixel fallback only when AI worker is not ready
                     const float optX = juce::jlimit(0.0f, 1.0f, (comp.realCameraCentroidX.load() + 1.0f) * 0.5f);
                     const float optY = juce::jlimit(0.0f, 1.0f, 1.0f - (comp.realCameraCentroidY.load() + 1.0f) * 0.5f);
                     float optZ = comp.realCameraMotion.load();
@@ -166,39 +161,97 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
                     else if (comp.cameraTrackingMode == CameraTrackingMode::Presence)
                         optZ = juce::jlimit(0.0f, 1.0f, 1.0f - std::hypot(comp.realCameraCentroidX.load(), comp.realCameraCentroidY.load()) * 0.65f);
 
-                    const float optFist = comp.realCameraMotion.load();
-
-                    if (dxOn)
+                    if (dxOn && c.sourcePinId.startsWith("mod:dx_"))
                     {
-                        if (c.sourcePinId == "mod:dx_x" || c.sourcePinId == "mod:x")
-                            modVal = optX;
-                        else if (c.sourcePinId == "mod:dx_y" || c.sourcePinId == "mod:y")
-                            modVal = optY;
-                        else if (c.sourcePinId == "mod:dx_z" || c.sourcePinId == "mod:z" || c.sourcePinId == "mod:mot")
-                            modVal = optZ;
-                        else if (c.sourcePinId == "mod:dx_fist" || c.sourcePinId == "mod:fist")
-                            modVal = optFist;
-                        else if (c.sourcePinId == "mod:dx_tilt" || c.sourcePinId == "mod:tilt")
-                            modVal = optX;
-                        else if (c.sourcePinId.startsWith("mod:dx_"))
-                            modVal = optFist;
-                    }
-                    if (sxOn && modVal < 0.0f)
-                    {
-                        if (c.sourcePinId == "mod:sx_x")
-                            modVal = optX;
-                        else if (c.sourcePinId == "mod:sx_y")
-                            modVal = optY;
-                        else if (c.sourcePinId == "mod:sx_z")
-                            modVal = optZ;
-                        else if (c.sourcePinId == "mod:sx_fist")
-                            modVal = optFist;
-                        else if (c.sourcePinId == "mod:sx_tilt")
-                            modVal = optX;
-                        else if (c.sourcePinId.startsWith("mod:sx_"))
-                            modVal = optFist;
+                        if (c.sourcePinId == "mod:dx_x") modVal = optX;
+                        else if (c.sourcePinId == "mod:dx_y") modVal = optY;
+                        else if (c.sourcePinId == "mod:dx_z") modVal = optZ;
                     }
                 }
+            }
+            else if (srcNode->isFaceVisionNode() && comp.latestFaceState.detected)
+            {
+                const auto& f = comp.latestFaceState;
+                if (srcNode->id == "hw-brows")
+                {
+                    if (c.sourcePinId == "mod:brow_dx_lift")        modVal = comp.isGroupEnabled("brows_dx") ? f.browDxLift : -1.0f;
+                    else if (c.sourcePinId == "mod:brow_dx_furrow") modVal = comp.isGroupEnabled("brows_dx") ? f.browDxFurrow : -1.0f;
+                    else if (c.sourcePinId == "mod:brow_sx_lift")   modVal = comp.isGroupEnabled("brows_sx") ? f.browSxLift : -1.0f;
+                    else if (c.sourcePinId == "mod:brow_sx_furrow") modVal = comp.isGroupEnabled("brows_sx") ? f.browSxFurrow : -1.0f;
+                    else if (c.sourcePinId == "mod:brows_tilt")     modVal = comp.isGroupEnabled("brows_sync") ? f.browsTilt : -1.0f;
+                }
+                else if (srcNode->id == "hw-eyes")
+                {
+                    if (c.sourcePinId == "mod:eye_dx_open")         modVal = comp.isGroupEnabled("eyes_dx") ? f.eyeDxOpen : -1.0f;
+                    else if (c.sourcePinId == "mod:eye_dx_blink")   modVal = comp.isGroupEnabled("eyes_dx") ? f.eyeDxBlink : -1.0f;
+                    else if (c.sourcePinId == "mod:eye_sx_open")    modVal = comp.isGroupEnabled("eyes_sx") ? f.eyeSxOpen : -1.0f;
+                    else if (c.sourcePinId == "mod:eye_sx_blink")   modVal = comp.isGroupEnabled("eyes_sx") ? f.eyeSxBlink : -1.0f;
+                    else if (c.sourcePinId == "mod:gaze_x")         modVal = comp.isGroupEnabled("eyes_gaze") ? f.gazeX : -1.0f;
+                    else if (c.sourcePinId == "mod:gaze_y")         modVal = comp.isGroupEnabled("eyes_gaze") ? f.gazeY : -1.0f;
+                    else if (c.sourcePinId == "mod:eyes_wide")      modVal = comp.isGroupEnabled("eyes_gaze") ? f.eyesWide : -1.0f;
+                }
+                else if (srcNode->id == "hw-smile")
+                {
+                    if (c.sourcePinId == "mod:smile_amount")        modVal = comp.isGroupEnabled("smile_main") ? f.smileAmount : -1.0f;
+                    else if (c.sourcePinId == "mod:smile_width")    modVal = comp.isGroupEnabled("smile_main") ? f.smileWidth : -1.0f;
+                    else if (c.sourcePinId == "mod:mouth_open")     modVal = comp.isGroupEnabled("smile_main") ? f.mouthOpen : -1.0f;
+                    else if (c.sourcePinId == "mod:smile_dx")       modVal = comp.isGroupEnabled("smile_sides") ? f.smileDx : -1.0f;
+                    else if (c.sourcePinId == "mod:smile_sx")       modVal = comp.isGroupEnabled("smile_sides") ? f.smileSx : -1.0f;
+                }
+                else if (srcNode->id == "hw-mustache")
+                {
+                    if (c.sourcePinId == "mod:baffi_curl")          modVal = comp.isGroupEnabled("baffi_curl") ? f.baffiCurl : -1.0f;
+                    else if (c.sourcePinId == "mod:baffi_wiggle")   modVal = comp.isGroupEnabled("baffi_curl") ? f.baffiWiggle : -1.0f;
+                    else if (c.sourcePinId == "mod:baffi_dx")       modVal = comp.isGroupEnabled("baffi_sides") ? f.baffiDx : -1.0f;
+                    else if (c.sourcePinId == "mod:baffi_sx")       modVal = comp.isGroupEnabled("baffi_sides") ? f.baffiSx : -1.0f;
+                }
+            }
+            else if (srcNode->isBodyVisionNode() && comp.latestBodyState.detected)
+            {
+                const auto& b = comp.latestBodyState;
+                if      (c.sourcePinId == "mod:body_x")      modVal = b.bodyX;
+                else if (c.sourcePinId == "mod:body_y")      modVal = b.bodyY;
+                else if (c.sourcePinId == "mod:body_z")      modVal = b.bodyZ;
+                else if (c.sourcePinId == "mod:head_x")      modVal = b.headX;
+                else if (c.sourcePinId == "mod:head_y")      modVal = b.headY;
+                else if (c.sourcePinId == "mod:torso_lean")  modVal = b.torsoLean;
+                else if (c.sourcePinId == "mod:arm_dx_x")    modVal = b.armDxX;
+                else if (c.sourcePinId == "mod:arm_dx_y")    modVal = b.armDxY;
+                else if (c.sourcePinId == "mod:elbow_dx_x")  modVal = b.elbowDxX;
+                else if (c.sourcePinId == "mod:elbow_dx_y")  modVal = b.elbowDxY;
+                else if (c.sourcePinId == "mod:arm_dx_bend") modVal = b.armDxBend;
+                else if (c.sourcePinId == "mod:arm_dx_raise")modVal = b.armDxRaise;
+                else if (c.sourcePinId == "mod:arm_sx_x")    modVal = b.armSxX;
+                else if (c.sourcePinId == "mod:arm_sx_y")    modVal = b.armSxY;
+                else if (c.sourcePinId == "mod:elbow_sx_x")  modVal = b.elbowSxX;
+                else if (c.sourcePinId == "mod:elbow_sx_y")  modVal = b.elbowSxY;
+                else if (c.sourcePinId == "mod:arm_sx_bend") modVal = b.armSxBend;
+                else if (c.sourcePinId == "mod:arm_sx_raise")modVal = b.armSxRaise;
+                else if (c.sourcePinId == "mod:hip_dx_y")    modVal = b.hipDxY;
+                else if (c.sourcePinId == "mod:knee_dx_x")   modVal = b.kneeDxX;
+                else if (c.sourcePinId == "mod:knee_dx_y")   modVal = b.kneeDxY;
+                else if (c.sourcePinId == "mod:ankle_dx_x")  modVal = b.ankleDxX;
+                else if (c.sourcePinId == "mod:ankle_dx_y")  modVal = b.ankleDxY;
+                else if (c.sourcePinId == "mod:hip_sx_y")    modVal = b.hipSxY;
+                else if (c.sourcePinId == "mod:knee_sx_x")   modVal = b.kneeSxX;
+                else if (c.sourcePinId == "mod:knee_sx_y")   modVal = b.kneeSxY;
+                else if (c.sourcePinId == "mod:ankle_sx_x")  modVal = b.ankleSxX;
+                else if (c.sourcePinId == "mod:ankle_sx_y")  modVal = b.ankleSxY;
+            }
+            else if (srcNode->isGestureVisionNode())
+            {
+                const auto& gs = comp.latestGestureState;
+                if      (c.sourcePinId == "mod:g_dx_conf")     modVal = gs.gDxConf;
+                else if (c.sourcePinId == "mod:g_sx_conf")     modVal = gs.gSxConf;
+                else if (c.sourcePinId == "mod:g_hands_speed") modVal = gs.gHandsSpeed;
+                else if (c.sourcePinId == "mod:gf_head_tilt")  modVal = gs.gfHeadTilt;
+                else if (c.sourcePinId == "mod:gf_head_yaw")   modVal = gs.gfHeadYaw;
+                else if (c.sourcePinId == "mod:gf_head_pitch") modVal = gs.gfHeadPitch;
+                else if (c.sourcePinId == "mod:gb_lean_x")     modVal = gs.gbLeanX;
+                else if (c.sourcePinId == "mod:gb_energy")     modVal = gs.gbEnergy;
+                else if (c.sourcePinId == "mod:sc_hands_dist") modVal = gs.scHandsDist;
+                else if (c.sourcePinId == "mod:sc_people_dist") modVal = gs.scPeopleDist;
+                else if (c.sourcePinId == "mod:sc_people_count") modVal = gs.scPeopleCount;
             }
         }
         else
@@ -215,6 +268,22 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
             {
                 const float targetHz = 120.0f + modVal * 6800.0f;
                 comp.synthFilterCutoffHz.store(targetHz);
+            }
+            else if (c.targetPinId == "mod:in")
+            {
+                comp.audioEngine.setModulation(c.targetNodeId, "mod:in", modVal);
+            }
+            else if (c.targetPinId == "mod:a")
+            {
+                comp.audioEngine.setModulation(c.targetNodeId, "a", modVal);
+            }
+            else if (c.targetPinId == "mod:b")
+            {
+                comp.audioEngine.setModulation(c.targetNodeId, "b", modVal);
+            }
+            else if (c.targetPinId == "midi:in" || c.targetPinId == "cv:pitch")
+            {
+                comp.audioEngine.setModulation(c.targetNodeId, "pitch", modVal);
             }
             else
             {
@@ -237,16 +306,93 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
                     if (dst.id != c.targetNodeId)
                         continue;
 
+                    if (dst.type == NodeType::SongMixer && blockId == "mixer")
+                    {
+                        if (paramKey == "master")
+                        {
+                            float curNorm = !dst.directParams.empty() ? dst.directParams[0].getNormalized() : (1.0f / 1.5f);
+                            const float nextNorm = (dspMod >= 0.0f) ? modVal : (curNorm * 0.12f + modVal * 0.88f);
+                            if (std::abs(nextNorm - curNorm) > 0.0005f)
+                            {
+                                if (!dst.directParams.empty()) dst.directParams[0].setFromNormalized(nextNorm);
+                                comp.audioEngine.setModulation(dst.id, "master", nextNorm);
+                                needsRepaint = true;
+                            }
+                        }
+                        else if (paramKey.startsWith("ch"))
+                        {
+                            const int chIdx = paramKey.substring(2).upToFirstOccurrenceOf(".", false, false).getIntValue() - 1;
+                            const juce::String sub = paramKey.fromFirstOccurrenceOf(".", false, false);
+                            if (chIdx >= 0 && chIdx < static_cast<int>(dst.mixerChannels.size()))
+                            {
+                                auto& ch = dst.mixerChannels[static_cast<size_t>(chIdx)];
+                                float curNorm = 0.5f;
+                                if (sub == "low")       curNorm = juce::jlimit(0.0f, 1.0f, (ch.eqLow + 18.0f) / 36.0f);
+                                else if (sub == "mid")  curNorm = juce::jlimit(0.0f, 1.0f, (ch.eqMid + 18.0f) / 36.0f);
+                                else if (sub == "high") curNorm = juce::jlimit(0.0f, 1.0f, (ch.eqHigh + 18.0f) / 36.0f);
+                                else if (sub == "pan")  curNorm = juce::jlimit(0.0f, 1.0f, (ch.pan + 1.0f) * 0.5f);
+                                else if (sub == "vol")  curNorm = juce::jlimit(0.0f, 1.0f, ch.volume / 1.5f);
+
+                                const float nextNorm = (dspMod >= 0.0f) ? modVal : (curNorm * 0.12f + modVal * 0.88f);
+                                if (std::abs(nextNorm - curNorm) > 0.0005f)
+                                {
+                                    if (sub == "low")       ch.eqLow  = -18.0f + nextNorm * 36.0f;
+                                    else if (sub == "mid")  ch.eqMid  = -18.0f + nextNorm * 36.0f;
+                                    else if (sub == "high") ch.eqHigh = -18.0f + nextNorm * 36.0f;
+                                    else if (sub == "pan")  ch.pan    = -1.0f  + nextNorm * 2.0f;
+                                    else if (sub == "vol")  ch.volume = nextNorm * 1.5f;
+                                    comp.audioEngine.setModulation(dst.id, paramKey, nextNorm);
+                                    needsRepaint = true;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+
                     for (auto& dp : dst.directParams)
                     {
                         if (dp.key == paramKey)
                         {
                             const float curNorm = dp.getNormalized();
-                            const float nextNorm = (dspMod >= 0.0f) ? modVal : (curNorm * 0.35f + modVal * 0.65f);
+                            const float nextNorm = (dspMod >= 0.0f) ? modVal : (curNorm * 0.12f + modVal * 0.88f);
                             if (std::abs(nextNorm - curNorm) > 0.0005f)
                             {
                                 dp.setFromNormalized(nextNorm);
                                 comp.audioEngine.setModulation(dst.id, dp.key, nextNorm);
+                                if (CanvasGraphHelper::supportsCt200ToneSelector(dst))
+                                {
+                                    auto& bank = mimo::dsp::MiMOSoundBank::instance();
+                                    if (dp.key == "program")
+                                    {
+                                        const int maxP = juce::jmax(1, juce::roundToInt(dp.maxVal));
+                                        const int mappedTone = juce::jlimit(1, maxP, juce::roundToInt(dp.value));
+                                        if (mappedTone != dst.toneNumber)
+                                            comp.applyCt200ToneToNode(dst.id, mappedTone, false, false);
+                                    }
+                                    else if (dp.key == "bank" && CanvasGraphHelper::getLockedCategoryId(dst) == 0)
+                                    {
+                                        if (bank.isAvailable())
+                                        {
+                                            const int maxCat = juce::jmax(1, bank.getCategoryCount());
+                                            const int catId = juce::jlimit(1, maxCat, juce::roundToInt(dp.value));
+                                            if (catId - 1 != dst.bankIndex)
+                                            {
+                                                if (const auto* cat = bank.findCategory(catId))
+                                                {
+                                                    const int curLocal = bank.toLocalIndex(dst.bankIndex + 1, dst.toneNumber > 0 ? dst.toneNumber : 1);
+                                                    const int clampedLocal = juce::jlimit(0, juce::jmax(0, static_cast<int>(cat->presets.size()) - 1), curLocal);
+                                                    comp.applyCt200ToneToNode(dst.id, cat->firstGlobalIndex + clampedLocal, false, false);
+                                                }
+                                            }
+                                        }
+                                        else
+                                        {
+                                            const int catId = juce::jlimit(1, 17, juce::roundToInt(dp.value));
+                                            if (catId - 1 != dst.bankIndex)
+                                                comp.applyCt200ToneToNode(dst.id, mimo::dsp::ct200::getCategoryInfo(catId).rangeStart, false, false);
+                                        }
+                                    }
+                                }
                                 needsRepaint = true;
                             }
                         }
@@ -261,7 +407,7 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
                             if (p.key == paramKey)
                             {
                                 const float curNorm = p.getNormalized();
-                                const float nextNorm = (dspMod >= 0.0f) ? modVal : (curNorm * 0.35f + modVal * 0.65f);
+                                const float nextNorm = (dspMod >= 0.0f) ? modVal : (curNorm * 0.12f + modVal * 0.88f);
                                 if (std::abs(nextNorm - curNorm) > 0.0005f)
                                 {
                                     p.setFromNormalized(nextNorm);
@@ -514,18 +660,20 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
 
     if (comp.eyeServer != nullptr)
     {
-        if (comp.eyeServer->isMediaPipeActive())
-            comp.latestEyeState = comp.eyeServer->getLatestState();
-        else
-            comp.latestEyeState = comp.smoothedHandState;
+        comp.latestEyeState = comp.eyeServer->getLatestState();
+        comp.latestFaceState = comp.eyeServer->getLatestFaceState();
+        comp.latestBodyState = comp.eyeServer->getLatestBodyState();
+        comp.latestGestureState = comp.eyeServer->getLatestGestureState();
 
         auto pinchTrigs = comp.eyeServer->consumePinchTriggers();
-        if (comp.eyeGesturePinchTrig && comp.eyePhalanxDetail >= 1 && !pinchTrigs.empty())
+        auto visionTrigs = comp.eyeServer->consumeVisionTriggers();
+        if ((comp.eyeGesturePinchTrig && !pinchTrigs.empty()) || !visionTrigs.empty())
             needsRepaint = true;
 
-        if ((comp.latestEyeState.hasHand && comp.isCameraInCanvas()) ||
+        if (((comp.latestEyeState.hasHand || comp.latestEyeState.hasSecondaryHand || comp.latestFaceState.detected || comp.latestBodyState.detected) && comp.isCameraInCanvas()) ||
             (comp.isCameraRecording && comp.isCameraInCanvas()) ||
-            (comp.eyeDrawerOpen && comp.frameCounter % 10 == 0))
+            (comp.visionFullMonitorOpen) ||
+            (comp.eyeDrawerOpen && comp.frameCounter % 2 == 0))
         {
             needsRepaint = true;
         }
@@ -534,7 +682,31 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
             needsRepaint = true;
     }
 
+    comp.audioEngine.pollInstrumentBankCaches();
     updateModulations(comp, needsRepaint);
+
+    if (comp.hasNewMidiProgramChange.exchange(false))
+    {
+        const int pcTone = juce::jmax(1, comp.lastProgramChangeTone.load());
+        for (size_t idx = 0; idx < comp.nodes.size(); ++idx)
+        {
+            const auto nodeId = comp.nodes[idx].id;
+            if (!CanvasGraphHelper::supportsCt200ToneSelector(comp.nodes[idx]))
+                continue;
+            bool linkedToKeyboard = false;
+            for (const auto& c : comp.cables)
+            {
+                if (c.targetNodeId == nodeId && (c.sourceNodeId.startsWith("hw-midi-keyboard") || c.sourceNodeId == "rockpi"))
+                {
+                    linkedToKeyboard = true;
+                    break;
+                }
+            }
+            if (linkedToKeyboard)
+                comp.applyCt200ToneToNode(nodeId, pcTone, false, false);
+        }
+        needsRepaint = true;
+    }
 
     for (auto& n : comp.nodes)
     {
@@ -549,6 +721,16 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
         comp.audioEngine.setHand3D(comp.latestEyeState.palmX, comp.latestEyeState.palmY, comp.latestEyeState.palmZ, true);
     else
         comp.audioEngine.setHand3D(0.5f, 0.5f, 0.5f, false);
+
+    if (comp.audioEngine.pollAnyActiveDirectorOrClock() && comp.activeTab == ActiveTab::Studio)
+        needsRepaint = true;
+
+    const int reqSceneSlot = comp.audioEngine.pollPendingSceneSwitchSlot();
+    if (reqSceneSlot >= 0 && reqSceneSlot < 5)
+    {
+        comp.triggerSceneSlot(reqSceneSlot, true);
+        needsRepaint = true;
+    }
 
     const float pulse = comp.triggerPulseAlpha.load();
     if (pulse > 0.02f)

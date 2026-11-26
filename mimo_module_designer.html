@@ -1,0 +1,3212 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MiMO Studio — Progettazione Libera, Strumenti Forme & Nodi Intelligenti</title>
+
+  <style>
+    :root {
+      --bg: #F4EEDF;
+      --card-paper: #FFFDF7;
+      --ink: #221D1A;
+      --ink-muted: #7A7268;
+      --ink-light: #C8C0B2;
+      
+      --cherry: #E76F6F;
+      --ochre: #E9B949;
+      --sage: #8FB996;
+      --cyan: #5FB7D4;
+      --peach: #F4A261;
+      --lilac: #B39DDB;
+      --slate: #4F647B;
+      --mint: #9FD8C4;
+      
+      --guide-cyan: #00C4FF;
+      --guide-pink: #FF0077;
+      --guide-orange: #FF7700;
+      
+      --shadow: 5px 6px 0px rgba(34, 29, 26, 0.95);
+      --shadow-sm: 2px 3px 0px rgba(34, 29, 26, 0.85);
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body {
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(rgba(34, 29, 26, 0.04) 1px, transparent 0),
+        radial-gradient(rgba(180, 140, 90, 0.04) 1px, transparent 0);
+      background-size: 20px 20px, 32px 32px;
+      color: var(--ink);
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      padding: 10px 16px 14px 16px;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Header */
+    header {
+      flex-shrink: 0;
+      display: flex; justify-content: space-between; align-items: center;
+      background: var(--card-paper); border: 2.5px solid var(--ink);
+      border-radius: var(--radius); box-shadow: var(--shadow);
+      padding: 8px 16px; margin-bottom: 10px;
+    }
+    header h1 { font-size: 16px; font-weight: 900; display: flex; align-items: center; gap: 8px; }
+    header .tag { font-size: 10px; font-weight: 800; background: var(--ochre); color: white; padding: 3px 8px; border-radius: 6px; }
+
+    /* Layout 3 Colonne */
+    .app-layout {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 290px 1fr 340px;
+      gap: 14px;
+      align-items: stretch;
+    }
+
+    /* Pannelli Laterali */
+    .panel {
+      background: var(--card-paper);
+      border: 2.5px solid var(--ink);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 12px 12px 24px 12px;
+      height: 100%;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-gutter: stable;
+    }
+    @media (max-width: 1024px) {
+      body { height: auto; min-height: 100dvh; overflow-y: auto; overflow-x: hidden; }
+      .app-layout { grid-template-columns: 1fr; flex: none; }
+      .panel { height: auto; max-height: none; overflow-y: visible; }
+    }
+    .panel h2 {
+      font-size: 11px; font-weight: 900; text-transform: uppercase;
+      letter-spacing: 0.6px; margin-bottom: 8px; padding-bottom: 4px;
+      border-bottom: 2px dashed rgba(34, 29, 26, 0.2);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+
+    .form-group { margin-bottom: 8px; }
+    label { display: block; font-size: 9.5px; font-weight: 800; color: var(--ink-muted); margin-bottom: 2px; text-transform: uppercase; }
+    input[type="text"], input[type="number"], select, textarea {
+      width: 100%; padding: 6px 8px; border: 2px solid var(--ink);
+      border-radius: 7px; font-size: 11.5px; font-weight: 700; color: var(--ink);
+      background: #FFFFFF; outline: none; transition: border-color 0.15s;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--cherry); box-shadow: 0 0 0 2px rgba(231, 111, 111, 0.2);
+    }
+    textarea { resize: vertical; min-height: 48px; }
+
+    .color-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 3px; }
+    .swatch {
+      width: 100%; height: 22px; border-radius: 5px; border: 2px solid var(--ink);
+      cursor: pointer; transition: transform 0.1s;
+    }
+    .swatch:hover { transform: scale(1.15); }
+    .swatch.active { box-shadow: 0 0 0 2px white inset; transform: scale(1.15); }
+
+    .cat-section { margin-bottom: 8px; }
+    .cat-title {
+      font-size: 10px; font-weight: 800; color: var(--ink); padding: 4px 6px;
+      background: #EDE6D8; border: 1.5px solid var(--ink); border-radius: 5px;
+      cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 4px;
+    }
+    .cat-items { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+
+    .tool-btn {
+      padding: 5px 7px; border: 1.5px solid var(--ink); border-radius: 6px;
+      background: #FFF; font-size: 10px; font-weight: 800; cursor: pointer;
+      box-shadow: var(--shadow-sm); display: flex; align-items: center; gap: 4px;
+      transition: all 0.1s; text-align: left;
+    }
+    .tool-btn:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 2px 3px 0 var(--ink); background: #FAF7F0; }
+    .tool-btn:active:not(:disabled) { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--ink); }
+    .tool-btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; border-color: rgba(34,29,26,0.3); }
+    .tool-btn.active { background: var(--ochre) !important; color: #FFF !important; border-color: var(--ink) !important; box-shadow: 1px 1px 0 var(--ink) !important; transform: translate(1px, 1px) !important; }
+
+    /* =========================================================================
+       PALCOSCENICO CENTRALE (FREEFORM MAGNETIC CANVAS)
+       ========================================================================= */
+    .stage-container {
+      display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+      background: #EBE5D7; border: 2px dashed rgba(34, 29, 26, 0.25);
+      border-radius: var(--radius); height: 100%; min-height: 0;
+      padding: 14px 20px; position: relative; overflow: auto;
+    }
+
+    /* Barra Strumenti Canvas con Selezione Forme, Undo/Redo & Clipboard */
+    .stage-toolbar {
+      display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px;
+      background: var(--card-paper); border: 2px solid var(--ink); border-radius: 10px;
+      padding: 6px 12px; box-shadow: var(--shadow-sm); z-index: 100;
+    }
+    .stage-toolbar label { margin: 0; font-size: 10px; text-transform: none; display: flex; align-items: center; gap: 4px; cursor: pointer; }
+    .sep-bar { color: var(--ink-light); margin: 0 2px; }
+
+    /* Banner Suggerimento Strumento Attivo */
+    .tool-hint-banner {
+      background: #FFFDF4; border: 1.5px solid var(--ink); border-radius: 6px;
+      padding: 4px 10px; font-size: 9.5px; font-weight: 800; color: var(--ink);
+      box-shadow: var(--shadow-sm); margin-bottom: 8px; display: flex; align-items: center; gap: 6px;
+    }
+
+    /* La Card di MiMO: Copia 1:1 del nodo JUCE (origine (0,0) = angolo top-left interno card) */
+    .mimo-free-card {
+      width: 300px;
+      height: 200px;
+      box-sizing: content-box;
+      background: var(--card-paper);
+      border: 2.5px solid var(--ink);
+      border-radius: 14px;
+      box-shadow: 5px 6px 0px rgba(34, 29, 26, 0.92);
+      position: relative;
+      padding: 0;
+      margin: 26px 28px;
+      transition: border-color 0.2s, background-color 0.2s, filter 0.2s;
+    }
+
+    .mimo-free-card.is-muted {
+      filter: grayscale(85%) opacity(70%);
+      background: #E8E5DF !important;
+    }
+
+    .card-header {
+      position: absolute; top: 0; left: 0; right: 0; height: 36px; z-index: 25;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 4px 10px 3px 10px;
+      border-bottom: 1.5px solid rgba(34, 29, 26, 0.14);
+      pointer-events: none;
+    }
+    .header-left { display: flex; align-items: center; gap: 6px; pointer-events: auto; min-width: 0; }
+    
+    .mute-led {
+      width: 15px; height: 15px; border-radius: 50%;
+      background: var(--sage); border: 2px solid var(--ink);
+      box-shadow: 0 0 6px rgba(143, 185, 150, 0.8);
+      cursor: pointer;
+    }
+    .mute-led.muted { background: #8E8A83; box-shadow: none; }
+
+    .card-title-text { font-size: 13.5px; font-weight: 900; color: var(--ink); }
+    .card-sub-text { font-size: 9.5px; font-weight: 700; color: var(--ink-muted); }
+
+    .card-close-x {
+      width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid var(--ink);
+      background: var(--cherry); color: white; font-size: 11px; font-weight: 900;
+      display: flex; align-items: center; justify-content: center; cursor: pointer; pointer-events: auto;
+    }
+
+    /* AREA DI DISEGNO LIBERO (Faceplate Workspace) */
+    .freeform-faceplate {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border: none;
+      border-radius: 11px;
+      background: transparent;
+      overflow: visible;
+      cursor: default;
+    }
+
+    /* Avviso di Faceplate Vuoto */
+    .faceplate-empty-notice {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      text-align: center; pointer-events: none; opacity: 0.65; font-size: 11px;
+      font-weight: 800; color: var(--ink-muted); line-height: 1.6; z-index: 1;
+    }
+
+    /* Anteprima interattiva della forma mentre la si traccia col mouse */
+    .shape-ghost {
+      position: absolute;
+      pointer-events: none;
+      z-index: 75;
+      display: none;
+      border: 2px dashed var(--cherry);
+      background: rgba(231, 111, 111, 0.15);
+      border-radius: 6px;
+    }
+    .shape-ghost-circle { border-radius: 50% !important; }
+    .shape-ghost-badge {
+      position: absolute; bottom: -20px; right: 0;
+      background: var(--ink); color: #FFF; font-size: 8px; font-weight: 800;
+      padding: 1px 5px; border-radius: 3px; white-space: nowrap;
+    }
+
+    /* Rettangolo di Selezione Marquee (Lasso) */
+    .selection-marquee {
+      position: absolute;
+      border: 1.5px dashed var(--cherry);
+      background: rgba(231, 111, 111, 0.14);
+      pointer-events: none;
+      z-index: 70;
+      display: none;
+      border-radius: 4px;
+    }
+
+    /* SVG Layer per linee di collegamento jack-elemento e tracciati disegnati a mano */
+    .faceplate-svg-layer {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+      pointer-events: none; z-index: 5;
+    }
+
+    /* Overlay Modalità Penna */
+    .pen-overlay {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+      z-index: 80; cursor: crosshair; display: none;
+      background: rgba(233, 185, 73, 0.05);
+      border: 2px solid var(--ochre);
+      border-radius: 8px;
+    }
+    .pen-overlay.active { display: block; }
+    .pen-hint-banner {
+      position: absolute; top: 6px; left: 50%; transform: translateX(-50%);
+      background: var(--ochre); color: #FFF; font-size: 9.5px; font-weight: 800;
+      padding: 3px 10px; border-radius: 6px; border: 1.5px solid var(--ink);
+      pointer-events: none; box-shadow: var(--shadow-sm);
+    }
+
+    /* GUIDELINES MAGNETICHE */
+    .snap-guide-line {
+      position: absolute; pointer-events: none; z-index: 60; display: none;
+    }
+    .snap-v {
+      top: 0; bottom: 0; width: 1.5px;
+      border-left: 1.5px dashed var(--guide-cyan);
+    }
+    .snap-h {
+      left: 0; right: 0; height: 1.5px;
+      border-top: 1.5px dashed var(--guide-pink);
+    }
+    .snap-node-line {
+      left: -20px; right: -20px; height: 1.5px;
+      border-top: 2px dashed var(--guide-orange);
+    }
+
+    /* ELEMENTO LIBERO TRASCINABILE NELLO SPAZIO 2D (SENZA LA "X" DI DEFAULT) */
+    .free-element {
+      position: absolute;
+      border: 1.5px solid transparent;
+      border-radius: 8px;
+      cursor: move;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      transition: box-shadow 0.1s, border-color 0.1s;
+      z-index: 10;
+    }
+    .free-element:hover {
+      border-color: rgba(34, 29, 26, 0.35);
+      background: rgba(255, 255, 255, 0.4);
+    }
+    .free-element.selected {
+      border-color: var(--cherry) !important;
+      box-shadow: 0 0 0 2px var(--cherry), 2px 3px 0 rgba(34,29,26,0.3) !important;
+      background: #FFFDF4 !important;
+      z-index: 20;
+    }
+
+    /* Maniglia di Ridimensionamento Elementi Comoda & Robusta */
+    .elem-resize-handle {
+      position: absolute; right: -5px; bottom: -5px; width: 12px; height: 12px;
+      background: var(--ink); border: 2px solid #FFF; border-radius: 3px;
+      cursor: se-resize; display: none; z-index: 30;
+      box-shadow: 1px 1px 2px rgba(0,0,0,0.35);
+    }
+    .free-element.selected .elem-resize-handle { display: block; }
+
+    /* Indicatore Coordinate sul Hover/Drag */
+    .coords-badge {
+      position: absolute; bottom: -18px; font-size: 8px; font-weight: 800;
+      background: var(--ink); color: #FFF; padding: 1px 4px; border-radius: 3px;
+      pointer-events: none; opacity: 0; transition: opacity 0.15s; white-space: nowrap; z-index: 40;
+    }
+    .free-element:hover .coords-badge, .free-element.selected .coords-badge { opacity: 1; }
+
+    /* =========================================================================
+       PRESE JACK SU TUTTI E 4 I LATI (LEFT / RIGHT / TOP / BOTTOM 1:1 JUCE)
+       ========================================================================= */
+    .jack-in-rim, .jack-out-rim {
+      position: absolute; top: 0; bottom: 0; width: 22px; pointer-events: none; z-index: 40;
+    }
+    .jack-in-rim { left: -12px; }
+    .jack-out-rim { right: -12px; }
+    .jack-top-rim, .jack-bottom-rim {
+      position: absolute; left: 0; right: 0; height: 22px; pointer-events: none; z-index: 40;
+    }
+    .jack-top-rim { top: -12px; }
+    .jack-bottom-rim { bottom: -12px; }
+
+    .rim-jack-pin {
+      position: absolute; pointer-events: auto; cursor: ns-resize;
+      transition: transform 0.1s, box-shadow 0.1s; display: flex; align-items: center; justify-content: center;
+      width: 22px; height: 22px;
+    }
+    .jack-top-rim .rim-jack-pin, .jack-bottom-rim .rim-jack-pin { cursor: ew-resize; }
+    .rim-jack-pin:hover { transform: scale(1.25); z-index: 50; }
+    .rim-jack-pin.selected {
+      outline: 2px solid var(--cherry);
+      border-radius: 6px;
+      background: rgba(231, 111, 111, 0.22);
+      z-index: 50;
+    }
+    .jack-tag-lbl {
+      position: absolute; font-size: 7.5px; font-weight: 800; color: #FFF; background: var(--ink);
+      padding: 1px 4px; border-radius: 3px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.1s; z-index: 60;
+    }
+    .jack-in-rim .jack-tag-lbl { right: 24px; }
+    .jack-out-rim .jack-tag-lbl { left: 24px; }
+    .jack-top-rim .jack-tag-lbl { bottom: 24px; }
+    .jack-bottom-rim .jack-tag-lbl { top: 24px; }
+    .rim-jack-pin:hover .jack-tag-lbl, .rim-jack-pin.selected .jack-tag-lbl { opacity: 1; }
+
+    .jack-edge-tag {
+      position: absolute; font-size: 7.5px; font-weight: 900; color: #6E6359;
+      letter-spacing: 0.2px; white-space: nowrap; pointer-events: none; line-height: 1;
+    }
+    .jack-in-rim .jack-edge-tag { left: 21px; }
+    .jack-out-rim .jack-edge-tag { right: 21px; }
+    .jack-top-rim .jack-edge-tag { top: 20px; }
+    .jack-bottom-rim .jack-edge-tag { bottom: 20px; }
+
+    /* Forme e Colori Standard delle Prese Jack */
+    .pin-diamond-red { width: 14px; height: 14px; transform: rotate(45deg); background: var(--cherry); border: 2px solid var(--ink); box-shadow: 2px 2px 0 rgba(34,29,26,0.3); }
+    .pin-circle-white { width: 16px; height: 16px; border-radius: 50%; background: #FFF; border: 2px solid var(--ink); box-shadow: 2px 2px 0 rgba(34,29,26,0.3); }
+    .pin-circle-red { width: 16px; height: 16px; border-radius: 50%; background: var(--cherry); border: 2px solid var(--ink); box-shadow: 2px 2px 0 rgba(34,29,26,0.3); }
+    .pin-circle-blue { width: 16px; height: 16px; border-radius: 50%; background: #3B82F6; border: 2px solid var(--ink); box-shadow: 2px 2px 0 rgba(34,29,26,0.3); }
+    .pin-tri-yellow { width: 0; height: 0; border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 15px solid var(--ochre); filter: drop-shadow(1px 2px 0 rgba(34,29,26,0.35)); }
+    .pin-pentagon-lilac { width: 17px; height: 17px; background: var(--lilac); clip-path: polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%); filter: drop-shadow(0 0 1.5px var(--ink)) drop-shadow(1px 2px 0 rgba(34,29,26,0.35)); }
+    .pin-square-sync { width: 14px; height: 14px; background: var(--ochre); border: 2px solid var(--ink); border-radius: 2px; box-shadow: 2px 2px 0 rgba(34,29,26,0.3); }
+
+    /* Jack da Pannello */
+    .panel-jack-box {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      padding: 3px 5px; border-radius: 6px; background: rgba(34, 29, 26, 0.05); border: 1.5px solid var(--ink);
+    }
+    .panel-jack-label { font-size: 8px; font-weight: 800; color: var(--ink); text-transform: uppercase; }
+
+    /* =========================================================================
+       FORME BASILARI & STRUMENTI VETTORIALI
+       ========================================================================= */
+    .basic-rect {
+      width: 100%; height: 100%; border: 2px solid var(--ink); border-radius: 8px;
+      display: flex; align-items: center; justify-content: center; position: relative;
+    }
+    .basic-circle {
+      width: 100%; height: 100%; border: 2px solid var(--ink); border-radius: 50%;
+      display: flex; align-items: center; justify-content: center; position: relative;
+    }
+    .basic-line {
+      width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+    }
+    .basic-text {
+      width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+      font-weight: 900; letter-spacing: 0.5px;
+    }
+    .path-svg-view { width: 100%; height: 100%; overflow: visible; }
+
+    /* Componenti Audio */
+    .knob-box { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .knob-cap {
+      border-radius: 50%; border: 2.5px solid var(--ink); background: #FFF;
+      position: relative; display: flex; align-items: center; justify-content: center;
+      box-shadow: 2px 2px 0 rgba(34,29,26,0.25);
+    }
+    .knob-cap-lg { width: 50px; height: 50px; }
+    .knob-cap-md { width: 38px; height: 38px; }
+    .knob-cap-sm { width: 26px; height: 26px; }
+
+    .knob-pointer {
+      position: absolute; width: 3px; background: var(--ink); border-radius: 1.5px;
+      transform-origin: bottom center;
+    }
+    .knob-cap-lg .knob-pointer { height: 14px; top: 4px; }
+    .knob-cap-md .knob-pointer { height: 10px; top: 3px; }
+    .knob-cap-sm .knob-pointer { height: 7px; top: 2px; }
+
+    .knob-lbl { font-size: 9px; font-weight: 800; color: var(--ink); text-align: center; }
+
+    /* Fader */
+    .fader-v-box { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
+    .fader-v-track { width: 8px; height: calc(100% - 20px); background: #E8E2D5; border: 2px solid var(--ink); border-radius: 4px; position: relative; }
+    .fader-v-thumb { position: absolute; width: 20px; height: 12px; background: #FFF; border: 2px solid var(--ink); border-radius: 3px; left: -8px; top: 18px; box-shadow: 1px 2px 0 var(--ink); }
+
+    .fader-h-box { width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+    .fader-h-track { width: 100%; height: 8px; background: #E8E2D5; border: 2px solid var(--ink); border-radius: 4px; position: relative; }
+    .fader-h-thumb { position: absolute; width: 14px; height: 18px; background: #FFF; border: 2px solid var(--ink); border-radius: 3px; left: 45%; top: -7px; box-shadow: 1px 2px 0 var(--ink); }
+
+    /* Tasti & Display */
+    .arcade-pad { width: 34px; height: 34px; border-radius: 8px; border: 2px solid var(--ink); background: var(--sage); box-shadow: 2px 2px 0 var(--ink); display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 900; color: #FFF; }
+    .vintage-toggle { width: 20px; height: 34px; background: #D9D2C5; border: 2px solid var(--ink); border-radius: 10px; position: relative; }
+    .vintage-toggle::after { content: ''; position: absolute; width: 12px; height: 12px; border-radius: 50%; background: #FFF; border: 1.5px solid var(--ink); top: 3px; left: 2px; box-shadow: 0 2px 0 var(--ink); }
+    .lcd-screen { width: 100%; height: 100%; background: #2A362D; border: 2px solid var(--ink); border-radius: 6px; color: #79F29E; font-family: monospace; font-size: 11px; font-weight: 900; display: flex; align-items: center; justify-content: center; }
+    .mini-scope { width: 100%; height: 100%; background: #1C1917; border: 2px solid var(--ink); border-radius: 6px; display: flex; align-items: center; justify-content: center; }
+    .mini-scope-wave { width: 90%; height: 2px; background: #5FB7D4; box-shadow: 0 0 6px #5FB7D4; }
+
+    /* VU Meter inferiore 1:1 JUCE */
+    .vu-bottom {
+      position: absolute; left: 10px; right: 10px; bottom: 4px;
+      height: 5px; background: #E2DDD1; border: 1.2px solid var(--ink);
+      border-radius: 3px; overflow: hidden; pointer-events: none; z-index: 20;
+    }
+    .vu-fill {
+      height: 100%; width: 55%; background: linear-gradient(90deg, var(--sage), var(--ochre));
+      animation: vuAnim 1.2s ease-in-out infinite alternate;
+    }
+    @keyframes vuAnim { 0% { width: 25%; } 100% { width: 80%; } }
+
+    .align-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 4px; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>🎛️ MiMO Studio Live <span class="tag">Shape Tools & Vector Canvas</span></h1>
+    <div style="display:flex; gap:8px;">
+      <button class="tool-btn" style="background:#FFF;" onclick="toggleMute()">🔇 Simula Mute [M]</button>
+      <button class="tool-btn" style="background:var(--ochre); color:#FFF;" onclick="exportSpecification()">📋 Copia Specifica per Antigravity</button>
+    </div>
+  </header>
+
+  <div class="app-layout">
+    
+    <!-- Colonna Sinistra: Configurazione & Palette -->
+    <div class="panel">
+      <h2>1. Configurazione Modulo</h2>
+      
+      <div class="form-group">
+        <label>Nome Componente</label>
+        <input type="text" id="cfgName" value="Analog Synthesizer Voice" oninput="syncHeaders()">
+      </div>
+      
+      <div class="form-group">
+        <label>Sottotitolo / Destinazione</label>
+        <input type="text" id="cfgSubtitle" value="Doppio oscillatore PolyBLEP con ladder ZDF" oninput="syncHeaders()">
+      </div>
+
+      <div class="form-group">
+        <label>Categoria Ufficiale</label>
+        <select id="cfgCategory" onchange="syncCategory()">
+          <option value="MODULI">🔌 MODULI (Hardware & Controllo Fisico)</option>
+          <option value="STRUMENTI" selected>🎹 STRUMENTI (I Generatori di Suono)</option>
+          <option value="EFFETTI">🌊 EFFETTI (Trattamento Audio)</option>
+          <option value="BUDDY">🤖 BUDDY (I Compagni Autonomi di Canzone)</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>Sottocartella / Nesting</label>
+        <input type="text" id="cfgSubfolder" value="Sintetizzatori & VA">
+      </div>
+
+      <div class="form-group">
+        <label>Colore Pastello</label>
+        <div class="color-grid">
+          <div class="swatch" style="background: #E76F6F;" onclick="setCardColor('#E76F6F', 'crayonCherry')"></div>
+          <div class="swatch" style="background: #E9B949;" onclick="setCardColor('#E9B949', 'crayonOchre')"></div>
+          <div class="swatch" style="background: #8FB996;" onclick="setCardColor('#8FB996', 'crayonSage')"></div>
+          <div class="swatch" style="background: #5FB7D4;" onclick="setCardColor('#5FB7D4', 'crayonCyan')"></div>
+          <div class="swatch active" style="background: #F4A261;" onclick="setCardColor('#F4A261', 'crayonPeach')"></div>
+          <div class="swatch" style="background: #B39DDB;" onclick="setCardColor('#B39DDB', 'crayonLilac')"></div>
+          <div class="swatch" style="background: #4F647B;" onclick="setCardColor('#4F647B', 'crayonSlate')"></div>
+        </div>
+      </div>
+
+      <!-- STRUMENTI DI CREAZIONE FORME BASILARI -->
+      <h2 style="margin-top:12px;">2. Strumenti Creazione Forme</h2>
+      <div style="font-size:9px; color:var(--ink-muted); margin-bottom:5px; font-weight:700;">
+        Attiva uno strumento e <b>trascina sul pannello</b> per disegnare la forma:
+      </div>
+      <div class="cat-items" style="margin-bottom:8px;">
+        <button id="sbTool_rect" class="tool-btn" onclick="setActiveTool('rect')">🟦 Rettangolo [R]</button>
+        <button id="sbTool_circle" class="tool-btn" onclick="setActiveTool('circle')">🟢 Cerchio / Tondo [O]</button>
+        <button id="sbTool_line" class="tool-btn" onclick="setActiveTool('line')">➖ Linea [L]</button>
+        <button id="sbTool_text" class="tool-btn" onclick="setActiveTool('text')">🔤 Testo [T]</button>
+      </div>
+      <button id="sbTool_pen" class="tool-btn" style="width:100%; justify-content:center; background:#FFF7E6; margin-bottom:10px; border-color:var(--ochre);" onclick="setActiveTool('pen')">
+        ✏️ Penna a Mano Libera [P]
+      </button>
+
+      <!-- PALETTE ELEMENTI MUSICALI -->
+      <h2 style="margin-top:8px;">3. Controlli & Strumenti</h2>
+
+      <div class="cat-section">
+        <div class="cat-title">🎛️ Manopole & Slitte <span>▾</span></div>
+        <div class="cat-items">
+          <button class="tool-btn" onclick="spawnControl('knob_lg')">Manopola Grande</button>
+          <button class="tool-btn" onclick="spawnControl('knob_md')">Manopola Std</button>
+          <button class="tool-btn" onclick="spawnControl('knob_sm')">Micro-Knob</button>
+          <button class="tool-btn" onclick="spawnControl('fader_v')">Fader Verticale</button>
+          <button class="tool-btn" onclick="spawnControl('fader_h')">Crossfader H</button>
+          <button class="tool-btn" onclick="spawnControl('mod_wheel')">Mod Wheel</button>
+        </div>
+      </div>
+
+      <div class="cat-section">
+        <div class="cat-title">🔘 Tasti, Display & Widget HUB <span>▾</span></div>
+        <div class="cat-items">
+          <button class="tool-btn" onclick="spawnControl('btn_action')">Tasto Sketch</button>
+          <button class="tool-btn" onclick="spawnControl('pad_hit')">Pad / Step</button>
+          <button class="tool-btn" onclick="spawnControl('toggle')">Switch ON/OFF</button>
+          <button class="tool-btn" onclick="spawnControl('lcd')">Box Info / VOX</button>
+          <button class="tool-btn" onclick="spawnControl('hub_vu_mic')">Barra Soglia Mic</button>
+          <button class="tool-btn" onclick="spawnControl('accordion')">Selettore Pad [+]</button>
+          <button class="tool-btn" onclick="spawnControl('hub_group_hdr')">Tendina Gruppo</button>
+          <button class="tool-btn" onclick="spawnControl('hub_out_row')">Riga Uscita / Pad</button>
+          <button class="tool-btn" onclick="spawnControl('hub_cam_view')">Vista Eye 3D</button>
+          <button class="tool-btn" onclick="spawnControl('hub_tape_deck')">Bobine Tape</button>
+          <button class="tool-btn" onclick="spawnControl('hub_circle_seq')">Anelli Poliritmici</button>
+          <button class="tool-btn" onclick="spawnControl('hub_drum_grid')">Griglia 16×4</button>
+          <button class="tool-btn" onclick="spawnControl('hub_piano_roll')">Piano Roll</button>
+          <button class="tool-btn" onclick="spawnControl('hub_step_bars')">8 Step Melodici</button>
+        </div>
+      </div>
+
+      <!-- PRESE JACK: DI BORDO E DA PANNELLO -->
+      <h2 style="margin-top:12px;">4. Prese Jack (I/O)</h2>
+      <div style="font-size:9px; font-weight:800; color:var(--ink-muted); margin-bottom:4px;">PRESE DI BORDO (Trascina lungo il profilo):</div>
+      <div class="cat-items" style="margin-bottom:8px;">
+        <button class="tool-btn" onclick="spawnRimJack('in', 'diamond', 'red', 'TRIG In', 'left')">◆ Trig In</button>
+        <button class="tool-btn" onclick="spawnRimJack('out', 'diamond', 'red', 'TRIG Out', 'right')">◆ Trig Out</button>
+        <button class="tool-btn" onclick="spawnRimJack('in', 'circle', 'white', 'Audio In', 'left')">● Audio In</button>
+        <button class="tool-btn" onclick="spawnRimJack('out', 'circle', 'white', 'Audio Out', 'right')">● Audio Out</button>
+        <button class="tool-btn" onclick="spawnRimJack('out', 'circle', 'red', 'Strumenti', 'right')">● Inst Out</button>
+        <button class="tool-btn" onclick="spawnRimJack('in', 'pentagon', 'lilac', 'MIDI In', 'left')">⬠ MIDI In</button>
+        <button class="tool-btn" onclick="spawnRimJack('in', 'square', 'yellow', 'SYNC BPM', 'left')">■ Sync BPM</button>
+        <button class="tool-btn" onclick="spawnRimJack('in', 'tri', 'yellow', 'CV In', 'left')">▲ CV In</button>
+        <button class="tool-btn" onclick="spawnRimJack('in', 'tri', 'yellow', 'Param CV', 'bottom')">▲ CV Param ↓</button>
+        <button class="tool-btn" onclick="spawnRimJack('out', 'tri', 'yellow', 'CV Out', 'right')">▲ CV Out</button>
+      </div>
+
+      <div style="font-size:9px; font-weight:800; color:var(--ink-muted); margin-bottom:4px;">JACK DA PANNELLO (Libero sul faceplate):</div>
+      <div class="cat-items">
+        <button class="tool-btn" onclick="spawnControl('jack_panel_trig')">◆ Trig Jack</button>
+        <button class="tool-btn" onclick="spawnControl('jack_panel_audio')">● Audio Jack</button>
+        <button class="tool-btn" onclick="spawnControl('jack_panel_midi')">● MIDI Jack</button>
+        <button class="tool-btn" onclick="spawnControl('jack_panel_cv')">▲ CV Jack</button>
+      </div>
+    </div>
+
+    <!-- Colonna Centrale: Palcoscenico Canvas Libero -->
+    <div class="stage-container">
+      
+      <!-- Toolbar Magnetica con Selezione Strumenti, Undo/Redo & Azioni Rapide -->
+      <div class="stage-toolbar">
+        <button id="tbTool_select" class="tool-btn active" onclick="setActiveTool('select')" title="Seleziona e muovi elementi [V]">🔘 Seleziona [V]</button>
+        <button id="tbTool_rect" class="tool-btn" onclick="setActiveTool('rect')" title="Disegna Rettangolo / Quadrato [R]">🟦 Rettangolo [R]</button>
+        <button id="tbTool_circle" class="tool-btn" onclick="setActiveTool('circle')" title="Disegna Cerchio / Tondo [O]">🟢 Cerchio [O]</button>
+        <button id="tbTool_line" class="tool-btn" onclick="setActiveTool('line')" title="Disegna Linea [L]">➖ Linea [L]</button>
+        <button id="tbTool_text" class="tool-btn" onclick="setActiveTool('text')" title="Inserisci Testo [T]">🔤 Testo [T]</button>
+        <button id="tbTool_pen" class="tool-btn" onclick="setActiveTool('pen')" title="Disegna a Mano Libera [P]">✏️ Penna [P]</button>
+        
+        <span class="sep-bar">|</span>
+        <button id="btnUndo" class="tool-btn" onclick="undo()" title="Annulla ultima operazione (Ctrl+Z)" disabled>↩️ [Ctrl+Z]</button>
+        <button id="btnRedo" class="tool-btn" onclick="redo()" title="Ripristina operazione (Ctrl+Y)" disabled>↪️ [Ctrl+Y]</button>
+        <span class="sep-bar">|</span>
+        <button class="tool-btn" onclick="copySelected()" title="Copia elementi selezionati (Ctrl+C)">📑 Copia</button>
+        <button class="tool-btn" onclick="pasteClipboard()" title="Incolla elementi (Ctrl+V)">📋 Incolla</button>
+        <button class="tool-btn" onclick="deleteSelected()" style="color:var(--cherry);" title="Elimina elementi selezionati (CANC)">🗑️ Canc</button>
+        <span class="sep-bar">|</span>
+        <label><input type="checkbox" id="snapCenterCheck" checked> 🧲 Centro</label>
+        <label><input type="checkbox" id="snapElementsCheck" checked> 🧲 Snap</label>
+        <span class="sep-bar">|</span>
+        <button class="tool-btn" style="padding:2px 7px; background:#FFF;" onclick="autoAlignAllJacks()" title="Allinea automaticamente i nodi ai controlli">
+          ✨ Auto Nodi
+        </button>
+        <span class="sep-bar">|</span>
+        <button class="tool-btn" style="padding:2px 5px;" onclick="alignGroup('left')" title="Allinea a Sinistra">⬅️</button>
+        <button class="tool-btn" style="padding:2px 5px;" onclick="alignGroup('center_x')" title="Allinea Centro Orizzontale">↔️</button>
+        <button class="tool-btn" style="padding:2px 5px;" onclick="alignGroup('right')" title="Allinea a Destra">➡️</button>
+        <button class="tool-btn" style="padding:2px 5px;" onclick="alignGroup('top')" title="Allinea in Alto">⬆️</button>
+        <button class="tool-btn" style="padding:2px 5px;" onclick="alignGroup('center_y')" title="Allinea Centro Verticale">↕️</button>
+        <button class="tool-btn" style="padding:2px 5px;" onclick="alignGroup('bottom')" title="Allinea in Basso">⬇️</button>
+        <button class="tool-btn" style="padding:2px 5px;" onclick="alignGroup('dist_h')" title="Distribuisci Orizzontalmente">⬌</button>
+        <button class="tool-btn" style="padding:2px 5px;" onclick="alignGroup('dist_v')" title="Distribuisci Verticalmente">⬍</button>
+        <span class="sep-bar">|</span>
+        <span style="font-size:9.5px; font-weight:800; color:var(--ink-muted);">H:</span>
+        <button class="tool-btn" style="padding:2px 6px;" onclick="adjustCardHeight(-30)">-</button>
+        <button class="tool-btn" style="padding:2px 6px;" onclick="adjustCardHeight(30)">+</button>
+      </div>
+
+      <!-- Banner Informativo dello Strumento Attivo -->
+      <div id="activeToolHint" class="tool-hint-banner" style="display:none;"></div>
+
+      <!-- La Card di MiMO (Sistema Coordinate Unificato 1:1 con JUCE CanvasNode) -->
+      <div id="mimoFreeCard" class="mimo-free-card" style="border-color: var(--ink);">
+        
+        <!-- Header Ufficiale Fedele all'HUB (y = 0..36px) -->
+        <div class="card-header" id="cardHeaderBar">
+          <div id="topPhysPlug" title="Presa fisica superiore verso MiMO Core (audio:out)" style="display:none;"></div>
+          <div class="header-left" style="flex:1; min-width:0;">
+            <div id="hdrMidiPill" style="display:none; padding:1px 5px; border:1.2px solid #FCFAF2; border-radius:6px; background:rgba(31,26,23,0.45); color:#FCFAF2; font-size:8px; font-weight:900; flex-shrink:0;">MIDI</div>
+            <div id="muteLed" class="mute-led" style="flex-shrink:0;" title="Mute / Bypass [M]" onclick="toggleMute()"></div>
+            <div style="min-width:0; flex:1;">
+              <div id="cardTitle" class="card-title-text" style="font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Analog Synthesizer Voice</div>
+              <div id="cardSubtitle" class="card-sub-text" style="font-size:8.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Doppio oscillatore PolyBLEP con ladder ZDF</div>
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:3px; pointer-events:auto; flex-shrink:0;">
+            <div id="hdrTrigModePill" style="display:none; padding:1.5px 5px; border:1.2px solid var(--ink); border-radius:4px; background:rgba(249,244,232,0.85); font-size:8px; font-weight:900; cursor:pointer;" title="Modalità trigger: IN: STP / IN: RST">IN: STP</div>
+            <div id="hdrCfgBtn" style="display:none; padding:1.5px 5px; border:1.2px solid var(--ink); border-radius:4px; background:rgba(233,185,73,0.75); font-size:8px; font-weight:900; cursor:pointer;" title="Configurazione Modulo Hardware">CFG</div>
+            <div id="hdrQrBtn" style="display:none; padding:1.5px 5px; border:1.2px solid var(--ink); border-radius:4px; background:rgba(95,183,212,0.55); font-size:8px; font-weight:900; cursor:pointer;" title="Configura QR Smartphone AI">QR</div>
+            <div id="hdrVidBtn" style="display:none; padding:1.5px 5px; border:1.2px solid var(--ink); border-radius:4px; background:rgba(143,185,150,0.65); font-size:8px; font-weight:900; cursor:pointer;" title="Commuta Video / Scheletro / IA">VID</div>
+            <div id="hdrTabBtn" onclick="window.toggleSubCanvasModal && window.toggleSubCanvasModal()" style="padding:1.5px 5px; border:1.2px solid var(--ink); border-radius:4px; background:rgba(95,183,212,0.45); font-size:8px; font-weight:900; cursor:pointer;" title="Apri / Modifica Sub-Canvas a Nodi Micro-DSP (innerBlocks Faust)">TAB</div>
+            <div id="hdrPwrBtn" onclick="toggleMute()" style="display:none; padding:1.5px 5px; border:1.2px solid var(--ink); border-radius:4px; background:rgba(143,185,150,0.75); font-size:8px; font-weight:900; cursor:pointer;" title="Bypass Effetto (ON / BYP)">ON</div>
+            <div id="hdrCloseX" class="card-close-x" onclick="clearCanvas()" title="Svuota faceplate (nell'HUB chiude il nodo)">X</div>
+          </div>
+        </div>
+
+        <!-- FACEPLATE 1:1 (Origine esatta (0,0), dimensioni exact W × H) -->
+        <div id="faceplateArea" class="freeform-faceplate">
+          
+          <!-- Avviso quando non ci sono elementi -->
+          <div id="emptyNotice" class="faceplate-empty-notice">
+            🎨 <b>Faceplate Pulito</b><br>
+            Seleziona <b>Rettangolo [R]</b> o <b>Cerchio [O]</b> in alto e <b>trascina sul pannello</b> per creare forme,<br>oppure scegli un controllo o presa jack a sinistra.
+          </div>
+
+          <!-- Prese Jack su tutti e 4 i Lati (Left, Right, Top, Bottom 1:1 JUCE) -->
+          <div id="inRim" class="jack-in-rim"></div>
+          <div id="outRim" class="jack-out-rim"></div>
+          <div id="topRim" class="jack-top-rim"></div>
+          <div id="bottomRim" class="jack-bottom-rim"></div>
+
+          <!-- Anteprima Dinamica della Forma mentre si trascina il mouse -->
+          <div id="shapeGhost" class="shape-ghost">
+            <div id="shapeGhostBadge" class="shape-ghost-badge"></div>
+          </div>
+
+          <!-- Rettangolo Marquee per Selezione Multipla a Finestra (Lasso) -->
+          <div id="selectionMarquee" class="selection-marquee"></div>
+
+          <!-- SVG Layer per linee di collegamento jack-elemento e tracciati disegnati a mano -->
+          <svg id="faceplateSvg" class="faceplate-svg-layer"></svg>
+
+          <!-- Overlay Modalità Penna -->
+          <div id="penOverlay" class="pen-overlay">
+            <div class="pen-hint-banner">✏️ Disegna con il mouse sul pannello. Premi ESC o ri-clicca per completare.</div>
+            <svg id="penDrawingSvg" style="width:100%; height:100%; pointer-events:none;"></svg>
+          </div>
+
+          <!-- Linee Guida di Snap Magnetiche -->
+          <div id="guideV" class="snap-guide-line snap-v"></div>
+          <div id="guideH" class="snap-guide-line snap-h"></div>
+          <div id="guideNode" class="snap-guide-line snap-node-line"></div>
+
+          <!-- Gli elementi liberi compaiono qui -->
+        </div>
+
+        <!-- Barra VU Meter Reale (mostrata sui moduli con uscita audio) -->
+        <div id="vuBottomBar" class="vu-bottom">
+          <div class="vu-fill"></div>
+        </div>
+
+      </div>
+
+    </div>
+
+    <!-- Colonna Destra: Inspector delle Proprietà, Forme & Note -->
+    <div class="panel">
+      <h2>Proprietà & Allineamento</h2>
+      
+      <div id="inspectorContent">
+        <p style="font-size: 11px; color: var(--ink-muted); line-height: 1.5; font-style: italic;">
+          👈 Scegli uno strumento in alto per tracciare <b>Rettangoli</b> o <b>Cerchi</b> sul pannello.<br><br>
+          Una volta creati, selezionali per ridimensionarli con la maniglia in basso a destra o regolarne colori e spessore.<br><br>
+          ⌨️ <b>Scorciatoie:</b><br>
+          • <b>Canc / Backspace</b>: Elimina elemento<br>
+          • <b>Shift + Click</b>: Selezione multipla<br>
+          • <b>Ctrl + C / Ctrl + V</b>: Copia e incolla<br>
+          • <b>Ctrl + Z / Ctrl + Y</b>: Annulla / Ripristina<br>
+          • <b>R / O / L / T / P</b>: Strumenti forma
+        </p>
+      </div>
+
+      <div style="margin-top: 14px; padding-top: 10px; border-top: 2px dashed rgba(34, 29, 26, 0.2);">
+        <h2>Riepilogo Coordinate JUCE (X, Y)</h2>
+        <div id="summaryCoordsBox" style="font-size: 10px; color: var(--ink-muted); line-height: 1.5; background: #FFF; border: 2px solid var(--ink); border-radius: 8px; padding: 8px;">
+          Caricamento...
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // Stato complessivo della scheda e dei componenti
+    // NESSUN elemento pre-creato: il pannello parte pulito!
+    let cardState = {
+      name: "Analog Synthesizer Voice",
+      subtitle: "Doppio oscillatore PolyBLEP con ladder ZDF",
+      category: "STRUMENTI",
+      subfolder: "Sintetizzatori & VA",
+      colorHex: "#F4A261",
+      colorName: "crayonPeach",
+      faceplateHeight: 250,
+      isMuted: false,
+      elements: [],
+      rimJacks: [
+        { id: "j_trig_in", dir: "in", shape: "diamond", color: "red", label: "TRIG In", y: 35, linkedId: null, note: "Trigger di avvio inviluppo" },
+        { id: "j_cv_cut", dir: "in", shape: "tri", color: "yellow", label: "Cutoff CV", y: 145, linkedId: null, note: "Modulazione frequenza filtro" },
+        { id: "j_audio_out", dir: "out", shape: "circle", color: "white", label: "Audio Out", y: 35, linkedId: null, note: "Uscita audio stereo synth" }
+      ]
+    };
+
+    // Strumento attivo ('select', 'rect', 'circle', 'line', 'text', 'pen')
+    let activeTool = 'select';
+
+    // Gestione Selezione Multipla
+    let selectedElemIds = new Set();
+    let selectedJackId = null;
+
+    // Clipboard di Copia/Incolla
+    let clipboard = [];
+
+    // Stack di Undo & Redo
+    let undoStack = [];
+    let redoStack = [];
+    const MAX_HISTORY = 50;
+
+    // Drag, Resize & Creazione Forme
+    let isDragging = false;
+    let isResizing = false;
+    let isDrawingShape = false;
+    let isJackDragging = false;
+    let isMarqueeSelecting = false;
+
+    let dragTarget = null;
+    let resizeTarget = null;
+    let draggingJack = null;
+
+    let dragOffset = { x: 0, y: 0 };
+    let dragInitialPositions = new Map();
+    let initialDim = { w: 0, h: 0 };
+    let initialPos = { x: 0, y: 0 };
+    let shapeStart = { x: 0, y: 0 };
+    let marqueeStart = { x: 0, y: 0 };
+
+    // Pen Tool State
+    let isPenDrawing = false;
+    let currentPenPoints = [];
+
+    const SNAP_THRESHOLD = 8; // Distanza di snap magnetico in pixel
+
+    // =========================================================================
+    // GESTIONE DEGLI STRUMENTI (TOOL SYSTEM: SELECT, RECT, CIRCLE, LINE, TEXT, PEN)
+    // =========================================================================
+    function setActiveTool(tool) {
+      activeTool = tool;
+
+      // Aggiorna classi bottoni attivi
+      document.querySelectorAll('.stage-toolbar .tool-btn, .panel .tool-btn').forEach(btn => {
+        if (btn.id && (btn.id.includes(tool))) {
+          btn.classList.add('active');
+        } else if (btn.id && (btn.id.startsWith('tbTool_') || btn.id.startsWith('sbTool_'))) {
+          btn.classList.remove('active');
+        }
+      });
+
+      const faceplate = document.getElementById('faceplateArea');
+      const hint = document.getElementById('activeToolHint');
+      const penOverlay = document.getElementById('penOverlay');
+
+      if (tool === 'select') {
+        faceplate.style.cursor = 'default';
+        hint.style.display = 'none';
+        penOverlay.classList.remove('active');
+      } else if (tool === 'rect') {
+        faceplate.style.cursor = 'crosshair';
+        hint.innerHTML = '🟦 <b>Strumento Rettangolo attivo:</b> Clicca e trascina sul pannello per disegnare la forma (tieni premuto <b>Shift</b> per un quadrato perfetto).';
+        hint.style.display = 'flex';
+        penOverlay.classList.remove('active');
+      } else if (tool === 'circle') {
+        faceplate.style.cursor = 'crosshair';
+        hint.innerHTML = '🟢 <b>Strumento Cerchio / Tondo attivo:</b> Clicca e trascina sul pannello per tracciare un cerchio della dimensione desiderata.';
+        hint.style.display = 'flex';
+        penOverlay.classList.remove('active');
+      } else if (tool === 'line') {
+        faceplate.style.cursor = 'crosshair';
+        hint.innerHTML = '➖ <b>Strumento Linea attivo:</b> Clicca e trascina sul pannello per tracciare un separatore.';
+        hint.style.display = 'flex';
+        penOverlay.classList.remove('active');
+      } else if (tool === 'text') {
+        faceplate.style.cursor = 'text';
+        hint.innerHTML = '🔤 <b>Strumento Testo attivo:</b> Clicca sul pannello dove vuoi inserire l\'etichetta.';
+        hint.style.display = 'flex';
+        penOverlay.classList.remove('active');
+      } else if (tool === 'pen') {
+        faceplate.style.cursor = 'crosshair';
+        hint.innerHTML = '✏️ <b>Strumento Penna attivo:</b> Traccia liberamente con il mouse. Premi <b>ESC</b> o ri-clicca per completare.';
+        hint.style.display = 'flex';
+        penOverlay.classList.add('active');
+        initPenEvents();
+      }
+    }
+
+    // =========================================================================
+    // CREAZIONE INTERATTIVA FORME SUL FACEPLATE (MOUSEDOWN, DRAG, MOUSEUP)
+    // =========================================================================
+    const faceplateArea = document.getElementById('faceplateArea');
+
+    faceplateArea.addEventListener('mousedown', (e) => {
+      if (activeTool === 'pen') return;
+
+      const rect = faceplateArea.getBoundingClientRect();
+      const clickX = e.clientX - rect.left;
+      const clickY = e.clientY - rect.top;
+
+      // Se uno strumento di forma è attivo, avvia il disegno della forma!
+      if (['rect', 'circle', 'line', 'text'].includes(activeTool)) {
+        e.stopPropagation();
+
+        if (activeTool === 'text') {
+          // Creazione testo immediato al click
+          saveHistoryState();
+          const el = {
+            id: `el_text_${Date.now()}`,
+            type: 'shape_text',
+            x: Math.round(clickX),
+            y: Math.round(clickY),
+            w: 120,
+            h: 28,
+            label: "TITOLO SEZIONE",
+            actionNote: "Etichetta di testo personalizzata",
+            fillColor: "transparent",
+            strokeColor: "#221D1A",
+            strokeWidth: 1,
+            fontSize: 11,
+            textColor: "#221D1A"
+          };
+          cardState.elements.push(el);
+          selectedElemIds = new Set([el.id]);
+          selectedJackId = null;
+          renderElements();
+          setActiveTool('select');
+          updateInspector();
+          showToast("🔤 Testo inserito!");
+          return;
+        }
+
+        // Avvio tracciamento rettangolo, cerchio o linea
+        isDrawingShape = true;
+        shapeStart = { x: clickX, y: clickY };
+
+        const ghost = document.getElementById('shapeGhost');
+        ghost.style.left = `${clickX}px`;
+        ghost.style.top = `${clickY}px`;
+        ghost.style.width = '0px';
+        ghost.style.height = '0px';
+        ghost.className = (activeTool === 'circle') ? 'shape-ghost shape-ghost-circle' : 'shape-ghost';
+        ghost.style.display = 'block';
+
+        window.addEventListener('mousemove', onDrawingShape);
+        window.addEventListener('mouseup', stopDrawingShape);
+        return;
+      }
+
+      // Se lo strumento attivo è 'select' e il click avviene sul vuoto: avvia selezione lasso marquee
+      if (activeTool === 'select' && (e.target === faceplateArea || e.target.id === 'faceplateSvg' || e.target.id === 'emptyNotice')) {
+        if (!e.shiftKey) {
+          selectedElemIds.clear();
+          selectedJackId = null;
+          renderSelectionHighlight();
+          updateInspector();
+        }
+
+        isMarqueeSelecting = true;
+        marqueeStart.x = clickX;
+        marqueeStart.y = clickY;
+
+        const marquee = document.getElementById('selectionMarquee');
+        marquee.style.left = `${clickX}px`;
+        marquee.style.top = `${clickY}px`;
+        marquee.style.width = '0px';
+        marquee.style.height = '0px';
+        marquee.style.display = 'block';
+
+        window.addEventListener('mousemove', onMarqueeMoving);
+        window.addEventListener('mouseup', stopMarquee);
+      }
+    });
+
+    function onDrawingShape(e) {
+      if (!isDrawingShape) return;
+      const rect = faceplateArea.getBoundingClientRect();
+      const curX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+      const curY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+
+      let width = Math.abs(curX - shapeStart.x);
+      let height = Math.abs(curY - shapeStart.y);
+      let left = Math.min(shapeStart.x, curX);
+      let top = Math.min(shapeStart.y, curY);
+
+      // Costrizione proporzioni 1:1 se è un cerchio o se l'utente tiene premuto Shift
+      if (activeTool === 'circle' || e.shiftKey) {
+        const side = Math.max(width, height);
+        width = side;
+        height = side;
+        left = (curX >= shapeStart.x) ? shapeStart.x : shapeStart.x - side;
+        top = (curY >= shapeStart.y) ? shapeStart.y : shapeStart.y - side;
+      }
+
+      if (activeTool === 'line') {
+        height = 4;
+      }
+
+      const ghost = document.getElementById('shapeGhost');
+      ghost.style.left = `${left}px`;
+      ghost.style.top = `${top}px`;
+      ghost.style.width = `${width}px`;
+      ghost.style.height = `${height}px`;
+
+      const badge = document.getElementById('shapeGhostBadge');
+      badge.innerText = `${Math.round(width)} × ${Math.round(height)} px`;
+    }
+
+    function stopDrawingShape(e) {
+      if (!isDrawingShape) return;
+      isDrawingShape = false;
+
+      const ghost = document.getElementById('shapeGhost');
+      ghost.style.display = 'none';
+
+      window.removeEventListener('mousemove', onDrawingShape);
+      window.removeEventListener('mouseup', stopDrawingShape);
+
+      const rect = faceplateArea.getBoundingClientRect();
+      const curX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+      const curY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+
+      let width = Math.abs(curX - shapeStart.x);
+      let height = Math.abs(curY - shapeStart.y);
+      let left = Math.min(shapeStart.x, curX);
+      let top = Math.min(shapeStart.y, curY);
+
+      // Se l'utente ha solo cliccato senza trascinare, crea una dimensione di default comoda
+      if (width < 8 && height < 8) {
+        if (activeTool === 'rect') { width = 120; height = 80; }
+        else if (activeTool === 'circle') { width = 60; height = 60; }
+        else if (activeTool === 'line') { width = 140; height = 4; }
+        left = Math.max(0, Math.min(rect.width - width, Math.round(shapeStart.x - width / 2)));
+        top = Math.max(0, Math.min(rect.height - height, Math.round(shapeStart.y - height / 2)));
+      } else {
+        if (activeTool === 'circle' || e.shiftKey) {
+          const side = Math.max(width, height);
+          width = side;
+          height = side;
+          left = (curX >= shapeStart.x) ? shapeStart.x : shapeStart.x - side;
+          top = (curY >= shapeStart.y) ? shapeStart.y : shapeStart.y - side;
+        }
+        if (activeTool === 'line') height = 4;
+      }
+
+      saveHistoryState();
+
+      const type = (activeTool === 'rect') ? 'shape_rect' :
+                   (activeTool === 'circle') ? 'shape_circle' : 'shape_line';
+
+      const label = (activeTool === 'rect') ? "Box / Cornice" :
+                    (activeTool === 'circle') ? "Cerchio / Tondo" : "Separatore";
+
+      const el = {
+        id: `el_${type}_${Date.now()}`,
+        type: type,
+        x: Math.round(left),
+        y: Math.round(top),
+        w: Math.round(width),
+        h: Math.round(height),
+        label: label,
+        actionNote: "Forma geometrica personalizzata ridimensionabile",
+        fillColor: (type === 'shape_circle') ? "#FFFFFF" :
+                   (type === 'shape_rect') ? "rgba(255, 255, 255, 0.45)" : "#221D1A",
+        strokeColor: "#221D1A",
+        strokeWidth: 2,
+        borderRadius: (type === 'shape_circle') ? 50 : 8,
+        fontSize: 11,
+        textColor: "#221D1A"
+      };
+
+      cardState.elements.push(el);
+      selectedElemIds = new Set([el.id]);
+      selectedJackId = null;
+
+      renderElements();
+      setActiveTool('select'); // Torna automaticamente al puntatore per poterlo muovere o ridimensionare subito!
+      updateInspector();
+      showToast(`✨ Forma ${label} creata (${el.w}×${el.h}px)`);
+    }
+
+    // =========================================================================
+    // CREAZIONE DI CONTROLLI AUDIO (MANOPOLE, SLITTE, TASTI DALLA SIDEBAR)
+    // =========================================================================
+    function spawnControl(type) {
+      saveHistoryState();
+      const faceplate = document.getElementById('faceplateArea');
+      const idx = cardState.elements.length;
+
+      const dim = getElementDimensions(type);
+      const maxX = Math.max(20, faceplate.clientWidth - dim.w - 20);
+      const maxY = Math.max(20, faceplate.clientHeight - dim.h - 20);
+
+      const x = Math.max(20, Math.min(maxX, 30 + (idx % 5) * 80));
+      const y = Math.max(15, Math.min(maxY, 20 + Math.floor(idx / 5) * 90));
+
+      let el = {
+        id: `el_${Date.now()}_${idx}`,
+        type: type,
+        x: x,
+        y: y,
+        w: dim.w,
+        h: dim.h,
+        label: getDefaultName(type, idx),
+        actionNote: "Cosa succede quando l'utente interagisce con questo elemento...",
+        fillColor: "transparent",
+        strokeColor: "#221D1A",
+        strokeWidth: 2,
+        borderRadius: 8,
+        fontSize: 11,
+        textColor: "#221D1A"
+      };
+      if (type === 'mod_wheel') {
+        el.valueText = '0 %';
+        el.norm = 0.0;
+        el.accentColor = '#F5CB58';
+        el.actionNote = 'Modulation Wheel (CC #1 / CV Mod / Drag verticale)';
+      }
+
+      cardState.elements.push(el);
+      selectedElemIds = new Set([el.id]);
+      selectedJackId = null;
+
+      renderElements();
+      setActiveTool('select');
+      updateInspector();
+    }
+
+    function getElementDimensions(type) {
+      if (type === 'knob_lg') return { w: 66, h: 84 };
+      if (type === 'knob_md') return { w: 62, h: 80 };
+      if (type === 'knob_sm') return { w: 48, h: 66 };
+      if (type === 'fader_v') return { w: 30, h: 70 };
+      if (type === 'fader_h') return { w: 200, h: 24 };
+      if (type === 'mod_wheel') return { w: 58, h: 88 };
+      if (type === 'btn_action') return { w: 90, h: 22 };
+      if (type === 'pad_hit') return { w: 42, h: 24 };
+      if (type === 'toggle') return { w: 44, h: 22 };
+      if (type === 'lcd') return { w: 140, h: 24 };
+      if (type === 'scope') return { w: 180, h: 36 };
+      if (type === 'accordion') return { w: 240, h: 26 };
+      if (type === 'hub_vu_mic') return { w: 236, h: 24 };
+      if (type === 'hub_cam_view') return { w: 231, h: 85 };
+      if (type === 'hub_group_hdr') return { w: 239, h: 24 };
+      if (type === 'hub_sub_hdr') return { w: 227, h: 22 };
+      if (type === 'hub_out_row') return { w: 225, h: 22 };
+      if (type === 'hub_tape_deck') return { w: 291, h: 74 };
+      if (type === 'hub_circle_seq') return { w: 210, h: 210 };
+      if (type === 'hub_drum_grid') return { w: 280, h: 120 };
+      if (type === 'hub_piano_roll') return { w: 290, h: 142 };
+      if (type === 'hub_step_bars') return { w: 260, h: 48 };
+      if (type === 'hub_midi_keys') return { w: 247, h: 50 };
+      if (type.startsWith('jack_panel')) return { w: 34, h: 40 };
+      return { w: 60, h: 60 };
+    }
+
+    function getDefaultName(type, idx) {
+      if (type === 'knob_lg') return idx === 0 ? "Volume" : "Cutoff";
+      if (type === 'knob_md') return "Risonanza";
+      if (type === 'knob_sm') return "Fine Tune";
+      if (type === 'fader_v') return `Step ${idx + 1}`;
+      if (type === 'fader_h') return "Macro CC 1";
+      if (type === 'mod_wheel') return "Mod Wheel";
+      if (type === 'btn_action') return "SUONA NOTA / TEST";
+      if (type === 'pad_hit') return `PAD ${idx + 1}`;
+      if (type === 'toggle') return "ON/OFF";
+      if (type === 'lcd') return "VOX: C4 (261Hz)";
+      if (type === 'scope') return "Oscilloscopio";
+      if (type === 'accordion') return "PAD ATTIVI: [1][2][3][4][+]";
+      if (type === 'hub_vu_mic') return "LIVE: 42% | SOGLIA: 55%";
+      if (type === 'hub_cam_view') return "Tracking Mano 3D MediaPipe (60 FPS)";
+      if (type === 'hub_group_hdr') return "Mano Destra (DX)";
+      if (type === 'hub_sub_hdr') return "Palmo 3D";
+      if (type === 'hub_out_row') return "Posizione Orizz. X";
+      if (type === 'hub_tape_deck') return "Bobine Tape Deck";
+      if (type === 'hub_circle_seq') return "4 Anelli Poliritmici";
+      if (type === 'hub_drum_grid') return "Griglia 16 Step x 4 Tracce";
+      if (type === 'hub_piano_roll') return "Piano Roll 16 Step x 12 Note";
+      if (type === 'hub_step_bars') return "Sequencer 8 Step";
+      if (type === 'hub_midi_keys') return "Tastiera 1 Ottava";
+      if (type === 'jack_panel_trig') return "TRIG";
+      if (type === 'jack_panel_audio') return "AUDIO";
+      if (type === 'jack_panel_midi') return "MIDI";
+      if (type === 'jack_panel_cv') return "CV";
+      return `Elemento ${idx + 1}`;
+    }
+
+    // =========================================================================
+    // RENDERING DEGLI ELEMENTI (PULITO, SENZA "X" DI CHIUSURA)
+    // =========================================================================
+    function renderElements() {
+      const faceplate = document.getElementById('faceplateArea');
+      faceplate.querySelectorAll('.free-element').forEach(e => e.remove());
+
+      const emptyNotice = document.getElementById('emptyNotice');
+      if (emptyNotice) {
+        emptyNotice.style.display = (cardState.elements.length === 0) ? 'block' : 'none';
+      }
+
+      cardState.elements.forEach(el => {
+        const isSelected = selectedElemIds.has(el.id);
+        const div = document.createElement('div');
+        div.id = el.id;
+        div.className = `free-element ${isSelected ? 'selected' : ''}`;
+        div.style.left = `${el.x}px`;
+        div.style.top = `${el.y}px`;
+        div.style.width = `${el.w}px`;
+        div.style.height = `${el.h}px`;
+
+        // MANIGLIA PER RIDIMENSIONARE (SENZA LA "X", SI ELIMINA CON IL TASTO CANC)
+        const resizer = document.createElement('div');
+        resizer.className = 'elem-resize-handle';
+        resizer.title = 'Trascina per ridimensionare la forma';
+        resizer.onmousedown = (e) => { e.stopPropagation(); startResizing(e, el); };
+        div.appendChild(resizer);
+
+        // Badge coordinate X, Y
+        const badge = document.createElement('div');
+        badge.className = 'coords-badge';
+        badge.innerText = `X:${Math.round(el.x)} Y:${Math.round(el.y)} (${el.w}×${el.h})`;
+        div.appendChild(badge);
+
+        // Gestione Click con SHIFT per Selezione Multipla
+        div.onmousedown = (e) => {
+          if (activeTool !== 'select') return;
+          e.stopPropagation();
+
+          if (e.shiftKey) {
+            if (selectedElemIds.has(el.id)) {
+              selectedElemIds.delete(el.id);
+            } else {
+              selectedElemIds.add(el.id);
+            }
+            selectedJackId = null;
+            renderSelectionHighlight();
+            updateInspector();
+          } else {
+            if (!selectedElemIds.has(el.id)) {
+              selectedElemIds.clear();
+              selectedElemIds.add(el.id);
+              selectedJackId = null;
+              renderSelectionHighlight();
+              updateInspector();
+            }
+          }
+
+          startDragging(e, el);
+        };
+
+        div.insertAdjacentHTML('beforeend', renderElementInterior(el));
+        faceplate.appendChild(div);
+      });
+
+      renderTetherLines();
+      updateSummary();
+    }
+
+    function renderSelectionHighlight() {
+      document.querySelectorAll('.free-element').forEach(div => {
+        div.classList.toggle('selected', selectedElemIds.has(div.id));
+      });
+      document.querySelectorAll('.rim-jack-pin').forEach(pin => {
+        pin.classList.toggle('selected', pin.id === selectedJackId);
+      });
+      renderTetherLines();
+    }
+
+    // Generatore dell'aspetto interno per ciascun tipo
+    function renderElementInterior(el) {
+      const t = el.type;
+
+      // 1. FORME BASILARI
+      if (t === 'shape_rect') {
+        return `
+          <div class="basic-rect" style="background:${el.fillColor}; border-color:${el.strokeColor}; border-width:${el.strokeWidth}px; border-radius:${el.borderRadius}px;">
+            <span style="font-size:9px; font-weight:800; color:${el.textColor}; opacity:0.8;">${el.label}</span>
+          </div>`;
+      }
+      if (t === 'shape_circle') {
+        return `
+          <div class="basic-circle" style="background:${el.fillColor}; border-color:${el.strokeColor}; border-width:${el.strokeWidth}px;">
+            <span style="font-size:8.5px; font-weight:800; color:${el.textColor};">${el.label}</span>
+          </div>`;
+      }
+      if (t === 'shape_line') {
+        return `
+          <div class="basic-line">
+            <div style="width:100%; height:${Math.max(2, el.strokeWidth)}px; background:${el.strokeColor}; border-radius:1px;"></div>
+          </div>`;
+      }
+      if (t === 'shape_text') {
+        return `
+          <div class="basic-text" style="font-size:${el.fontSize}px; color:${el.textColor};">
+            ${el.label}
+          </div>`;
+      }
+      if (t === 'shape_path') {
+        return `
+          <svg class="path-svg-view" viewBox="0 0 ${el.w} ${el.h}">
+            <path d="${el.svgPath}" stroke="${el.strokeColor}" stroke-width="${el.strokeWidth}" fill="${el.fillColor}" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>`;
+      }
+
+      // 2. JACK DA PANNELLO (INTERNI)
+      if (t.startsWith('jack_panel')) {
+        let pinGlyph = '';
+        if (t === 'jack_panel_trig') pinGlyph = '<div class="pin-diamond-red"></div>';
+        if (t === 'jack_panel_audio') pinGlyph = '<div class="pin-circle-white"></div>';
+        if (t === 'jack_panel_midi') pinGlyph = '<div class="pin-circle-blue"></div>';
+        if (t === 'jack_panel_cv') pinGlyph = '<div class="pin-tri-yellow"></div>';
+        return `
+          <div class="panel-jack-box">
+            ${pinGlyph}
+            <span class="panel-jack-label">${el.label}</span>
+          </div>`;
+      }
+
+      // 3. CONTROLLI AUDIO E WIDGET SPECIALI FEDELI ALL'HUB (MiMOLookAndFeel.cpp & CanvasNodeRenderer.cpp)
+      if (t === 'knob_lg' || t === 'knob_md' || t === 'knob_sm') {
+        const norm = (typeof el.norm === 'number') ? el.norm : 0.68;
+        const valText = el.valueText || (el.label.toLowerCase().includes('cutoff') ? '2400 Hz' : (el.label.toLowerCase().includes('decay') ? '1.0 s' : (el.label.toLowerCase().includes('pitch') ? '0 st' : '100 %')));
+        const col = (el.accentColor && el.accentColor !== 'transparent') ? el.accentColor : (cardState.colorHex || '#E9B949');
+        const isDark = !!(el.darkMode || cardState.id === 'mod-lfo-poly');
+        const lblColor = isDark ? '#FCFAF2' : '#1F1A17';
+        const valColor = isDark ? '#E6D7C3' : '#6E6359';
+        const capFill  = isDark ? '#3A281C' : '#F9F4E8';
+        const capStroke = isDark ? '#FCFAF2' : '#1F1A17';
+        const dialSpace = Math.max(26, (el.h || 70) - 24);
+        const r = Math.min(22, Math.max(10, Math.floor(Math.min((el.w || 60) * 0.36, dialSpace * 0.42))));
+        const cx = 32, cy = r + 3;
+        const startA = -135 * Math.PI / 180;
+        const endA = 135 * Math.PI / 180;
+        const curA = startA + Math.max(0.02, Math.min(1, norm)) * (endA - startA);
+        const polar = (ang, rad) => ({ x: cx + Math.sin(ang) * rad, y: cy - Math.cos(ang) * rad });
+        const arcPath = (a0, a1, rad) => {
+          const p0 = polar(a0, rad), p1 = polar(a1, rad);
+          const large = (a1 - a0) > Math.PI ? 1 : 0;
+          return `M ${p0.x.toFixed(1)} ${p0.y.toFixed(1)} A ${rad} ${rad} 0 ${large} 1 ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+        };
+        const innerR = Math.max(6, r - 4.5);
+        const n0 = polar(curA, innerR * 0.15), n1 = polar(curA, innerR - 1.2);
+        const svgH = r * 2 + 6;
+        return `
+          <div style="display:flex; flex-direction:column; align-items:center; width:100%; height:100%; justify-content:flex-start; pointer-events:none; overflow:hidden;">
+            <svg width="64" height="${svgH}" viewBox="0 0 64 ${svgH}" style="overflow:visible; max-width:100%; flex-shrink:0;">
+              <path d="${arcPath(startA, endA, r - 1)}" fill="none" stroke="${isDark ? 'rgba(255,255,255,0.28)' : 'rgba(31,26,23,0.25)'}" stroke-width="1.6" stroke-linecap="round"/>
+              <path d="${arcPath(startA, curA, r - 1.5)}" fill="none" stroke="${col}" stroke-width="5" stroke-linecap="round" opacity="0.92"/>
+              <circle cx="${cx}" cy="${cy}" r="${innerR}" fill="${capFill}" stroke="${capStroke}" stroke-width="1.5"/>
+              <line x1="${n0.x.toFixed(1)}" y1="${n0.y.toFixed(1)}" x2="${n1.x.toFixed(1)}" y2="${n1.y.toFixed(1)}" stroke="${capStroke}" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <div style="font-size:9.5px; font-weight:900; color:${lblColor}; line-height:1.05; text-align:center; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis;">${el.label}</div>
+            <div style="font-size:8.5px; font-weight:700; color:${valColor}; line-height:1.05; text-align:center; white-space:nowrap;">${valText}</div>
+          </div>`;
+      }
+      if (t === 'mod_wheel') {
+        const norm = (typeof el.norm === 'number' && !isNaN(el.norm)) ? el.norm : 0.0;
+        const clamped = Math.max(0, Math.min(1, norm));
+        const valText = el.valueText || `${Math.round(clamped * 100)} %`;
+        const col = (el.accentColor && el.accentColor !== 'transparent') ? el.accentColor : '#F5CB58';
+        const isDark = !!(el.darkMode || cardState.id === 'mod-lfo-poly');
+        const lblColor = isDark ? '#FCFAF2' : '#1F1A17';
+        const valColor = isDark ? '#E6D7C3' : '#6E6359';
+        const wheelW = Math.min(26, Math.max(18, (el.w || 58) - 18));
+        const wheelH = Math.min(52, Math.max(28, (el.h || 88) - 34));
+        const fillH = Math.round(clamped * wheelH);
+        const thumbBottom = Math.round(Math.max(1, Math.min(wheelH - 6, clamped * (wheelH - 7) + 1)));
+        const ribs = [1, 2, 3, 4, 5, 6, 7].map(k =>
+          `<div style="position:absolute; left:2px; right:2px; top:${(k * 12.5).toFixed(1)}%; height:1px; background:rgba(255,255,255,0.11);"></div>`
+        ).join('');
+        return `
+          <div role="slider" aria-label="${el.label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(clamped * 100)}" aria-valuetext="${valText}" style="display:flex; flex-direction:column; align-items:center; width:100%; height:100%; justify-content:flex-start; pointer-events:none; overflow:hidden; padding-top:4px;">
+            <div style="width:${wheelW}px; height:${wheelH}px; background:#14161B; border:1.6px solid ${isDark ? '#FCFAF2' : '#1F1A17'}; border-radius:4px; position:relative; overflow:hidden; flex-shrink:0; box-sizing:border-box;">
+              <div style="position:absolute; left:0; right:0; bottom:0; height:${fillH}px; background:${col}; opacity:0.55;"></div>
+              ${ribs}
+              <div style="position:absolute; left:1px; right:1px; bottom:${thumbBottom}px; height:5px; background:#FFFDF7; border:1px solid #1F1A17; border-radius:2px;"></div>
+            </div>
+            <div style="font-size:9.5px; font-weight:900; color:${lblColor}; line-height:1.05; text-align:center; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; margin-top:2px;">${el.label}</div>
+            <div style="font-size:8.5px; font-weight:700; color:${valColor}; line-height:1.05; text-align:center; white-space:nowrap;">${valText}</div>
+          </div>`;
+      }
+      if (t === 'fader_v') {
+        const norm = (typeof el.norm === 'number') ? el.norm : 0.65;
+        const col = el.accentColor || cardState.colorHex || '#E9B949';
+        return `
+          <div style="width:100%; height:100%; background:#F3ECDC; border:1.4px solid #6E6359; border-radius:3px; position:relative; overflow:hidden; display:flex; align-items:flex-end;">
+            <div style="width:100%; height:${Math.round(norm * 100)}%; background:${col}; opacity:0.8; border-radius:2px;"></div>
+            <span style="position:absolute; top:2px; left:0; right:0; text-align:center; font-size:8px; font-weight:900; color:#1F1A17;">${el.label}</span>
+          </div>`;
+      }
+      if (t === 'fader_h') {
+        const norm = (typeof el.norm === 'number') ? el.norm : 0.5;
+        const col = el.accentColor || '#F4A261';
+        return `
+          <div style="width:100%; height:100%; background:#F3ECDC; border:1.4px solid #1F1A17; border-radius:4px; position:relative; display:flex; align-items:center; justify-content:space-between; padding:0 6px; overflow:hidden;">
+            <div style="position:absolute; left:2px; top:2px; bottom:2px; width:${Math.round(norm * 96)}%; background:${col}; opacity:0.65; border-radius:2.5px;"></div>
+            <span style="position:relative; font-size:9.5px; font-weight:900; color:#1F1A17;">${el.label}</span>
+            <span style="position:relative; font-size:9px; font-weight:800; color:#1F1A17;">${el.valueText || Math.round(norm * 100) + '%'}</span>
+          </div>`;
+      }
+      if (t === 'btn_action') {
+        const bg = (el.fillColor && el.fillColor !== 'transparent') ? el.fillColor : (cardState.colorHex || '#E9B949');
+        return `
+          <div style="width:100%; height:100%; background:${bg}; border:1.5px solid #1F1A17; border-radius:5px; display:flex; align-items:center; justify-content:center; font-size:9.5px; font-weight:900; color:#1F1A17; box-shadow:inset 0 0 0 100px rgba(249,244,232,0.35);">
+            ${el.label}
+          </div>`;
+      }
+      if (t === 'pad_hit') {
+        const bg = (el.fillColor && el.fillColor !== 'transparent') ? el.fillColor : '#8FB996';
+        return `
+          <div style="width:100%; height:100%; background:${bg}; border:1.5px solid #1F1A17; border-radius:4px; display:flex; align-items:center; justify-content:center; font-size:9px; font-weight:900; color:#1F1A17;">
+            ${el.label}
+          </div>`;
+      }
+      if (t === 'toggle') {
+        const isOn = el.isOn !== false;
+        return `
+          <div style="width:100%; height:100%; display:flex; align-items:center; justify-content:center; gap:4px; background:${isOn ? '#2E8540' : '#333842'}; border-radius:11px; border:1.2px solid #1F1A17; padding:0 4px;">
+            <span style="font-size:7.5px; font-weight:900; color:#FFF;">${isOn ? 'ON' : 'OFF'}</span>
+            <div style="width:10px; height:10px; border-radius:50%; background:#FFF;"></div>
+          </div>`;
+      }
+      if (t === 'lcd') {
+        return `
+          <div style="width:100%; height:100%; background:#F3ECDC; border:1.3px solid ${el.strokeColor || '#5FB7D4'}; border-radius:4px; color:#1F1A17; font-size:9px; font-weight:900; display:flex; align-items:center; justify-content:center; padding:0 4px; text-align:center;">
+            ${el.label}
+          </div>`;
+      }
+      if (t === 'scope') {
+        return `
+          <div style="width:100%; height:100%; background:#1E2129; border:1.5px solid #1F1A17; border-radius:5px; display:flex; align-items:center; justify-content:space-between; padding:0 8px; position:relative; overflow:hidden;">
+            <div style="position:absolute; left:0; top:0; bottom:0; width:62%; background:linear-gradient(90deg, #8FB996, #E9B949); opacity:0.8;"></div>
+            <span style="position:relative; font-size:8.5px; font-weight:900; color:#FFF; z-index:1;">${el.label}</span>
+          </div>`;
+      }
+      if (t === 'hub_vu_mic') {
+        return `
+          <div style="width:100%; height:100%; background:#F3ECDC; border:1.4px solid #1F1A17; border-radius:4px; position:relative; display:flex; align-items:center; justify-content:space-between; padding:0 6px; overflow:hidden;">
+            <div style="position:absolute; left:2px; top:2px; bottom:2px; width:44%; background:#8FB996; border-radius:2px;"></div>
+            <div style="position:absolute; left:58%; top:0; bottom:0; width:2.5px; background:#E76F6F;"></div>
+            <span style="position:relative; font-size:8.5px; font-weight:900; color:#1F1A17;">LIVE: 44%</span>
+            <span style="position:relative; font-size:8.5px; font-weight:900; color:#1F1A17;">SOGLIA: 58%</span>
+          </div>`;
+      }
+      if (t === 'accordion') {
+        return `
+          <div style="width:100%; height:100%; background:#F3ECDC; border:1.2px solid #1F1A17; border-radius:4px; padding:2px 6px; display:flex; align-items:center; justify-content:space-between;">
+            <span style="font-size:8.5px; font-weight:900; color:#1F1A17;">PAD ATTIVI:</span>
+            <div style="display:flex; gap:3px;">
+              <span style="background:#8FB996; border:1px solid #1F1A17; color:#1F1A17; font-size:8.5px; font-weight:900; padding:1px 5px; border-radius:3px;">1</span>
+              <span style="background:#8FB996; border:1px solid #1F1A17; color:#1F1A17; font-size:8.5px; font-weight:900; padding:1px 5px; border-radius:3px;">2</span>
+              <span style="background:#8FB996; border:1px solid #1F1A17; color:#1F1A17; font-size:8.5px; font-weight:900; padding:1px 5px; border-radius:3px;">3</span>
+              <span style="background:#8FB996; border:1px solid #1F1A17; color:#1F1A17; font-size:8.5px; font-weight:900; padding:1px 5px; border-radius:3px;">4</span>
+              <span style="background:rgba(233,185,73,0.7); border:1px solid #1F1A17; color:#1F1A17; font-size:8.5px; font-weight:900; padding:1px 5px; border-radius:3px;">+</span>
+            </div>
+          </div>`;
+      }
+      if (t === 'hub_cam_view') {
+        const ok = el.overlayKind || 'hand';
+        let overlaySvg = '';
+        if (ok === 'hand' || ok === 'gest_hands') {
+          overlaySvg = `
+            <line x1="10" y1="48" x2="210" y2="48" stroke="rgba(104,187,248,0.22)" stroke-width="1"/>
+            <line x1="110" y1="5" x2="110" y2="80" stroke="rgba(104,187,248,0.22)" stroke-width="1"/>
+            <g stroke="#68BBF8" stroke-width="2" fill="none">
+              <polyline points="110,74 92,55 82,42 75,30"/>
+              <polyline points="110,74 100,48 96,30 94,16"/>
+              <polyline points="110,74 110,45 110,26 110,12"/>
+              <polyline points="110,74 120,48 124,30 126,18"/>
+              <polyline points="110,74 130,54 138,40 144,28"/>
+            </g>
+            <g fill="#F5CB58">
+              <circle cx="75" cy="30" r="3.5"/><circle cx="94" cy="16" r="3.5"/><circle cx="110" cy="12" r="3.5"/><circle cx="126" cy="18" r="3.5"/><circle cx="144" cy="28" r="3.5"/>
+            </g>
+            <circle cx="94" cy="16" r="6.5" fill="none" stroke="#FF7A18" stroke-width="1.8"/>`;
+        } else if (ok === 'face_brows' || ok === 'face_eyes' || ok === 'face_smile' || ok === 'face_mustache' || ok === 'gest_face') {
+          overlaySvg = `
+            <ellipse cx="110" cy="43" rx="34" ry="36" fill="none" stroke="rgba(233,185,73,0.45)" stroke-width="1.5"/>
+            <path d="M 85 30 Q 95 23 105 29" fill="none" stroke="${ok==='face_brows' ? '#FF7A18' : '#5FB7D4'}" stroke-width="2.6" stroke-linecap="round"/>
+            <path d="M 115 29 Q 125 23 135 30" fill="none" stroke="${ok==='face_brows' ? '#FF7A18' : '#5FB7D4'}" stroke-width="2.6" stroke-linecap="round"/>
+            <circle cx="95" cy="39" r="${ok==='face_eyes' ? 4.5 : 3}" fill="${ok==='face_eyes' ? '#8FB996' : '#5FB7D4'}"/>
+            <circle cx="125" cy="39" r="${ok==='face_eyes' ? 4.5 : 3}" fill="${ok==='face_eyes' ? '#8FB996' : '#5FB7D4'}"/>
+            ${ok==='face_mustache' ? '<path d="M 94 55 Q 104 49 110 54 Q 116 49 126 55" fill="none" stroke="#F5CB58" stroke-width="3" stroke-linecap="round"/>' : ''}
+            <path d="M 94 58 Q 110 ${ok==='face_smile' ? 71 : 66} 126 58" fill="none" stroke="${ok==='face_smile' ? '#E76F6F' : '#8FB996'}" stroke-width="2.5" stroke-linecap="round"/>`;
+        } else if (ok === 'body' || ok === 'gest_body' || ok === 'gest_social') {
+          overlaySvg = `
+            <circle cx="110" cy="18" r="8" fill="none" stroke="#68BBF8" stroke-width="2"/>
+            <line x1="110" y1="26" x2="110" y2="62" stroke="#68BBF8" stroke-width="2"/>
+            <polyline points="72,48 88,36 110,33 132,36 148,22" fill="none" stroke="${ok==='gest_social' ? '#B39DDB' : '#F5CB58'}" stroke-width="2.4" stroke-linecap="round"/>
+            <circle cx="72" cy="48" r="3.5" fill="#FF7A18"/><circle cx="148" cy="22" r="3.5" fill="#8FB996"/>
+            <polyline points="96,79 102,62 118,62 124,79" fill="none" stroke="#68BBF8" stroke-width="2"/>`;
+        }
+        return `
+          <div style="width:100%; height:100%; background:#181A20; border:1.5px solid #1F1A17; border-radius:5px; position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center;">
+            <svg width="100%" height="100%" viewBox="0 0 220 85">${overlaySvg}</svg>
+            <span style="position:absolute; bottom:3px; left:6px; font-size:7.5px; font-weight:800; color:#9AA6B8;">${el.label}</span>
+          </div>`;
+      }
+      if (t === 'hub_group_hdr') {
+        const isOpen = el.isOpen !== false;
+        const showOnOff = el.showOnOff !== false;
+        const bc = el.strokeColor || '#E9B949';
+        return `
+          <div style="width:100%; height:100%; background:#1E2129; border:1.2px solid ${bc}; border-radius:4px; display:flex; align-items:center; padding:0 5px; gap:5px; color:#EDF1F7;">
+            ${showOnOff ? `<div style="background:#2E8540; border-radius:7px; padding:1px 5px; font-size:7px; font-weight:900; color:#FFF;">ON</div>` : ''}
+            <span style="color:${bc}; font-size:9px; font-weight:900;">${isOpen ? '▼' : '▶'}</span>
+            <span style="font-size:9.5px; font-weight:900; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${el.label}</span>
+            <span style="font-size:8px; color:#9AA6B8;">${el.countText || ''}</span>
+          </div>`;
+      }
+      if (t === 'hub_sub_hdr') {
+        const isOpen = el.isOpen !== false;
+        return `
+          <div style="width:100%; height:100%; background:#14171E; border:1px solid #5FB7D4; border-radius:3px; display:flex; align-items:center; padding:0 5px; gap:4px; color:#EDF1F7;">
+            <div style="background:#2E8540; border-radius:6px; width:20px; height:10px; position:relative;"><div style="width:7px; height:7px; border-radius:50%; background:#FFF; position:absolute; right:2px; top:1.5px;"></div></div>
+            <span style="color:#5FB7D4; font-size:8.5px; font-weight:900;">${isOpen ? '▼' : '▶'}</span>
+            <span style="font-size:9px; font-weight:900; flex:1;">${el.label}</span>
+            <span style="font-size:8px; color:#9AA6B8;">${el.countText || '(5)'}</span>
+          </div>`;
+      }
+      if (t === 'hub_out_row') {
+        const col = el.accentColor || '#FF7A18';
+        const hasTest = el.hasTest === true;
+        const showOnOff = el.showOnOff === true;
+        return `
+          <div style="width:100%; height:100%; background:${col}28; border:1.2px solid ${col}; border-radius:4px; display:flex; align-items:center; justify-content:space-between; padding:0 5px; gap:4px;">
+            ${showOnOff ? `<span style="background:#2E8540; border-radius:6px; padding:1px 4px; font-size:6.5px; font-weight:900; color:#FFF; flex-shrink:0;">ON</span>` : ''}
+            <span style="font-size:9px; font-weight:900; color:#1F1A17; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${el.label}</span>
+            ${hasTest ? `<span style="background:rgba(233,185,73,0.55); border:1px solid #1F1A17; border-radius:3px; padding:1px 5px; font-size:7.5px; font-weight:900; color:#1F1A17; flex-shrink:0;">TEST</span>`
+                      : `<span style="font-size:7.5px; font-style:italic; color:#6E6359; flex-shrink:0;">${el.hintText || ''}</span>`}
+          </div>`;
+      }
+      if (t === 'hub_tape_deck') {
+        return `
+          <div style="width:100%; height:100%; background:#F3ECDC; border:1.5px solid #1F1A17; border-radius:6px; position:relative; display:flex; align-items:center; justify-content:space-between; padding:0 26px;">
+            <svg width="48" height="48" viewBox="0 0 56 56">
+              <circle cx="28" cy="28" r="19" fill="#3E352F"/>
+              <circle cx="28" cy="28" r="24" fill="none" stroke="#8FB996" stroke-width="2"/>
+              <line x1="28" y1="6" x2="28" y2="23" stroke="#1F1A17" stroke-width="2"/>
+              <line x1="9" y1="39" x2="24" y2="30" stroke="#1F1A17" stroke-width="2"/>
+              <line x1="47" y1="39" x2="32" y2="30" stroke="#1F1A17" stroke-width="2"/>
+              <circle cx="28" cy="28" r="4" fill="#1F1A17"/>
+            </svg>
+            <div style="font-size:9.5px; font-weight:900; color:#1F1A17; align-self:flex-start; margin-top:4px;">PLAY</div>
+            <svg width="48" height="48" viewBox="0 0 56 56">
+              <circle cx="28" cy="28" r="15" fill="#3E352F"/>
+              <circle cx="28" cy="28" r="24" fill="none" stroke="#8FB996" stroke-width="2"/>
+              <line x1="28" y1="6" x2="28" y2="23" stroke="#1F1A17" stroke-width="2"/>
+              <line x1="9" y1="39" x2="24" y2="30" stroke="#1F1A17" stroke-width="2"/>
+              <line x1="47" y1="39" x2="32" y2="30" stroke="#1F1A17" stroke-width="2"/>
+              <circle cx="28" cy="28" r="4" fill="#1F1A17"/>
+            </svg>
+          </div>`;
+      }
+      if (t === 'hub_circle_seq') {
+        return `
+          <div style="width:100%; height:100%; display:flex; align-items:center; justify-content:center;">
+            <svg width="100%" height="100%" viewBox="0 0 200 200">
+              <circle cx="100" cy="100" r="88" fill="none" stroke="#8FB996" stroke-width="2" opacity="0.5"/>
+              <circle cx="100" cy="100" r="66" fill="none" stroke="#E9B949" stroke-width="2" opacity="0.5"/>
+              <circle cx="100" cy="100" r="46" fill="none" stroke="#5FB7D4" stroke-width="2" opacity="0.5"/>
+              <circle cx="100" cy="100" r="26" fill="none" stroke="#E76F6F" stroke-width="2" opacity="0.5"/>
+              <circle cx="100" cy="12" r="4.5" fill="#8FB996" stroke="#1F1A17"/><circle cx="188" cy="100" r="4.5" fill="#8FB996" stroke="#1F1A17"/><circle cx="100" cy="188" r="4.5" fill="#8FB996" stroke="#1F1A17"/><circle cx="12" cy="100" r="4.5" fill="#8FB996" stroke="#1F1A17"/>
+              <circle cx="100" cy="34" r="4.5" fill="#E9B949" stroke="#1F1A17"/><circle cx="157" cy="133" r="4.5" fill="#E9B949" stroke="#1F1A17"/><circle cx="43" cy="133" r="4.5" fill="#E9B949" stroke="#1F1A17"/>
+              <circle cx="100" cy="54" r="4.5" fill="#5FB7D4" stroke="#1F1A17"/><circle cx="100" cy="146" r="4.5" fill="#5FB7D4" stroke="#1F1A17"/>
+              <line x1="100" y1="100" x2="162" y2="38" stroke="#E76F6F" stroke-width="2.2"/>
+              <circle cx="100" cy="100" r="4" fill="#E76F6F"/>
+            </svg>
+          </div>`;
+      }
+      if (t === 'hub_drum_grid') {
+        const rows = [
+          { n: 'KICK', c: '#E76F6F', p: [1,0,0,0, 1,0,0,0, 1,0,0,0, 1,0,0,0] },
+          { n: 'SNARE', c: '#E9B949', p: [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0] },
+          { n: 'CLAP', c: '#8FB996', p: [0,0,0,0, 1,0,0,1, 0,0,0,0, 1,0,1,0] },
+          { n: 'HAT', c: '#5FB7D4', p: [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,1,1,1] }
+        ];
+        return `
+          <div style="width:100%; height:100%; display:flex; flex-direction:column; justify-content:space-between; padding:2px 0;">
+            ${rows.map(r => `
+              <div style="display:flex; align-items:center; gap:3px; height:22px;">
+                <span style="width:36px; font-size:8px; font-weight:900; color:${r.c};">${r.n}</span>
+                <div style="flex:1; display:grid; grid-template-columns:repeat(16,1fr); gap:1.5px; height:100%;">
+                  ${r.p.map((on, s) => `<div style="background:${on ? r.c : (s % 4 === 0 ? '#2A2E38' : '#1E2129')}; border:1px solid #1F1A17; border-radius:2px;"></div>`).join('')}
+                </div>
+              </div>
+            `).join('')}
+          </div>`;
+      }
+      if (t === 'hub_piano_roll') {
+        const notes = ['B','A#','A','G#','G','F#','F','E','D#','D','C#','C'];
+        return `
+          <div style="width:100%; height:100%; display:flex; flex-direction:column; justify-content:space-between; background:#1D2026; border:1.2px solid #1F1A17; border-radius:4px; padding:2px;">
+            ${notes.map((n, r) => `
+              <div style="display:flex; align-items:center; height:8%;">
+                <span style="width:18px; font-size:6.5px; color:#9AA6B8; text-align:right; padding-right:3px;">${n}</span>
+                <div style="flex:1; display:grid; grid-template-columns:repeat(16,1fr); gap:1px; height:100%;">
+                  ${Array.from({length:16}, (_, s) => {
+                    const active = (r === 11 && s === 0) || (r === 9 && s === 4) || (r === 7 && s === 8) || (r === 4 && s === 12);
+                    return `<div style="background:${active ? '#5FB7D4' : (s % 4 === 0 ? '#262B34' : '#1D2026')};"></div>`;
+                  }).join('')}
+                </div>
+              </div>
+            `).join('')}
+          </div>`;
+      }
+      if (t === 'hub_step_bars') {
+        const vals = [0.85, 0.45, 0.70, 0.30, 0.95, 0.55, 0.75, 0.60];
+        const col = el.accentColor || cardState.colorHex || '#E9B949';
+        return `
+          <div style="width:100%; height:100%; display:grid; grid-template-columns:repeat(8,1fr); gap:4px;">
+            ${vals.map((v, i) => `
+              <div style="background:#F3ECDC; border:${i === 0 ? '1.8px solid #1F1A17' : '1px solid #6E6359'}; border-radius:3px; display:flex; align-items:flex-end; overflow:hidden;">
+                <div style="width:100%; height:${Math.round(v * 100)}%; background:${i === 0 ? '#E76F6F' : col}; border-radius:2px;"></div>
+              </div>
+            `).join('')}
+          </div>`;
+      }
+      if (t === 'hub_midi_keys') {
+        return `
+          <div style="width:100%; height:100%; position:relative; display:grid; grid-template-columns:repeat(7,1fr); gap:1.5px;">
+            ${Array.from({length:7}, (_, wi) => `<div style="background:${wi === 0 ? '#68BBF8' : '#2C323D'}; border:1.2px solid #FCFAF2; border-radius:3px;"></div>`).join('')}
+            ${[0,1,3,4,5].map(bi => `<div style="position:absolute; top:0; left:${((bi + 1) * (100/7) - 4.6).toFixed(1)}%; width:9.2%; height:56%; background:#1C1F26; border:1px solid #FCFAF2; border-radius:2.5px;"></div>`).join('')}
+          </div>`;
+      }
+      if (t === 'hub_status_pill') {
+        const dotCol = el.accentColor || '#8E99A8';
+        return `
+          <div style="width:100%; height:100%; background:${el.fillColor || 'rgba(255,255,255,0.12)'}; border:1.2px solid ${el.strokeColor || 'rgba(255,255,255,0.4)'}; border-radius:5px; display:flex; align-items:center; padding:0 7px; gap:6px; font-size:8.5px; font-weight:800; color:${el.textColor || '#1F1A17'};">
+            <span style="width:7px; height:7px; border-radius:50%; background:${dotCol}; flex-shrink:0;"></span>
+            <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${el.label}</span>
+          </div>`;
+      }
+      if (t === 'hub_combo') {
+        return `
+          <div style="width:100%; height:100%; background:${el.fillColor || '#F3ECDC'}; border:1.2px solid ${el.strokeColor || '#1F1A17'}; border-radius:5px; display:flex; align-items:center; justify-content:space-between; padding:0 7px; font-size:8.5px; font-weight:800; color:${el.textColor || '#1F1A17'};">
+            <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${el.label}</span>
+            <span style="font-size:8px; margin-left:4px;">▾</span>
+          </div>`;
+      }
+      if (t === 'hub_chord_pads') {
+        const chords = el.items || ['I maj', 'ii min', 'iii min', 'IV maj', 'V7', 'vi min', 'vii°', 'I oct'];
+        return `
+          <div style="width:100%; height:100%; display:grid; grid-template-columns:repeat(4,1fr); gap:4px;">
+            ${chords.slice(0,8).map((c, idx) => `<div style="background:${idx===0 ? '#E9B949' : '#F3ECDC'}; border:1.2px solid #1F1A17; border-radius:4px; display:flex; align-items:center; justify-content:center; font-size:8px; font-weight:900; color:#1F1A17;">${c}</div>`).join('')}
+          </div>`;
+      }
+      if (t === 'hub_phrase_grid') {
+        const blocks = el.items || ['A', 'B', 'C', 'D'];
+        const cols = ['#8FB996', '#5FB7D4', '#E9B949', '#E76F6F', '#B39DDB', '#F4A261', '#8FB996', '#5FB7D4'];
+        return `
+          <div style="width:100%; height:100%; display:grid; grid-template-columns:repeat(${blocks.length},1fr); gap:4px;">
+            ${blocks.map((b, idx) => `<div style="background:${cols[idx % cols.length]}44; border:1.5px solid ${idx===0 ? '#1F1A17' : '#6E6359'}; border-radius:5px; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:9px; font-weight:900; color:#1F1A17;"><span>${b}</span><span style="font-size:7px; opacity:0.75;">1 bar</span></div>`).join('')}
+          </div>`;
+      }
+      if (t === 'hub_lua_strip') {
+        return `
+          <div style="width:100%; height:100%; display:flex; align-items:center; gap:4px;">
+            <div style="flex:1; height:100%; background:#F3ECDC; border:1.2px solid #1F1A17; border-radius:4px; display:flex; align-items:center; justify-content:space-between; padding:0 6px; font-size:8.5px; font-weight:900; color:#1F1A17;"><span>${el.label}</span><span>▾</span></div>
+            <div style="padding:0 7px; height:100%; background:#5FB7D455; border:1.2px solid #1F1A17; border-radius:4px; display:flex; align-items:center; font-size:8px; font-weight:900;">▶</div>
+            <div style="padding:0 7px; height:100%; background:#E9B94955; border:1.2px solid #1F1A17; border-radius:4px; display:flex; align-items:center; font-size:8px; font-weight:900;">CODE</div>
+            <div style="padding:0 6px; height:100%; background:#8FB99655; border:1.2px solid #1F1A17; border-radius:4px; display:flex; align-items:center; font-size:8px; font-weight:900;">↻</div>
+          </div>`;
+      }
+      if (t === 'hub_rockpi_diagram') {
+        return `
+          <div style="width:100%; height:100%; background:#232830; border:2px solid #1F1A17; border-radius:8px; position:relative; display:flex; flex-direction:column; align-items:center; justify-content:space-between; padding:6px 10px; color:#FCFAF2;">
+            <div style="display:flex; width:100%; justify-content:space-between; align-items:center; font-size:8px; font-weight:900; color:#9AA6B8;">
+              <span>ROCK PI 4B+</span>
+              <span style="color:#8FB996;">● 48kHz / 64 smp</span>
+            </div>
+            <div style="font-size:15px; font-weight:900; letter-spacing:2px; color:#FCFAF2;">MiMO</div>
+            <div style="display:flex; width:100%; justify-content:space-around; font-size:7.5px; font-weight:900; color:#E9B949;">
+              <span>P1</span><span>P2</span><span>P3</span><span>P4</span><span>P5</span>
+            </div>
+          </div>`;
+      }
+      if (t === 'hub_buddy_widget') {
+        const bg = el.fillColor || '#F3ECDC';
+        return `
+          <div style="width:100%; height:100%; background:${bg}; border:1.3px solid #1F1A17; border-radius:5px; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:2px 6px; text-align:center;">
+            <div style="font-size:10px; font-weight:900; color:#1F1A17; line-height:1.15;">${el.label}</div>
+            ${el.hintText ? `<div style="font-size:8px; font-weight:700; color:#6E6359; margin-top:2px;">${el.hintText}</div>` : ''}
+          </div>`;
+      }
+
+      return `<span class="knob-lbl">${el.label}</span>`;
+    }
+
+    // =========================================================================
+    // SELEZIONE MULTIPLA LASSO (MARQUEE DRAG SUL VUOTO)
+    // =========================================================================
+    function onMarqueeMoving(e) {
+      if (!isMarqueeSelecting) return;
+      const rect = faceplateArea.getBoundingClientRect();
+      const curX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+      const curY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+
+      const left = Math.min(marqueeStart.x, curX);
+      const top = Math.min(marqueeStart.y, curY);
+      const width = Math.abs(curX - marqueeStart.x);
+      const height = Math.abs(curY - marqueeStart.y);
+
+      const marquee = document.getElementById('selectionMarquee');
+      marquee.style.left = `${left}px`;
+      marquee.style.top = `${top}px`;
+      marquee.style.width = `${width}px`;
+      marquee.style.height = `${height}px`;
+
+      const right = left + width;
+      const bottom = top + height;
+
+      cardState.elements.forEach(el => {
+        const elRight = el.x + el.w;
+        const elBottom = el.y + el.h;
+        const intersects = !(el.x > right || elRight < left || el.y > bottom || elBottom < top);
+
+        if (intersects) {
+          selectedElemIds.add(el.id);
+        } else if (!e.shiftKey) {
+          selectedElemIds.delete(el.id);
+        }
+      });
+
+      renderSelectionHighlight();
+      updateInspector();
+    }
+
+    function stopMarquee() {
+      isMarqueeSelecting = false;
+      document.getElementById('selectionMarquee').style.display = 'none';
+      window.removeEventListener('mousemove', onMarqueeMoving);
+      window.removeEventListener('mouseup', stopMarquee);
+    }
+
+    // =========================================================================
+    // DRAG & DROP 2D MULTIPLO CON SNAP MAGNETICO
+    // =========================================================================
+    function startDragging(e, el) {
+      isDragging = true;
+      dragTarget = el;
+
+      saveHistoryState();
+
+      const faceplate = document.getElementById('faceplateArea');
+      const rect = faceplate.getBoundingClientRect();
+
+      dragOffset.x = e.clientX - rect.left - el.x;
+      dragOffset.y = e.clientY - rect.top - el.y;
+
+      dragInitialPositions.clear();
+      selectedElemIds.forEach(id => {
+        const item = cardState.elements.find(x => x.id === id);
+        if (item) {
+          dragInitialPositions.set(id, { x: item.x, y: item.y });
+        }
+      });
+
+      window.addEventListener('mousemove', onDragging);
+      window.addEventListener('mouseup', stopDragging);
+    }
+
+    function onDragging(e) {
+      if (!isDragging || !dragTarget) return;
+
+      const faceplate = document.getElementById('faceplateArea');
+      const rect = faceplate.getBoundingClientRect();
+      const snapCenterEnabled = document.getElementById('snapCenterCheck').checked;
+      const snapElementsEnabled = document.getElementById('snapElementsCheck').checked;
+
+      let rawX = e.clientX - rect.left - dragOffset.x;
+      let rawY = e.clientY - rect.top - dragOffset.y;
+
+      const cardW = faceplate.clientWidth;
+      const cardH = faceplate.clientHeight;
+
+      rawX = Math.max(0, Math.min(cardW - dragTarget.w, rawX));
+      rawY = Math.max(0, Math.min(cardH - dragTarget.h, rawY));
+
+      let snappedX = rawX;
+      let snappedY = rawY;
+
+      const guideV = document.getElementById('guideV');
+      const guideH = document.getElementById('guideH');
+      guideV.style.display = 'none';
+      guideH.style.display = 'none';
+
+      const targetCenterX = rawX + dragTarget.w / 2;
+      const targetCenterY = rawY + dragTarget.h / 2;
+
+      if (snapCenterEnabled) {
+        const cardMidX = cardW / 2;
+        const cardMidY = cardH / 2;
+
+        if (Math.abs(targetCenterX - cardMidX) < SNAP_THRESHOLD) {
+          snappedX = cardMidX - dragTarget.w / 2;
+          guideV.style.left = `${cardMidX}px`;
+          guideV.style.display = 'block';
+        }
+        if (Math.abs(targetCenterY - cardMidY) < SNAP_THRESHOLD) {
+          snappedY = cardMidY - dragTarget.h / 2;
+          guideH.style.top = `${cardMidY}px`;
+          guideH.style.display = 'block';
+        }
+      }
+
+      if (snapElementsEnabled) {
+        for (const other of cardState.elements) {
+          if (selectedElemIds.has(other.id)) continue;
+
+          const otherCenterX = other.x + other.w / 2;
+          const otherCenterY = other.y + other.h / 2;
+
+          if (Math.abs(targetCenterX - otherCenterX) < SNAP_THRESHOLD) {
+            snappedX = otherCenterX - dragTarget.w / 2;
+            guideV.style.left = `${otherCenterX}px`;
+            guideV.style.display = 'block';
+          }
+          if (Math.abs(targetCenterY - otherCenterY) < SNAP_THRESHOLD) {
+            snappedY = otherCenterY - dragTarget.h / 2;
+            guideH.style.top = `${otherCenterY}px`;
+            guideH.style.display = 'block';
+          }
+          if (Math.abs(rawY - other.y) < SNAP_THRESHOLD) {
+            snappedY = other.y;
+            guideH.style.top = `${other.y}px`;
+            guideH.style.display = 'block';
+          }
+          if (Math.abs(rawX - other.x) < SNAP_THRESHOLD) {
+            snappedX = other.x;
+            guideV.style.left = `${other.x}px`;
+            guideV.style.display = 'block';
+          }
+        }
+      }
+
+      const initTarget = dragInitialPositions.get(dragTarget.id) || { x: dragTarget.x, y: dragTarget.y };
+      const deltaX = snappedX - initTarget.x;
+      const deltaY = snappedY - initTarget.y;
+
+      selectedElemIds.forEach(id => {
+        const item = cardState.elements.find(x => x.id === id);
+        const itemInit = dragInitialPositions.get(id);
+        if (item && itemInit) {
+          item.x = Math.max(0, Math.min(cardW - item.w, Math.round(itemInit.x + deltaX)));
+          item.y = Math.max(0, Math.min(cardH - item.h, Math.round(itemInit.y + deltaY)));
+
+          cardState.rimJacks.forEach(j => {
+            if (j.linkedId === item.id) {
+              j.y = Math.round(item.y + item.h / 2 - 11);
+              const pin = document.getElementById(j.id);
+              if (pin) pin.style.top = `${j.y}px`;
+            }
+          });
+
+          const dom = document.getElementById(item.id);
+          if (dom) {
+            dom.style.left = `${item.x}px`;
+            dom.style.top = `${item.y}px`;
+            const badge = dom.querySelector('.coords-badge');
+            if (badge) badge.innerText = `X:${Math.round(item.x)} Y:${Math.round(item.y)} (${item.w}×${item.h})`;
+          }
+        }
+      });
+
+      renderTetherLines();
+      updateInspectorCoords();
+    }
+
+    function stopDragging() {
+      isDragging = false;
+      dragTarget = null;
+      document.getElementById('guideV').style.display = 'none';
+      document.getElementById('guideH').style.display = 'none';
+      window.removeEventListener('mousemove', onDragging);
+      window.removeEventListener('mouseup', stopDragging);
+      updateSummary();
+    }
+
+    // =========================================================================
+    // RIDIMENSIONAMENTO FORME ED ELEMENTI (CON VINCOLO 1:1 PER CERCHI)
+    // =========================================================================
+    function startResizing(e, el) {
+      isResizing = true;
+      resizeTarget = el;
+      saveHistoryState();
+
+      initialDim.w = el.w;
+      initialDim.h = el.h;
+      initialPos.x = e.clientX;
+      initialPos.y = e.clientY;
+
+      window.addEventListener('mousemove', onResizing);
+      window.addEventListener('mouseup', stopResizing);
+    }
+
+    function onResizing(e) {
+      if (!isResizing || !resizeTarget) return;
+
+      const deltaX = e.clientX - initialPos.x;
+      const deltaY = e.clientY - initialPos.y;
+
+      let newW = Math.max(16, Math.round(initialDim.w + deltaX));
+      let newH = Math.max(16, Math.round(initialDim.h + deltaY));
+
+      // Se è un cerchio o se si tiene premuto Shift: mantieni proporzioni 1:1
+      if (resizeTarget.type === 'shape_circle' || e.shiftKey) {
+        const side = Math.max(newW, newH);
+        newW = side;
+        newH = side;
+      }
+
+      resizeTarget.w = newW;
+      resizeTarget.h = newH;
+
+      const dom = document.getElementById(resizeTarget.id);
+      if (dom) {
+        dom.style.width = `${resizeTarget.w}px`;
+        dom.style.height = `${resizeTarget.h}px`;
+        const badge = dom.querySelector('.coords-badge');
+        if (badge) badge.innerText = `X:${Math.round(resizeTarget.x)} Y:${Math.round(resizeTarget.y)} (${resizeTarget.w}×${resizeTarget.h})`;
+      }
+
+      cardState.rimJacks.forEach(j => {
+        if (j.linkedId === resizeTarget.id) {
+          j.y = Math.round(resizeTarget.y + resizeTarget.h / 2 - 11);
+          const pin = document.getElementById(j.id);
+          if (pin) pin.style.top = `${j.y}px`;
+        }
+      });
+
+      renderTetherLines();
+      updateInspectorCoords();
+    }
+
+    function stopResizing() {
+      isResizing = false;
+      resizeTarget = null;
+      window.removeEventListener('mousemove', onResizing);
+      window.removeEventListener('mouseup', stopResizing);
+      renderElements();
+    }
+
+    function stepProp(prop, delta) {
+      if (selectedElemIds.size !== 1) return;
+      const id = Array.from(selectedElemIds)[0];
+      const el = cardState.elements.find(x => x.id === id);
+      if (!el) return;
+
+      saveHistoryState();
+      el[prop] = Math.max(16, el[prop] + delta);
+
+      // Se è un cerchio, mantieni sempre larghezza = altezza
+      if (el.type === 'shape_circle') {
+        el.w = el[prop];
+        el.h = el[prop];
+      }
+
+      renderElements();
+      updateInspector();
+    }
+
+    // =========================================================================
+    // MODALITA' PENNA (DISEGNO VETTORIALE A MANO LIBERA & JUCE PATH)
+    // =========================================================================
+    function initPenEvents() {
+      const overlay = document.getElementById('penOverlay');
+      const svg = document.getElementById('penDrawingSvg');
+
+      overlay.onmousedown = (e) => {
+        isPenDrawing = true;
+        const rect = overlay.getBoundingClientRect();
+        currentPenPoints = [{ x: e.clientX - rect.left, y: e.clientY - rect.top }];
+        svg.innerHTML = '<path id="livePath" stroke="var(--ink)" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
+      };
+
+      overlay.onmousemove = (e) => {
+        if (!isPenDrawing) return;
+        const rect = overlay.getBoundingClientRect();
+        currentPenPoints.push({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+        const livePath = document.getElementById('livePath');
+        if (livePath) livePath.setAttribute('d', buildSvgD(currentPenPoints));
+      };
+
+      overlay.onmouseup = () => {
+        if (!isPenDrawing) return;
+        isPenDrawing = false;
+
+        if (currentPenPoints.length > 2) {
+          finalizeDrawnPath(currentPenPoints);
+        }
+        svg.innerHTML = '';
+        currentPenPoints = [];
+      };
+    }
+
+    function buildSvgD(points) {
+      if (points.length === 0) return '';
+      let d = `M ${Math.round(points[0].x)} ${Math.round(points[0].y)}`;
+      for (let i = 1; i < points.length; i++) {
+        d += ` L ${Math.round(points[i].x)} ${Math.round(points[i].y)}`;
+      }
+      return d;
+    }
+
+    function finalizeDrawnPath(pts) {
+      saveHistoryState();
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      pts.forEach(p => {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      });
+
+      const w = Math.max(20, Math.round(maxX - minX));
+      const h = Math.max(20, Math.round(maxY - minY));
+
+      const relativePts = pts.map(p => ({ x: p.x - minX, y: p.y - minY }));
+      const svgD = buildSvgD(relativePts);
+
+      const el = {
+        id: `el_path_${Date.now()}`,
+        type: 'shape_path',
+        x: Math.round(minX),
+        y: Math.round(minY),
+        w: w,
+        h: h,
+        label: `Disegno ${cardState.elements.length + 1}`,
+        strokeColor: "#221D1A",
+        strokeWidth: 2.5,
+        fillColor: "none",
+        svgPath: svgD,
+        rawPoints: relativePts,
+        actionNote: "Tracciato vettoriale disegnato a mano libera"
+      };
+
+      cardState.elements.push(el);
+      selectedElemIds = new Set([el.id]);
+      selectedJackId = null;
+
+      renderElements();
+      setActiveTool('select');
+      updateInspector();
+      showToast("✏️ Tracciato vettoriale salvato");
+    }
+
+    // =========================================================================
+    // PRESE JACK SU 4 LATI (LEFT/RIGHT/TOP/BOTTOM CON COORDINATE 1:1 JUCE)
+    // =========================================================================
+    function resolveJackSide(j) {
+      if (j.side === 'left' || j.side === 'right' || j.side === 'top' || j.side === 'bottom') return j.side;
+      return (j.dir === 'in') ? 'left' : 'right';
+    }
+
+    function getJackColorHex(j) {
+      if (j.colorHex) return j.colorHex;
+      const map = {
+        white: '#FCFAF2', red: '#E76F6F', blue: '#5FB7D4', yellow: '#E9B949',
+        ochre: '#E9B949', lilac: '#B39DDB', orange: '#F4A261', mint: '#8FB996',
+        green: '#8FB996', ink: '#1F1A17'
+      };
+      return map[j.color] || '#FCFAF2';
+    }
+
+    function renderJackSvgGlyph(j) {
+      const fill = getJackColorHex(j);
+      const st = '#1F1A17';
+      if (j.shape === 'diamond') {
+        return `<svg width="20" height="20" viewBox="0 0 22 22" style="pointer-events:none; filter:drop-shadow(1px 1.5px 0 rgba(34,29,26,0.35));"><polygon points="11,2.5 19.5,11 11,19.5 2.5,11" fill="${fill}" stroke="${st}" stroke-width="2" stroke-linejoin="round"/></svg>`;
+      }
+      if (j.shape === 'pentagon') {
+        return `<svg width="20" height="20" viewBox="0 0 22 22" style="pointer-events:none; filter:drop-shadow(1px 1.5px 0 rgba(34,29,26,0.35));"><polygon points="11,2.5 19.5,8.8 16.2,18.8 5.8,18.8 2.5,8.8" fill="${fill}" stroke="${st}" stroke-width="2" stroke-linejoin="round"/></svg>`;
+      }
+      if (j.shape === 'square') {
+        return `<svg width="20" height="20" viewBox="0 0 22 22" style="pointer-events:none; filter:drop-shadow(1px 1.5px 0 rgba(34,29,26,0.35));"><rect x="4" y="4" width="14" height="14" rx="2.5" fill="${fill}" stroke="${st}" stroke-width="2"/></svg>`;
+      }
+      if (j.shape === 'plug') {
+        return `<svg width="20" height="20" viewBox="0 0 22 22" style="pointer-events:none; filter:drop-shadow(1px 1.5px 0 rgba(34,29,26,0.35));"><rect x="3" y="6" width="16" height="10" rx="2.5" fill="${fill}" stroke="${st}" stroke-width="2"/></svg>`;
+      }
+      if (j.shape === 'tri') {
+        return `<svg width="20" height="20" viewBox="0 0 22 22" style="pointer-events:none; filter:drop-shadow(1px 1.5px 0 rgba(34,29,26,0.35));"><polygon points="11,3.5 18.8,17.8 3.2,17.8" fill="${fill}" stroke="${st}" stroke-width="1.9" stroke-linejoin="round"/></svg>`;
+      }
+      return `<svg width="20" height="20" viewBox="0 0 22 22" style="pointer-events:none; filter:drop-shadow(1px 1.5px 0 rgba(34,29,26,0.35));"><circle cx="11" cy="11" r="7" fill="${fill}" stroke="${st}" stroke-width="2"/></svg>`;
+    }
+
+    function spawnRimJack(dir, shape, color, label, sideOpt) {
+      saveHistoryState();
+      const faceplate = document.getElementById('faceplateArea');
+      const side = sideOpt || (dir === 'in' ? 'left' : 'right');
+      const defaultY = Math.min(faceplate.clientHeight - 16, 48 + cardState.rimJacks.length * 24);
+      const defaultX = Math.min(faceplate.clientWidth - 24, 48 + cardState.rimJacks.length * 40);
+
+      const j = {
+        id: `j_${Date.now()}`,
+        dir: dir,
+        side: side,
+        shape: shape,
+        color: color,
+        colorHex: getJackColorHex({ color }),
+        label: label,
+        x: (side === 'top' || side === 'bottom') ? defaultX : (side === 'left' ? 0 : faceplate.clientWidth),
+        y: (side === 'left' || side === 'right') ? defaultY : (side === 'top' ? 0 : faceplate.clientHeight),
+        linkedId: null,
+        note: `Presa jack ${label} (${dir.toUpperCase()} / ${side}).`
+      };
+
+      cardState.rimJacks.push(j);
+      selectedElemIds.clear();
+      selectedJackId = j.id;
+
+      renderRimJacks();
+      updateInspector();
+      updateSummary();
+    }
+
+    function renderRimJacks() {
+      const inRim = document.getElementById('inRim');
+      const outRim = document.getElementById('outRim');
+      const topRim = document.getElementById('topRim');
+      const bottomRim = document.getElementById('bottomRim');
+      inRim.innerHTML = '';
+      outRim.innerHTML = '';
+      if (topRim) topRim.innerHTML = '';
+      if (bottomRim) bottomRim.innerHTML = '';
+
+      cardState.rimJacks.forEach(j => {
+        const side = resolveJackSide(j);
+        if (j.linkedId) {
+          const linkedEl = cardState.elements.find(x => x.id === j.linkedId);
+          if (linkedEl) {
+            if (side === 'left' || side === 'right') j.y = Math.round(linkedEl.y + linkedEl.h / 2);
+            else j.x = Math.round(linkedEl.x + linkedEl.w / 2);
+          }
+        }
+
+        const pin = document.createElement('div');
+        pin.id = j.id;
+        pin.className = `rim-jack-pin ${selectedJackId === j.id ? 'selected' : ''}`;
+        if (side === 'left' || side === 'right') {
+          pin.style.top = `${Math.round((j.y || 0) - 11)}px`;
+        } else {
+          pin.style.left = `${Math.round((j.x || 0) - 11)}px`;
+        }
+        pin.title = `${j.label} [${side.toUpperCase()} @ ${side === 'left' || side === 'right' ? 'y=' + Math.round(j.y||0) : 'x=' + Math.round(j.x||0)}] — Trascina per spostare`;
+
+        const tag = document.createElement('div');
+        tag.className = 'jack-tag-lbl';
+        tag.innerText = j.label;
+        pin.appendChild(tag);
+
+        if (j.edgeTag) {
+          const et = document.createElement('span');
+          et.className = 'jack-edge-tag';
+          et.innerText = j.edgeTag;
+          pin.appendChild(et);
+        }
+
+        pin.onmousedown = (e) => {
+          if (activeTool !== 'select') return;
+          e.stopPropagation();
+          startJackDragging(e, j);
+        };
+
+        pin.onclick = (e) => {
+          if (activeTool !== 'select') return;
+          e.stopPropagation();
+          selectedElemIds.clear();
+          selectedJackId = j.id;
+          renderSelectionHighlight();
+          updateInspector();
+        };
+
+        pin.insertAdjacentHTML('beforeend', renderJackSvgGlyph(j));
+
+        if (side === 'left') inRim.appendChild(pin);
+        else if (side === 'right') outRim.appendChild(pin);
+        else if (side === 'top' && topRim) topRim.appendChild(pin);
+        else if (side === 'bottom' && bottomRim) bottomRim.appendChild(pin);
+      });
+
+      renderTetherLines();
+    }
+
+    function startJackDragging(e, j) {
+      isJackDragging = true;
+      draggingJack = j;
+      selectedJackId = j.id;
+      selectedElemIds.clear();
+
+      saveHistoryState();
+      renderSelectionHighlight();
+      updateInspector();
+
+      window.addEventListener('mousemove', onJackDragging);
+      window.addEventListener('mouseup', stopJackDragging);
+    }
+
+    function onJackDragging(e) {
+      if (!isJackDragging || !draggingJack) return;
+
+      const faceplate = document.getElementById('faceplateArea');
+      const rect = faceplate.getBoundingClientRect();
+      const side = resolveJackSide(draggingJack);
+      const guideNode = document.getElementById('guideNode');
+      guideNode.style.display = 'none';
+
+      if (side === 'left' || side === 'right') {
+        const rawY = e.clientY - rect.top;
+        let snappedY = Math.max(0, Math.min(faceplate.clientHeight, rawY));
+        let snappedEl = null;
+
+        for (const el of cardState.elements) {
+          const elemCenterY = el.y + el.h / 2;
+          if (Math.abs(rawY - elemCenterY) < 10) {
+            snappedY = Math.round(elemCenterY);
+            snappedEl = el;
+            guideNode.style.top = `${elemCenterY}px`;
+            guideNode.style.display = 'block';
+            break;
+          }
+        }
+        draggingJack.y = Math.round(snappedY);
+        draggingJack.linkedId = snappedEl ? snappedEl.id : null;
+        const pin = document.getElementById(draggingJack.id);
+        if (pin) pin.style.top = `${draggingJack.y - 11}px`;
+      } else {
+        const rawX = e.clientX - rect.left;
+        let snappedX = Math.max(0, Math.min(faceplate.clientWidth, rawX));
+        let snappedEl = null;
+
+        for (const el of cardState.elements) {
+          const elemCenterX = el.x + el.w / 2;
+          if (Math.abs(rawX - elemCenterX) < 10) {
+            snappedX = Math.round(elemCenterX);
+            snappedEl = el;
+            break;
+          }
+        }
+        draggingJack.x = Math.round(snappedX);
+        draggingJack.linkedId = snappedEl ? snappedEl.id : null;
+        const pin = document.getElementById(draggingJack.id);
+        if (pin) pin.style.left = `${draggingJack.x - 11}px`;
+      }
+
+      renderTetherLines();
+      updateInspectorCoords();
+    }
+
+    function stopJackDragging() {
+      isJackDragging = false;
+      draggingJack = null;
+      document.getElementById('guideNode').style.display = 'none';
+      window.removeEventListener('mousemove', onJackDragging);
+      window.removeEventListener('mouseup', stopJackDragging);
+      renderRimJacks();
+      updateInspector();
+    }
+
+    function renderTetherLines() {
+      const svg = document.getElementById('faceplateSvg');
+      svg.innerHTML = '';
+
+      const faceplate = document.getElementById('faceplateArea');
+      const faceW = faceplate.clientWidth;
+      const faceH = faceplate.clientHeight;
+
+      cardState.rimJacks.forEach(j => {
+        if (!j.linkedId) return;
+        const el = cardState.elements.find(x => x.id === j.linkedId);
+        if (!el) return;
+
+        const side = resolveJackSide(j);
+        const isHighlight = (selectedJackId === j.id || selectedElemIds.has(el.id));
+        const jackX = (side === 'left') ? 0 : (side === 'right' ? faceW : (j.x || 0));
+        const jackY = (side === 'top') ? 0 : (side === 'bottom' ? faceH : (j.y || 0));
+        const elemCenterX = el.x + el.w / 2;
+        const elemCenterY = el.y + el.h / 2;
+
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        line.setAttribute('x1', jackX);
+        line.setAttribute('y1', jackY);
+        line.setAttribute('x2', elemCenterX);
+        line.setAttribute('y2', elemCenterY);
+        line.setAttribute('stroke', isHighlight ? 'var(--cherry)' : 'var(--ink)');
+        line.setAttribute('stroke-width', isHighlight ? '2' : '1.2');
+        line.setAttribute('stroke-dasharray', isHighlight ? '4,3' : '3,3');
+        line.setAttribute('opacity', isHighlight ? '0.9' : '0.35');
+        svg.appendChild(line);
+      });
+    }
+
+    function autoAlignAllJacks() {
+      if (cardState.elements.length === 0) return;
+      saveHistoryState();
+
+      cardState.rimJacks.forEach(j => {
+        const side = resolveJackSide(j);
+        let bestEl = null;
+        let minDiff = Infinity;
+
+        cardState.elements.forEach(el => {
+          const diff = (side === 'left' || side === 'right')
+            ? Math.abs((j.y || 0) - (el.y + el.h / 2))
+            : Math.abs((j.x || 0) - (el.x + el.w / 2));
+          if (diff < minDiff) {
+            minDiff = diff;
+            bestEl = el;
+          }
+        });
+
+        if (bestEl) {
+          j.linkedId = bestEl.id;
+          if (side === 'left' || side === 'right') j.y = Math.round(bestEl.y + bestEl.h / 2);
+          else j.x = Math.round(bestEl.x + bestEl.w / 2);
+        }
+      });
+
+      renderRimJacks();
+      updateSummary();
+      showToast("✨ Nodi I/O auto-allineati agli elementi");
+    }
+
+    // =========================================================================
+    // COPIA, INCOLLA, UNDO/REDO & CANCELLAZIONE
+    // =========================================================================
+    function getSnapshot() {
+      return JSON.stringify({
+        elements: cardState.elements,
+        rimJacks: cardState.rimJacks,
+        faceplateWidth: cardState.faceplateWidth || 300,
+        faceplateHeight: cardState.faceplateHeight,
+        name: cardState.name,
+        subtitle: cardState.subtitle,
+        category: cardState.category,
+        subfolder: cardState.subfolder,
+        colorHex: cardState.colorHex,
+        colorName: cardState.colorName
+      });
+    }
+
+    function saveHistoryState() {
+      undoStack.push(getSnapshot());
+      if (undoStack.length > MAX_HISTORY) undoStack.shift();
+      redoStack = [];
+      updateUndoRedoButtons();
+    }
+
+    function undo() {
+      if (undoStack.length === 0) return;
+      redoStack.push(getSnapshot());
+      const snapshot = JSON.parse(undoStack.pop());
+      restoreSnapshot(snapshot);
+      updateUndoRedoButtons();
+    }
+
+    function redo() {
+      if (redoStack.length === 0) return;
+      undoStack.push(getSnapshot());
+      const snapshot = JSON.parse(redoStack.pop());
+      restoreSnapshot(snapshot);
+      updateUndoRedoButtons();
+    }
+
+    function restoreSnapshot(snap) {
+      cardState.elements = snap.elements;
+      cardState.rimJacks = snap.rimJacks;
+      cardState.faceplateWidth = snap.faceplateWidth || cardState.faceplateWidth || 300;
+      cardState.faceplateHeight = snap.faceplateHeight;
+      cardState.name = snap.name;
+      cardState.subtitle = snap.subtitle;
+      cardState.category = snap.category;
+      cardState.subfolder = snap.subfolder;
+      cardState.colorHex = snap.colorHex;
+      cardState.colorName = snap.colorName;
+
+      const card = document.getElementById('mimoFreeCard');
+      card.style.width = `${cardState.faceplateWidth}px`;
+      card.style.height = `${cardState.faceplateHeight}px`;
+      document.getElementById('faceplateArea').style.height = `${cardState.faceplateHeight}px`;
+      document.getElementById('cfgName').value = cardState.name;
+      document.getElementById('cfgSubtitle').value = cardState.subtitle;
+      document.getElementById('cardTitle').innerText = cardState.name;
+      document.getElementById('cardSubtitle').innerText = cardState.subtitle;
+      document.getElementById('cfgCategory').value = cardState.category;
+
+      selectedElemIds.clear();
+      selectedJackId = null;
+      renderRimJacks();
+      renderElements();
+      updateInspector();
+      updateSummary();
+    }
+
+    function updateUndoRedoButtons() {
+      const uBtn = document.getElementById('btnUndo');
+      const rBtn = document.getElementById('btnRedo');
+      if (uBtn) uBtn.disabled = (undoStack.length === 0);
+      if (rBtn) rBtn.disabled = (redoStack.length === 0);
+    }
+
+    function copySelected() {
+      if (selectedElemIds.size === 0) return;
+      clipboard = cardState.elements
+        .filter(e => selectedElemIds.has(e.id))
+        .map(e => JSON.parse(JSON.stringify(e)));
+      showToast(`📑 Copiati ${clipboard.length} elementi`);
+    }
+
+    function pasteClipboard() {
+      if (clipboard.length === 0) return;
+      saveHistoryState();
+
+      const faceplate = document.getElementById('faceplateArea');
+      const cardW = faceplate.clientWidth;
+      const cardH = faceplate.clientHeight;
+
+      const newIds = new Set();
+      const offset = 20;
+
+      clipboard.forEach((item, idx) => {
+        const newItem = JSON.parse(JSON.stringify(item));
+        newItem.id = `el_${Date.now()}_${idx}_${Math.random().toString(36).substr(2, 4)}`;
+        newItem.x = Math.max(10, Math.min(cardW - newItem.w - 10, newItem.x + offset));
+        newItem.y = Math.max(10, Math.min(cardH - newItem.h - 10, newItem.y + offset));
+
+        item.x = newItem.x;
+        item.y = newItem.y;
+
+        cardState.elements.push(newItem);
+        newIds.add(newItem.id);
+      });
+
+      selectedElemIds = newIds;
+      selectedJackId = null;
+
+      renderElements();
+      updateInspector();
+      updateSummary();
+      showToast(`📋 Incollati ${clipboard.length} elementi`);
+    }
+
+    // Eliminazione tramite CANC / BACKSPACE (senza il tastino X)
+    function deleteSelected() {
+      if (selectedElemIds.size > 0) {
+        saveHistoryState();
+        cardState.rimJacks.forEach(j => {
+          if (selectedElemIds.has(j.linkedId)) j.linkedId = null;
+        });
+
+        const count = selectedElemIds.size;
+        cardState.elements = cardState.elements.filter(e => !selectedElemIds.has(e.id));
+        selectedElemIds.clear();
+
+        renderRimJacks();
+        renderElements();
+        updateInspector();
+        updateSummary();
+        showToast(`🗑️ Eliminati ${count} elementi`);
+      } else if (selectedJackId) {
+        saveHistoryState();
+        deleteJack(selectedJackId);
+      }
+    }
+
+    function deleteJack(id) {
+      saveHistoryState();
+      cardState.rimJacks = cardState.rimJacks.filter(x => x.id !== id);
+      selectedJackId = null;
+      renderRimJacks();
+      updateInspector();
+      updateSummary();
+    }
+
+    function clearCanvas() {
+      if (confirm("Vuoi svuotare completamente il faceplate?")) {
+        saveHistoryState();
+        cardState.elements = [];
+        selectedElemIds.clear();
+        selectedJackId = null;
+        renderElements();
+        updateInspector();
+        updateSummary();
+      }
+    }
+
+    function showToast(msg) {
+      const banner = document.createElement('div');
+      banner.style.cssText = `
+        position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+        background: var(--ink); color: #FFF; font-size: 11px; font-weight: 800;
+        padding: 6px 14px; border-radius: 8px; box-shadow: var(--shadow); z-index: 9999;
+        transition: opacity 0.3s; pointer-events: none;
+      `;
+      banner.innerText = msg;
+      document.body.appendChild(banner);
+      setTimeout(() => { banner.style.opacity = '0'; setTimeout(() => banner.remove(), 300); }, 1300);
+    }
+
+    // =========================================================================
+    // INSPECTOR DELLE PROPRIETA' (SINGOLO, MULTIPLO, FORME & JACK)
+    // =========================================================================
+    function updateInspector() {
+      const insp = document.getElementById('inspectorContent');
+
+      // 1. SELEZIONE MULTIPLA
+      if (selectedElemIds.size > 1) {
+        insp.innerHTML = `
+          <div style="background:#FFF8E8; border:2px solid var(--ochre); border-radius:8px; padding:10px; margin-bottom:10px;">
+            <b style="font-size:12px;">📑 Selezione Multipla: ${selectedElemIds.size} Elementi</b>
+            <div style="font-size:9.5px; color:var(--ink-muted); margin-top:3px;">
+              Trascina uno qualsiasi degli elementi per spostare l'intero gruppo all'unisono.
+            </div>
+          </div>
+
+          <label>Allineamento Selezione</label>
+          <div class="align-grid">
+            <button class="tool-btn" onclick="alignGroup('top')">⬆️ Alto</button>
+            <button class="tool-btn" onclick="alignGroup('center_y')">↕️ Centro Y</button>
+            <button class="tool-btn" onclick="alignGroup('bottom')">⬇️ Basso</button>
+            <button class="tool-btn" onclick="alignGroup('left')">⬅️ Sinistra</button>
+            <button class="tool-btn" onclick="alignGroup('center_x')">↔️ Centro X</button>
+            <button class="tool-btn" onclick="alignGroup('right')">➡️ Destra</button>
+          </div>
+
+          <label style="margin-top:8px;">Allinea al Pannello (Faceplate)</label>
+          <div class="align-grid">
+            <button class="tool-btn" onclick="alignGroup('panel_left')">⇤ Bordo SX</button>
+            <button class="tool-btn" onclick="alignGroup('panel_center_x')">⊡ Centra H</button>
+            <button class="tool-btn" onclick="alignGroup('panel_right')">⇥ Bordo DX</button>
+            <button class="tool-btn" onclick="alignGroup('panel_top')">⤒ Bordo Su</button>
+            <button class="tool-btn" onclick="alignGroup('panel_center_y')">⊟ Centra V</button>
+            <button class="tool-btn" onclick="alignGroup('panel_bottom')">⤓ Bordo Giù</button>
+          </div>
+
+          <label style="margin-top:8px;">Distribuzione &amp; Distanziamento</label>
+          <div class="align-grid" style="grid-template-columns:1fr 1fr;">
+            <button class="tool-btn" onclick="alignGroup('dist_h')">⬌ Distribuisci Oriz.</button>
+            <button class="tool-btn" onclick="alignGroup('dist_v')">⬍ Distribuisci Vert.</button>
+            <button class="tool-btn" onclick="alignGroup('dist_centers_h')">⋯ Centri Equidist. H</button>
+            <button class="tool-btn" onclick="alignGroup('dist_centers_v')">⋮ Centri Equidist. V</button>
+          </div>
+          <div style="display:flex; gap:5px; align-items:center; margin-top:6px;">
+            <span style="font-size:10px; font-weight:800;">Gap (px):</span>
+            <input type="number" id="alignGapPx" value="8" min="0" max="120" style="width:54px; padding:3px 5px; font-size:10.5px;">
+            <button class="tool-btn" style="flex:1; justify-content:center;" onclick="alignGroup('space_h')">↔️ Spazia H</button>
+            <button class="tool-btn" style="flex:1; justify-content:center;" onclick="alignGroup('space_v')">↕️ Spazia V</button>
+          </div>
+
+          <label style="margin-top:8px;">Uniforma Dimensioni</label>
+          <div class="align-grid" style="grid-template-columns:1fr 1fr;">
+            <button class="tool-btn" onclick="alignGroup('same_w')">📐 Stessa Larghezza</button>
+            <button class="tool-btn" onclick="alignGroup('same_h')">📐 Stessa Altezza</button>
+          </div>
+
+          <div style="display:flex; gap:6px; margin-top:12px;">
+            <button class="tool-btn" style="flex:1; justify-content:center; background:#FFF;" onclick="copySelected()">
+              📑 Copia [Ctrl+C]
+            </button>
+            <button class="tool-btn" style="flex:1; justify-content:center; background:var(--cherry); color:white;" onclick="deleteSelected()">
+              🗑️ Elimina [CANC]
+            </button>
+          </div>
+        `;
+        updateInspectorCoords();
+        return;
+      }
+
+      // 2. ELEMENTO SINGOLO
+      if (selectedElemIds.size === 1) {
+        const id = Array.from(selectedElemIds)[0];
+        const el = cardState.elements.find(x => x.id === id);
+        if (!el) return;
+
+        let shapeControls = '';
+        if (el.type.startsWith('shape_') || el.type === 'shape_path') {
+          shapeControls = `
+            <div style="background:#FAF7F0; border:1.5px solid var(--ink); border-radius:8px; padding:8px; margin:8px 0;">
+              <label style="color:var(--ink);">🎨 Personalizzazione Forma</label>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:4px;">
+                <div class="form-group">
+                  <label>Colore Bordo</label>
+                  <input type="text" value="${el.strokeColor}" oninput="updateProp('strokeColor', this.value)">
+                </div>
+                <div class="form-group">
+                  <label>Spessore (px)</label>
+                  <input type="number" min="0" max="15" value="${el.strokeWidth}" oninput="updateProp('strokeWidth', parseFloat(this.value)||1)">
+                </div>
+              </div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+                <div class="form-group">
+                  <label>Colore Sfondo</label>
+                  <input type="text" value="${el.fillColor}" oninput="updateProp('fillColor', this.value)">
+                </div>
+                ${el.type === 'shape_rect' ? `
+                <div class="form-group">
+                  <label>Raggio Angoli (px)</label>
+                  <input type="number" min="0" max="35" value="${el.borderRadius||8}" oninput="updateProp('borderRadius', parseFloat(this.value)||0)">
+                </div>` : ''}
+                ${el.type === 'shape_text' ? `
+                <div class="form-group">
+                  <label>Dimensione Font</label>
+                  <input type="number" min="8" max="36" value="${el.fontSize||11}" oninput="updateProp('fontSize', parseFloat(this.value)||11)">
+                </div>` : ''}
+              </div>
+            </div>
+          `;
+        }
+
+        insp.innerHTML = `
+          <div class="form-group">
+            <label>Etichetta / Nome</label>
+            <input type="text" value="${el.label}" oninput="updateProp('label', this.value)">
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+            <div class="form-group">
+              <label>Posizione X (px)</label>
+              <input type="number" value="${Math.round(el.x)}" oninput="updateProp('x', parseFloat(this.value)||0)">
+            </div>
+            <div class="form-group">
+              <label>Posizione Y (px)</label>
+              <input type="number" value="${Math.round(el.y)}" oninput="updateProp('y', parseFloat(this.value)||0)">
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+            <div class="form-group">
+              <label>Larghezza W (px)</label>
+              <div style="display:flex; gap:3px;">
+                <input type="number" min="10" value="${el.w}" oninput="updateProp('w', parseFloat(this.value)||20)">
+                <button class="tool-btn" style="padding:2px 5px;" onclick="stepProp('w', -10)">-</button>
+                <button class="tool-btn" style="padding:2px 5px;" onclick="stepProp('w', 10)">+</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>Altezza H (px)</label>
+              <div style="display:flex; gap:3px;">
+                <input type="number" min="10" value="${el.h}" oninput="updateProp('h', parseFloat(this.value)||15)">
+                <button class="tool-btn" style="padding:2px 5px;" onclick="stepProp('h', -10)">-</button>
+                <button class="tool-btn" style="padding:2px 5px;" onclick="stepProp('h', 10)">+</button>
+              </div>
+            </div>
+          </div>
+
+          ${shapeControls}
+
+          <label style="margin-top:4px;">Allineamento Magnetico</label>
+          <div class="align-grid">
+            <button class="tool-btn" onclick="alignSingle('center_x')">↔️ Centro X</button>
+            <button class="tool-btn" onclick="alignSingle('center_y')">↕️ Centro Y</button>
+            <button class="tool-btn" onclick="alignSingle('center_both')">🎯 Al Centro</button>
+            <button class="tool-btn" onclick="alignSingle('left')">⬅️ A Sinistra</button>
+            <button class="tool-btn" onclick="alignSingle('top')">⬆️ In Alto</button>
+            <button class="tool-btn" onclick="alignSingle('right')">➡️ A Destra</button>
+          </div>
+
+          <div class="form-group" style="margin-top:10px;">
+            <label style="color:var(--cherry);">💬 Comportamento / Funzione nell'HUB</label>
+            <textarea rows="2" oninput="updateProp('actionNote', this.value)">${el.actionNote}</textarea>
+          </div>
+          ${el.type.startsWith('knob') || el.type.startsWith('fader') || el.type === 'mod_wheel' ? `
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:6px;">
+            <div class="form-group" style="margin:0;">
+              <label>Valore Mostrato</label>
+              <input type="text" value="${el.valueText || ''}" placeholder="es. 2400 Hz" oninput="updateProp('valueText', this.value)">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label>${el.type === 'mod_wheel' ? 'Posizione Ruota (0-1)' : 'Posizione Arco (0-1)'}</label>
+              <input type="number" step="0.05" min="0" max="1" value="${(typeof el.norm === 'number' && !isNaN(el.norm)) ? el.norm : 0.65}" oninput="updateProp('norm', isNaN(parseFloat(this.value)) ? 0 : Math.max(0, Math.min(1, parseFloat(this.value))))">
+            </div>
+          </div>` : ''}
+
+          <div style="display:flex; gap:6px; margin-top:6px;">
+            <button class="tool-btn" style="flex:1; justify-content:center; background:#FFF;" onclick="copySelected()">
+              📑 Copia
+            </button>
+            <button class="tool-btn" style="flex:1; justify-content:center; background:var(--cherry); color:white;" onclick="deleteSelected()">
+              🗑️ Elimina [CANC]
+            </button>
+          </div>
+        `;
+        updateInspectorCoords();
+        return;
+      }
+
+      // 3. PRESA JACK DI BORDO
+      if (selectedJackId) {
+        const j = cardState.rimJacks.find(x => x.id === selectedJackId);
+        if (!j) return;
+
+        let elemOptions = `<option value="">-- Libero (Nessun aggancio) --</option>`;
+        cardState.elements.forEach(el => {
+          const isSel = (j.linkedId === el.id) ? 'selected' : '';
+          elemOptions += `<option value="${el.id}" ${isSel}>${el.label} (Y: ${Math.round(el.y)}px)</option>`;
+        });
+
+        const jSide = resolveJackSide(j);
+        insp.innerHTML = `
+          <div style="background:#FFF8E8; border:2px solid var(--ochre); border-radius:8px; padding:8px; margin-bottom:8px;">
+            <b style="font-size:11px;">🔌 Presa Jack: ${j.label}</b>
+            <div style="font-size:9px; color:var(--ink-muted); margin-top:2px;">Lato: <b>${jSide.toUpperCase()}</b> • Dir: <b>${j.dir.toUpperCase()}</b> • Forma: <b>${j.shape}</b></div>
+          </div>
+
+          <div class="form-group">
+            <label>Nome / Etichetta Segnale</label>
+            <input type="text" value="${j.label}" oninput="j.label=this.value; renderRimJacks(); updateSummary();">
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+            <div class="form-group">
+              <label>Lato Nodo (Edge)</label>
+              <select onchange="j.side=this.value; renderRimJacks(); updateInspector();">
+                <option value="left" ${jSide==='left'?'selected':''}>Sinistra (Left)</option>
+                <option value="right" ${jSide==='right'?'selected':''}>Destra (Right)</option>
+                <option value="top" ${jSide==='top'?'selected':''}>Alto (Top)</option>
+                <option value="bottom" ${jSide==='bottom'?'selected':''}>Basso (Bottom)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Etichetta Interna (Tag)</label>
+              <input type="text" value="${j.edgeTag || ''}" placeholder="es. AUD, CV" oninput="j.edgeTag=this.value; renderRimJacks();">
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+            <div class="form-group">
+              <label>Coordinata ${jSide==='top'||jSide==='bottom' ? 'Orizz. X' : 'Vert. Y'} (px)</label>
+              <input type="number" value="${Math.round(jSide==='top'||jSide==='bottom' ? (j.x||0) : (j.y||0))}" oninput="const v=parseFloat(this.value)||0; if('${jSide}'==='top'||'${jSide}'==='bottom'){j.x=v;}else{j.y=v;} j.linkedId=null; renderRimJacks(); updateSummary();">
+            </div>
+            <div class="form-group">
+              <label>Colore Pin (Hex)</label>
+              <input type="color" value="${getJackColorHex(j)}" oninput="j.colorHex=this.value; renderRimJacks(); updateSummary();" style="height:28px; padding:2px;">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label style="color:var(--guide-pink);">🔗 Allinea ed Aggancia all'Elemento:</label>
+            <select onchange="linkJackToElement('${j.id}', this.value)">
+              ${elemOptions}
+            </select>
+          </div>
+
+          <div class="form-group" style="margin-top:6px;">
+            <label style="color:var(--cherry);">💬 Routing & Funzione del Segnale</label>
+            <textarea rows="3" oninput="j.note=this.value; updateSummary();">${j.note}</textarea>
+          </div>
+
+          <button class="tool-btn" style="width:100%; background:var(--cherry); color:white; justify-content:center; margin-top:6px;" onclick="deleteSelected()">
+            🗑️ Elimina Presa Jack [CANC]
+          </button>
+        `;
+        updateInspectorCoords();
+        return;
+      }
+
+      // 4. STATO VUOTO -> MOSTRA COMPORTAMENTO GENERALE DEL COMPONENTE E SUB-CANVAS HUB
+      const modNote = cardState.moduleFunctionNote || "Descrivi qui cosa fa questo componente nell'HUB, come elabora il segnale o quali nuove funzioni vuoi aggiungere...";
+      const innerCount = (cardState.innerBlocks || []).length;
+      insp.innerHTML = `
+        <div style="background:#FFF8E8; border:2px solid var(--ochre); border-radius:8px; padding:9px; margin-bottom:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <b style="font-size:11.5px;">📦 ${cardState.name}</b>
+            <span style="font-size:9px; font-weight:900; background:var(--ink); color:#FFF; padding:1px 6px; border-radius:4px;">${cardState.faceplateWidth || 300}×${cardState.faceplateHeight}px</span>
+          </div>
+          <div style="font-size:9.5px; color:var(--ink-muted); margin-top:3px;">
+            Tipo HUB: <b>${cardState.nodeType || 'InstrumentNode'}</b>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label style="color:var(--cherry);">🧠 Funzione Generale & Cosa vuoi succeda nell'HUB</label>
+          <textarea rows="3" placeholder="Spiega come deve funzionare questo modulo o cosa vuoi modificare..." oninput="cardState.moduleFunctionNote=this.value; if(window.markLibDirty) window.markLibDirty();">${modNote}</textarea>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:8px;">
+          <div class="form-group" style="margin:0;">
+            <label>Larghezza Card (W)</label>
+            <input type="number" min="150" max="580" value="${cardState.faceplateWidth || 300}" oninput="setCardDimensions(parseFloat(this.value)||300, cardState.faceplateHeight)">
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label>Altezza Card (H)</label>
+            <input type="number" min="90" max="900" value="${cardState.faceplateHeight || 160}" oninput="setCardDimensions(cardState.faceplateWidth||300, parseFloat(this.value)||160)">
+          </div>
+        </div>
+
+        <button class="tool-btn" style="width:100%; justify-content:center; background:#EBF7FC; border-color:var(--cyan); margin-bottom:10px; padding:7px;" onclick="window.toggleSubCanvasModal && window.toggleSubCanvasModal()">
+          🔬 Sub-Canvas Micro-DSP [TAB] (${innerCount} stadi Faust)
+        </button>
+
+        <p style="font-size: 10px; color: var(--ink-muted); line-height: 1.45;">
+          💡 <b>Come modificare:</b><br>
+          • Clicca qualsiasi manopola, barra, griglia o pulsante nella card per spostarlo, ridimensionarlo o scriverne la funzione.<br>
+          • Trascina i <b>nodi I/O sui bordi</b> per allinearli magneticamente agli elementi.<br>
+          • Usa <b>R / O / L / T / P</b> in alto per disegnare nuove forme sul componente e premi <b>Canc</b> per eliminare.
+        </p>
+      `;
+      updateInspectorCoords();
+    }
+
+    function linkJackToElement(jackId, elemId) {
+      saveHistoryState();
+      const j = cardState.rimJacks.find(x => x.id === jackId);
+      if (!j) return;
+
+      j.linkedId = elemId || null;
+      if (elemId) {
+        const el = cardState.elements.find(x => x.id === elemId);
+        if (el) {
+          const side = resolveJackSide(j);
+          if (side === 'left' || side === 'right') j.y = Math.round(el.y + el.h / 2);
+          else j.x = Math.round(el.x + el.w / 2);
+        }
+      }
+      renderRimJacks();
+      updateInspector();
+      updateSummary();
+    }
+
+    function alignSingle(mode) {
+      if (selectedElemIds.size !== 1) return;
+      saveHistoryState();
+
+      const id = Array.from(selectedElemIds)[0];
+      const el = cardState.elements.find(x => x.id === id);
+      if (!el) return;
+
+      const faceplate = document.getElementById('faceplateArea');
+      const cardW = faceplate.clientWidth;
+      const cardH = faceplate.clientHeight;
+
+      if (mode === 'center_x') el.x = Math.round((cardW - el.w) / 2);
+      if (mode === 'center_y') el.y = Math.round((cardH - el.h) / 2);
+      if (mode === 'center_both') {
+        el.x = Math.round((cardW - el.w) / 2);
+        el.y = Math.round((cardH - el.h) / 2);
+      }
+      if (mode === 'left') el.x = 20;
+      if (mode === 'right') el.x = cardW - el.w - 20;
+      if (mode === 'top') el.y = 15;
+
+      renderElements();
+      updateInspector();
+    }
+
+    function alignGroup(mode) {
+      if (selectedElemIds.size < 1) return;
+      const isPanelMode = mode.startsWith('panel_');
+      if (!isPanelMode && selectedElemIds.size < 2) return;
+      saveHistoryState();
+
+      const items = cardState.elements.filter(x => selectedElemIds.has(x.id));
+      if (items.length === 0) return;
+
+      const faceEl = document.getElementById('faceplateArea');
+      const fw = faceEl ? faceEl.clientWidth : (cardState.faceplateWidth || 300);
+      const fh = faceEl ? faceEl.clientHeight : (cardState.faceplateHeight || 160);
+      const pad = 12;
+
+      if (mode === 'top') {
+        const minY = Math.min(...items.map(e => e.y));
+        items.forEach(e => e.y = minY);
+      } else if (mode === 'bottom') {
+        const maxBottom = Math.max(...items.map(e => e.y + e.h));
+        items.forEach(e => e.y = maxBottom - e.h);
+      } else if (mode === 'center_y') {
+        const avgCenterY = items.reduce((sum, e) => sum + (e.y + e.h / 2), 0) / items.length;
+        items.forEach(e => e.y = Math.round(avgCenterY - e.h / 2));
+      } else if (mode === 'left') {
+        const minX = Math.min(...items.map(e => e.x));
+        items.forEach(e => e.x = minX);
+      } else if (mode === 'right') {
+        const maxRight = Math.max(...items.map(e => e.x + e.w));
+        items.forEach(e => e.x = maxRight - e.w);
+      } else if (mode === 'center_x') {
+        const avgCenterX = items.reduce((sum, e) => sum + (e.x + e.w / 2), 0) / items.length;
+        items.forEach(e => e.x = Math.round(avgCenterX - e.w / 2));
+      } else if (mode === 'panel_left') {
+        items.forEach(e => e.x = pad);
+      } else if (mode === 'panel_right') {
+        items.forEach(e => e.x = Math.round(fw - pad - e.w));
+      } else if (mode === 'panel_center_x') {
+        const minX = Math.min(...items.map(e => e.x));
+        const maxR = Math.max(...items.map(e => e.x + e.w));
+        const dx = Math.round((fw - (maxR - minX)) / 2 - minX);
+        items.forEach(e => e.x += dx);
+      } else if (mode === 'panel_top') {
+        items.forEach(e => e.y = pad);
+      } else if (mode === 'panel_bottom') {
+        items.forEach(e => e.y = Math.round(fh - pad - e.h));
+      } else if (mode === 'panel_center_y') {
+        const minY = Math.min(...items.map(e => e.y));
+        const maxB = Math.max(...items.map(e => e.y + e.h));
+        const dy = Math.round((fh - (maxB - minY)) / 2 - minY);
+        items.forEach(e => e.y += dy);
+      } else if (mode === 'dist_h' && items.length >= 3) {
+        const sorted = [...items].sort((a, b) => a.x - b.x);
+        const minX = sorted[0].x;
+        const maxR = sorted[sorted.length - 1].x + sorted[sorted.length - 1].w;
+        const totalW = sorted.reduce((s, e) => s + e.w, 0);
+        const gap = (maxR - minX - totalW) / (sorted.length - 1);
+        let curX = minX;
+        sorted.forEach(e => { e.x = Math.round(curX); curX += e.w + gap; });
+      } else if (mode === 'dist_v' && items.length >= 3) {
+        const sorted = [...items].sort((a, b) => a.y - b.y);
+        const minY = sorted[0].y;
+        const maxB = sorted[sorted.length - 1].y + sorted[sorted.length - 1].h;
+        const totalH = sorted.reduce((s, e) => s + e.h, 0);
+        const gap = (maxB - minY - totalH) / (sorted.length - 1);
+        let curY = minY;
+        sorted.forEach(e => { e.y = Math.round(curY); curY += e.h + gap; });
+      } else if (mode === 'dist_centers_h' && items.length >= 3) {
+        const sorted = [...items].sort((a, b) => (a.x + a.w / 2) - (b.x + b.w / 2));
+        const c0 = sorted[0].x + sorted[0].w / 2;
+        const cN = sorted[sorted.length - 1].x + sorted[sorted.length - 1].w / 2;
+        const step = (cN - c0) / (sorted.length - 1);
+        sorted.forEach((e, idx) => { e.x = Math.round(c0 + step * idx - e.w / 2); });
+      } else if (mode === 'dist_centers_v' && items.length >= 3) {
+        const sorted = [...items].sort((a, b) => (a.y + a.h / 2) - (b.y + b.h / 2));
+        const c0 = sorted[0].y + sorted[0].h / 2;
+        const cN = sorted[sorted.length - 1].y + sorted[sorted.length - 1].h / 2;
+        const step = (cN - c0) / (sorted.length - 1);
+        sorted.forEach((e, idx) => { e.y = Math.round(c0 + step * idx - e.h / 2); });
+      } else if (mode === 'space_h') {
+        const gap = parseFloat(document.getElementById('alignGapPx')?.value) || 8;
+        const sorted = [...items].sort((a, b) => a.x - b.x);
+        let curX = sorted[0].x;
+        sorted.forEach(e => { e.x = Math.round(curX); curX += e.w + gap; });
+      } else if (mode === 'space_v') {
+        const gap = parseFloat(document.getElementById('alignGapPx')?.value) || 8;
+        const sorted = [...items].sort((a, b) => a.y - b.y);
+        let curY = sorted[0].y;
+        sorted.forEach(e => { e.y = Math.round(curY); curY += e.h + gap; });
+      } else if (mode === 'same_w') {
+        const refW = items[0].w;
+        items.forEach(e => e.w = refW);
+      } else if (mode === 'same_h') {
+        const refH = items[0].h;
+        items.forEach(e => e.h = refH);
+      }
+
+      renderElements();
+      updateInspector();
+      if (window.markLibDirty) window.markLibDirty();
+    }
+
+    function updateProp(prop, val) {
+      if (selectedElemIds.size !== 1) return;
+      const id = Array.from(selectedElemIds)[0];
+      const el = cardState.elements.find(x => x.id === id);
+      if (el) {
+        el[prop] = val;
+        renderElements();
+      }
+    }
+
+    function updateInspectorCoords() {
+      const box = document.getElementById('summaryCoordsBox');
+      if (selectedElemIds.size === 1) {
+        const id = Array.from(selectedElemIds)[0];
+        const el = cardState.elements.find(x => x.id === id);
+        if (el) {
+          box.innerHTML = `
+            <b>${el.label}</b> (\`${el.type}\`)<br>
+            • Bounds JUCE: <code>x: ${Math.round(el.x)}, y: ${Math.round(el.y)}, w: ${el.w}, h: ${el.h}</code><br>
+            • Centro: <code>cx: ${Math.round(el.x + el.w/2)}, cy: ${Math.round(el.y + el.h/2)}</code>
+          `;
+          return;
+        }
+      }
+      if (selectedElemIds.size > 1) {
+        box.innerHTML = `
+          <b>${selectedElemIds.size} Elementi Selezionati</b><br>
+          • Premi <code>Canc</code> per eliminare in blocco<br>
+          • Premi <code>Ctrl+C</code> / <code>Ctrl+V</code> per duplicare<br>
+          • Trascina per spostare il gruppo insieme
+        `;
+        return;
+      }
+      if (selectedJackId) {
+        const j = cardState.rimJacks.find(x => x.id === selectedJackId);
+        if (j) {
+          const linked = j.linkedId ? cardState.elements.find(x => x.id === j.linkedId) : null;
+          const jSide = resolveJackSide(j);
+          box.innerHTML = `
+            <b>Jack: ${j.label}</b> (${jSide.toUpperCase()} / ${j.dir.toUpperCase()})<br>
+            • Coordinate 1:1: <code>x: ${Math.round(j.x||0)}, y: ${Math.round(j.y||0)}px</code><br>
+            • Allineato a: <b>${linked ? linked.label : 'Libero'}</b>
+          `;
+          return;
+        }
+      }
+      updateSummary();
+    }
+
+    function updateSummary() {
+      const box = document.getElementById('summaryCoordsBox');
+      box.innerHTML = `
+        <b>${cardState.name}</b><br>
+        • Categoria: <b>${cardState.category}</b> &gt; *${cardState.subfolder}*<br>
+        • Colore: ${cardState.colorName} (${cardState.colorHex})<br>
+        • Elementi & Forme: <b>${cardState.elements.length}</b><br>
+        • Prese Jack Bordo: <b>${cardState.rimJacks.length}</b>
+      `;
+    }
+
+    function syncHeaders() {
+      cardState.name = document.getElementById('cfgName').value;
+      cardState.subtitle = document.getElementById('cfgSubtitle').value;
+      document.getElementById('cardTitle').innerText = cardState.name;
+      document.getElementById('cardSubtitle').innerText = cardState.subtitle;
+      updateSummary();
+    }
+
+    function syncCategory() {
+      cardState.category = document.getElementById('cfgCategory').value;
+      updateSummary();
+    }
+
+    function setCardColor(hex, name) {
+      saveHistoryState();
+      cardState.colorHex = hex;
+      cardState.colorName = name;
+      document.getElementById('mimoFreeCard').style.borderColor = hex;
+      document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+      event.target.classList.add('active');
+      updateSummary();
+    }
+
+    function toggleMute() {
+      cardState.isMuted = !cardState.isMuted;
+      const card = document.getElementById('mimoFreeCard');
+      const led = document.getElementById('muteLed');
+      if (cardState.isMuted) {
+        card.classList.add('is-muted');
+        led.classList.add('muted');
+      } else {
+        card.classList.remove('is-muted');
+        led.classList.remove('muted');
+      }
+    }
+
+    function adjustCardHeight(delta) {
+      saveHistoryState();
+      cardState.faceplateHeight = Math.max(90, Math.min(900, cardState.faceplateHeight + delta));
+      document.getElementById('mimoFreeCard').style.height = `${cardState.faceplateHeight}px`;
+      document.getElementById('faceplateArea').style.height = `${cardState.faceplateHeight}px`;
+      renderRimJacks();
+      updateInspector();
+    }
+
+    function setCardDimensions(w, h) {
+      cardState.faceplateWidth = Math.max(150, Math.min(580, Math.round(w)));
+      cardState.faceplateHeight = Math.max(90, Math.min(900, Math.round(h)));
+      const card = document.getElementById('mimoFreeCard');
+      card.style.width = `${cardState.faceplateWidth}px`;
+      card.style.height = `${cardState.faceplateHeight}px`;
+      document.getElementById('faceplateArea').style.height = `${cardState.faceplateHeight}px`;
+      renderRimJacks();
+      renderTetherLines();
+      updateSummary();
+    }
+
+    // =========================================================================
+    // SCORCIATOIE DA TASTIERA GLOBALI
+    // =========================================================================
+    window.addEventListener('keydown', (e) => {
+      const isInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+      if (isInput) return;
+
+      const isCtrlOrCmd = (e.ctrlKey || e.metaKey);
+
+      // Undo / Redo
+      if (isCtrlOrCmd && (e.key === 'z' || e.key === 'Z')) {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if (isCtrlOrCmd && (e.key === 'y' || e.key === 'Y')) {
+        e.preventDefault();
+        redo();
+        return;
+      }
+
+      // Copia / Incolla
+      if (isCtrlOrCmd && (e.key === 'c' || e.key === 'C')) {
+        e.preventDefault();
+        copySelected();
+        return;
+      }
+      if (isCtrlOrCmd && (e.key === 'v' || e.key === 'V')) {
+        e.preventDefault();
+        pasteClipboard();
+        return;
+      }
+
+      // Seleziona tutto
+      if (isCtrlOrCmd && (e.key === 'a' || e.key === 'A')) {
+        e.preventDefault();
+        selectedElemIds = new Set(cardState.elements.map(x => x.id));
+        selectedJackId = null;
+        renderSelectionHighlight();
+        updateInspector();
+        return;
+      }
+
+      // Elimina (Canc o Backspace)
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        deleteSelected();
+        return;
+      }
+
+      // Escape
+      if (e.key === 'Escape') {
+        if (activeTool !== 'select') setActiveTool('select');
+        else {
+          selectedElemIds.clear();
+          selectedJackId = null;
+          renderSelectionHighlight();
+          updateInspector();
+        }
+        return;
+      }
+
+      // Tasti rapidi strumenti
+      if (e.key === 'v' || e.key === 'V') setActiveTool('select');
+      if (e.key === 'r' || e.key === 'R') setActiveTool('rect');
+      if (e.key === 'o' || e.key === 'O') setActiveTool('circle');
+      if (e.key === 'l' || e.key === 'L') setActiveTool('line');
+      if (e.key === 't' || e.key === 'T') setActiveTool('text');
+      if (e.key === 'p' || e.key === 'P') setActiveTool('pen');
+      if (e.key === 'm' || e.key === 'M') toggleMute();
+    });
+
+    // =========================================================================
+    // ESPORTAZIONE SPECIFICA PER ANTIGRAVITY (JSON + C++ JUCE PATH SNIPPETS)
+    // =========================================================================
+    function exportSpecification() {
+      const faceW = document.getElementById('faceplateArea').clientWidth;
+      const faceH = document.getElementById('faceplateArea').clientHeight;
+
+      const pathSnippets = cardState.elements
+        .filter(e => e.type === 'shape_path' && e.rawPoints)
+        .map(e => {
+          let code = `// Tracciato JUCE per "${e.label}"\njuce::Path p;\n`;
+          if (e.rawPoints.length > 0) {
+            code += `p.startNewSubPath(bounds.getX() + ${Math.round(e.x)}f + ${Math.round(e.rawPoints[0].x)}f, bounds.getY() + ${Math.round(e.y)}f + ${Math.round(e.rawPoints[0].y)}f);\n`;
+            for (let i = 1; i < e.rawPoints.length; i++) {
+              code += `p.lineTo(bounds.getX() + ${Math.round(e.x)}f + ${Math.round(e.rawPoints[i].x)}f, bounds.getY() + ${Math.round(e.y)}f + ${Math.round(e.rawPoints[i].y)}f);\n`;
+            }
+          }
+          code += `g.setColour(juce::Colour(0xff221d1a));\ng.strokePath(p, juce::PathStrokeType(${e.strokeWidth}f));`;
+          return code;
+        }).join('\n\n');
+
+      const spec = {
+        mimo_spec_version: "5.5_shape_tools_clean_faceplate",
+        component: {
+          name: cardState.name,
+          subtitle: cardState.subtitle,
+          category: cardState.category,
+          subfolder: cardState.subfolder,
+          color: { name: cardState.colorName, hex: cardState.colorHex },
+          faceplate_bounds: { width: faceW, height: faceH },
+          elements: cardState.elements.map(e => ({
+            id: e.id,
+            type: e.type,
+            label: e.label,
+            bounds: { x: Math.round(e.x), y: Math.round(e.y), width: e.w, height: e.h },
+            relative: { rx: +(e.x / faceW).toFixed(3), ry: +(e.y / faceH).toFixed(3) },
+            style: {
+              fill: e.fillColor,
+              stroke: e.strokeColor,
+              stroke_width: e.strokeWidth,
+              border_radius: e.borderRadius,
+              font_size: e.fontSize
+            },
+            svg_path: e.svgPath || null,
+            behavior: e.actionNote
+          })),
+          rim_jacks: cardState.rimJacks.map(j => {
+            const linkedEl = j.linkedId ? cardState.elements.find(x => x.id === j.linkedId) : null;
+            return {
+              id: j.id,
+              direction: j.dir,
+              side: resolveJackSide(j),
+              shape: j.shape,
+              color: j.color,
+              colorHex: getJackColorHex(j),
+              edgeTag: j.edgeTag || null,
+              label: j.label,
+              x_coord: Math.round(j.x || 0),
+              y_coord: Math.round(j.y || 0),
+              linked_to_element: linkedEl ? linkedEl.label : null,
+              behavior: j.note
+            };
+          })
+        }
+      };
+
+      const markdown = `
+### 🏷️ Specifica Modulo Disegnato con Strumenti Forme & Nodi: **${cardState.name}**
+* **Categoria Ufficiale:** \`${cardState.category}\` > *${cardState.subfolder}*
+* **Colore Card:** \`${cardState.colorName}\` (${cardState.colorHex})
+* **Sottotitolo:** *${cardState.subtitle}*
+* **Dimensioni Faceplate 1:1:** \`${faceW}px × ${faceH}px\`
+
+#### 📐 Elementi, Forme Geometriche & Coordinate JUCE:
+${cardState.elements.length === 0 ? '_Nessun elemento sul faceplate._' : cardState.elements.map((e, idx) => `${idx + 1}. **${e.label}** (\`${e.type}\`):
+   - Rettangolo JUCE: \`x: ${Math.round(e.x)}, y: ${Math.round(e.y)}, w: ${e.w}, h: ${e.h}\`
+   - Stile: Fill \`${e.fillColor}\`, Stroke \`${e.strokeColor}\` (${e.strokeWidth}px)
+   - Comportamento: ${e.actionNote}`).join('\n')}
+
+#### 🔌 Prese Jack su 4 Lati (Coordinate 1:1 JUCE):
+${cardState.rimJacks.map(j => {
+  const linked = j.linkedId ? cardState.elements.find(x => x.id === j.linkedId) : null;
+  const s = resolveJackSide(j);
+  return `- **${j.label}** (\`${s.toUpperCase()} / ${j.dir.toUpperCase()}\` - Forma: \`${j.shape}\`, Hex: \`${getJackColorHex(j)}\`): X=${Math.round(j.x||0)}px Y=${Math.round(j.y||0)}px ${linked ? `(🔗 Allineato a: **${linked.label}**)` : '(Libero)'} -> ${j.note}`;
+}).join('\n')}
+
+${pathSnippets.length > 0 ? `
+#### ✒️ Codice Vettoriale JUCE C++ Generato per Tracciati Penna:
+\`\`\`cpp
+${pathSnippets}
+\`\`\`
+` : ''}
+
+#### 📋 JSON Completo:
+\`\`\`json
+${JSON.stringify(spec, null, 2)}
+\`\`\`
+      `;
+
+      navigator.clipboard.writeText(markdown).then(() => {
+        alert("✅ Specifica completa copiata negli appunti!\nComprende forme, coordinate e codice C++ JUCE.");
+      });
+    }
+
+    // Inizializzazione pulita: NESSUN elemento pre-creato
+    renderRimJacks();
+    renderElements();
+    updateInspector();
+    updateSummary();
+  </script>
+  <!-- Libreria componenti MiMO (pannello a tendine stile HUB + salvataggio JSON) -->
+  <script src="mimo_designer_library.js"></script>
+</body>
+</html>

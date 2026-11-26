@@ -13,31 +13,31 @@ namespace mimo
 int scoreCameraDeviceName(const juce::String& name)
 {
     const auto s = name.toLowerCase();
-    // Webcam nativa del PC (HP, Wide Vision) = PRIORITÀ ASSOLUTA (500) come predefinita!
+    // Camo e Smartphone USB/Wi-Fi hanno alta priorita' insieme alle webcam integrate
+    if (s.contains("camo"))
+        return 480;
     if (s.contains("hp") || s.contains("wide vision"))
         return 500;
+    if (s.contains("phone link") || s.contains("collegamento") || s.contains("microsoft") && s.contains("camera"))
+        return 420;
     if (s.contains("integrated") || s.contains("webcam") || s.contains("hd camera") || s.contains("uvc")
-        || s.contains("logitech") || s.contains("front") || s.contains("internal"))
+        || s.contains("logitech") || s.contains("brio") || s.contains("front") || s.contains("internal"))
         return 350;
 
-    // Su laptop HP con NVIDIA Broadcast attivo, NVIDIA fa da bridge per la webcam HP fisica (250)
+    // NVIDIA Broadcast fa da bridge per la webcam fisica
     if (s.contains("nvidia"))
         return 250;
 
-    // Camo: smartphone camera USB/Wi-Fi (150)
-    if (s.contains("camo"))
-        return 150;
-
     if (s.contains("droidcam") || s.contains("iriun") || s.contains("epoccam"))
-        return 80;
+        return 220;
 
-    // Camere virtuali (OBS, ManyCam, ecc.) = priorita negativa per non selezionarle mai all'avvio!
+    // Camere virtuali generiche (OBS, ManyCam, ecc.): priorita' bassa all'avvio Auto
     if (s.contains("obs") || s.contains("virtual")
         || s.contains("manycam") || s.contains("snap")
         || s.contains("vcam") || s.contains("splitcam") || s.contains("xsplit"))
         return -200;
 
-    return 20;
+    return 40;
 }
 
 bool isSkinPixel(int r, int g, int b)
@@ -444,74 +444,111 @@ void CameraWorker::requestReopen()
     notify();
 }
 
+void CameraWorker::requestRefreshDevices()
+{
+    refreshGen.fetch_add(1);
+    notify();
+}
+
+void CameraWorker::refreshDeviceListIfNeeded()
+{
+    const auto names = juce::CameraDevice::getAvailableDevices();
+    bool listChanged = false;
+    {
+        const juce::ScopedLock sl(owner.cameraInfoLock);
+        listChanged = (owner.cameraDeviceList != names);
+        owner.cameraDeviceList = names;
+    }
+    juce::ignoreUnused(listChanged);
+}
+
 void CameraWorker::run()
 {
    #if JUCE_WINDOWS
     const long hr = CoInitializeEx(nullptr, 0x2 /* COINIT_APARTMENTTHREADED */);
    #endif
 
+    // Popola subito la lista dispositivi all'avvio
+    refreshDeviceListIfNeeded();
+
     int handledGen = -1;
     int noFrameTicks = 0;
-    bool fallbackMode = false;
-    float simPhase = 0.0f;
+    int hotplugTicks = 0;
 
     while (!threadShouldExit())
     {
         const bool want = wanted.load();
         const int gen = reopenGen.load();
+        const int rGen = refreshGen.load();
+
+        if (rGen != lastHandledRefreshGen)
+        {
+            lastHandledRefreshGen = rGen;
+            refreshDeviceListIfNeeded();
+        }
 
         if (!want)
         {
-            if (device != nullptr || fallbackMode || owner.cameraState.load() != static_cast<int>(HwState::Off))
+            if (device != nullptr || owner.cameraState.load() != static_cast<int>(HwState::Off))
             {
                 closeDevice();
-                fallbackMode = false;
-                owner.setCameraStatus(HwState::Off, "Webcam spenta");
+                owner.setCameraStatus(HwState::Off, "Videocamera spenta");
             }
             handledGen = -1;
             noFrameTicks = 0;
+            hotplugTicks = 0;
         }
         else if (gen != handledGen)
         {
             handledGen = gen;
             noFrameTicks = 0;
-            fallbackMode = false;
+            hotplugTicks = 0;
             closeDevice();
-            if (!openDevice())
-            {
-                // Nessuna webcam fisica disponibile o accesso bloccato: attiva sensore ottico simulato live
-                fallbackMode = true;
-                owner.setCameraStatus(HwState::Running, "Sensore Ottico Live (Sim)");
-            }
+            openDevice();
         }
-        else if (device != nullptr && !fallbackMode)
+        else if (device != nullptr)
         {
-            // Se la webcam sta inviando fotogrammi normalmente, azzera il watchdog
             if (owner.cameraFrameCounter.load() > 0)
             {
                 noFrameTicks = 0;
             }
             else
             {
-                // Se una videocamera non invia frame dopo oltre 8 secondi, ritenta la riapertura dello stesso dispositivo
-                if (++noFrameTicks >= 55)
+                if (++noFrameTicks == 22)
+                {
+                    juce::ScopedLock sl(owner.cameraInfoLock);
+                    const juce::String dName = owner.cameraDeviceName;
+                    if (dName.containsIgnoreCase("camo"))
+                        owner.setCameraStatus(HwState::Starting, "Camo attiva — apri l'app Camo sul telefono");
+                    else
+                        owner.setCameraStatus(HwState::Starting, "In attesa fotogrammi da: " + dName);
+                }
+                else if (noFrameTicks >= 60)
                 {
                     noFrameTicks = 0;
                     reopenGen.fetch_add(1);
                 }
             }
         }
-
-        if (want && fallbackMode && !threadShouldExit())
-        {
-            generateSimulatedOpticalFrame(simPhase);
-            simPhase += 0.09f;
-            wait(33); // ~30 FPS
-        }
         else
         {
-            wait(150);
+            // Nessuna videocamera aperta (o scollegata): polling hot-plug ogni ~2.1s
+            if (++hotplugTicks >= 14)
+            {
+                hotplugTicks = 0;
+                const auto names = juce::CameraDevice::getAvailableDevices();
+                {
+                    const juce::ScopedLock sl(owner.cameraInfoLock);
+                    owner.cameraDeviceList = names;
+                }
+                if (!names.isEmpty())
+                    openDevice();
+                else
+                    owner.setCameraStatus(HwState::Error, "Nessuna videocamera rilevata (collega webcam o avvia Camo)");
+            }
         }
+
+        wait(150);
     }
 
     closeDevice();
@@ -524,7 +561,7 @@ void CameraWorker::run()
 
 bool CameraWorker::openDevice()
 {
-    owner.setCameraStatus(HwState::Starting, "Avvio webcam...");
+    owner.setCameraStatus(HwState::Starting, "Avvio videocamera...");
     owner.cameraFrameCounter.store(0);
 
     const auto names = juce::CameraDevice::getAvailableDevices();
@@ -534,9 +571,27 @@ bool CameraWorker::openDevice()
     }
 
     if (names.isEmpty())
+    {
+        owner.setCameraStatus(HwState::Error, "Nessuna videocamera rilevata (collega webcam o avvia Camo)");
         return false;
+    }
 
     int desiredIdx = owner.cameraDeviceIndex.load();
+
+    // Se l'utente ha salvato una videocamera per nome (es. Camo), riconnettila anche se l'indice USB cambia
+    if (owner.preferredCameraName.isNotEmpty())
+    {
+        for (int i = 0; i < names.size(); ++i)
+        {
+            if (names[i].equalsIgnoreCase(owner.preferredCameraName)
+                || names[i].containsIgnoreCase(owner.preferredCameraName))
+            {
+                desiredIdx = i;
+                break;
+            }
+        }
+    }
+
     if (desiredIdx < 0 || desiredIdx >= names.size())
     {
         int bestScore = -9999;
@@ -554,41 +609,61 @@ bool CameraWorker::openDevice()
         owner.cameraDeviceIndex.store(desiredIdx);
     }
 
-    // 1. Prova ad aprire il dispositivo desiderato (HP Wide Vision HD / videocamera scelta)
+    auto tryOpenAtIndex = [&](int idx) -> std::unique_ptr<juce::CameraDevice>
     {
-        std::unique_ptr<juce::CameraDevice> d(juce::CameraDevice::openDevice(desiredIdx, 640, 480, 1280, 720, true));
-        if (d == nullptr && !threadShouldExit())
-            d.reset(juce::CameraDevice::openDevice(desiredIdx, 320, 240, 1280, 720, false));
-        if (d == nullptr && !threadShouldExit())
-            d.reset(juce::CameraDevice::openDevice(desiredIdx, 320, 240, 640, 480, false));
-        if (d == nullptr && !threadShouldExit())
-            d.reset(juce::CameraDevice::openDevice(desiredIdx, 160, 120, 1920, 1080, false));
-
-        if (d != nullptr)
+        const int fov = owner.cameraFovMode;
+        std::unique_ptr<juce::CameraDevice> d;
+        if (fov == 1) // 4:3 Alta (Corpo Intero - Zero Crop Top/Bottom)
         {
-            d->addListener(&owner);
-            device = std::move(d);
-            owner.cameraDeviceIndex.store(desiredIdx);
-            {
-                const juce::ScopedLock sl(owner.cameraInfoLock);
-                owner.cameraDeviceName = names[desiredIdx];
-            }
-            owner.setCameraStatus(HwState::Running, "Webcam attiva: " + names[desiredIdx]);
-            return true;
+            d.reset(juce::CameraDevice::openDevice(idx, 640, 480, 960, 720, false));
+            if (d == nullptr && !threadShouldExit())
+                d.reset(juce::CameraDevice::openDevice(idx, 320, 240, 640, 480, false));
         }
+        else if (fov == 2) // 16:9 Wide (Sensore Nativo Wide)
+        {
+            d.reset(juce::CameraDevice::openDevice(idx, 640, 360, 960, 540, false));
+            if (d == nullptr && !threadShouldExit())
+                d.reset(juce::CameraDevice::openDevice(idx, 640, 360, 1280, 720, false));
+        }
+        else if (fov == 3) // Verticale Telefono (Portrait Camo / Phone Link)
+        {
+            d.reset(juce::CameraDevice::openDevice(idx, 320, 480, 720, 1280, false));
+            if (d == nullptr && !threadShouldExit())
+                d.reset(juce::CameraDevice::openDevice(idx, 160, 240, 1080, 1920, false));
+        }
+        else // 0 = Auto Intera (FOV Max 4:3/16:9 + latenza minima)
+        {
+            d.reset(juce::CameraDevice::openDevice(idx, 480, 360, 800, 600, false));
+            if (d == nullptr && !threadShouldExit())
+                d.reset(juce::CameraDevice::openDevice(idx, 320, 480, 720, 1280, false));
+            if (d == nullptr && !threadShouldExit())
+                d.reset(juce::CameraDevice::openDevice(idx, 640, 360, 1280, 720, false));
+        }
+        if (d == nullptr && !threadShouldExit())
+            d.reset(juce::CameraDevice::openDevice(idx, 160, 120, 1920, 1440, false));
+        return d;
+    };
+
+    if (auto d = tryOpenAtIndex(desiredIdx))
+    {
+        d->addListener(&owner);
+        device = std::move(d);
+        owner.cameraDeviceIndex.store(desiredIdx);
+        {
+            const juce::ScopedLock sl(owner.cameraInfoLock);
+            owner.cameraDeviceName = names[desiredIdx];
+        }
+        owner.setCameraStatus(HwState::Running, "Attiva: " + names[desiredIdx]);
+        return true;
     }
 
-    // 2. Solo se il dispositivo primario fallisce, prova gli altri dispositivi presenti nel sistema
+    // Fallback sulle altre videocamere disponibili solo se quella richiesta e' occupata o assente
     for (int i = 0; i < names.size() && !threadShouldExit(); ++i)
     {
         if (i == desiredIdx)
             continue;
 
-        std::unique_ptr<juce::CameraDevice> d(juce::CameraDevice::openDevice(i, 640, 480, 1280, 720, true));
-        if (d == nullptr && !threadShouldExit())
-            d.reset(juce::CameraDevice::openDevice(i, 320, 240, 640, 480, false));
-
-        if (d != nullptr)
+        if (auto d = tryOpenAtIndex(i))
         {
             d->addListener(&owner);
             device = std::move(d);
@@ -597,32 +672,13 @@ bool CameraWorker::openDevice()
                 const juce::ScopedLock sl(owner.cameraInfoLock);
                 owner.cameraDeviceName = names[i];
             }
-            owner.setCameraStatus(HwState::Running, "Webcam attiva: " + names[i]);
+            owner.setCameraStatus(HwState::Running, "Attiva (fallback): " + names[i]);
             return true;
         }
     }
 
+    owner.setCameraStatus(HwState::Error, "Videocamera occupata o bloccata (" + names[desiredIdx] + ")");
     return false;
-}
-
-void CameraWorker::generateSimulatedOpticalFrame(float phase)
-{
-    juce::Image sim(juce::Image::RGB, 160, 120, false);
-    juce::Graphics g(sim);
-    g.fillAll(juce::Colour(0xFF1A2226));
-
-    const float cx = 80.0f + std::sin(phase * 1.1f) * 48.0f;
-    const float cy = 60.0f + std::cos(phase * 0.8f) * 32.0f;
-
-    juce::ColourGradient grad(MiMOLookAndFeel::crayonCyan.withAlpha(0.85f), cx, cy,
-                              juce::Colour(0xFF1A2226), cx + 55.0f, cy + 55.0f, true);
-    g.setGradientFill(grad);
-    g.fillEllipse(cx - 42.0f, cy - 42.0f, 84.0f, 84.0f);
-
-    g.setColour(MiMOLookAndFeel::crayonOchre.withAlpha(0.75f));
-    g.fillEllipse(cx - 14.0f, cy - 14.0f, 28.0f, 28.0f);
-
-    owner.imageReceived(sim);
 }
 
 void CameraWorker::closeDevice()

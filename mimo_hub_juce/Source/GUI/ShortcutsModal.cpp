@@ -116,13 +116,11 @@ void ShortcutsModal::paint(juce::Graphics& g, MainComponent& comp)
     };
     const float hSec1 = drawSection(col1X, startY, colW, "CREAZIONE & EDITING", MiMOLookAndFeel::crayonCyan, editShortcuts);
 
-    // Colonna 1 - Sub-Canvas
+    // Colonna 1 - Selezione
     const std::vector<ShortcutEntry> subCanvasShortcuts = {
-        { "Doppio Click", "Ispeziona circuito interno nodo" },
-        { "TAB", "Entra / Esci dal Sub-Canvas" },
         { "ESC", "Deseleziona tutto o chiudi finestra" }
     };
-    drawSection(col1X, startY + hSec1 + 10.0f, colW, "SUB-CANVAS & STRUTTURA", MiMOLookAndFeel::crayonLilac, subCanvasShortcuts);
+    drawSection(col1X, startY + hSec1 + 10.0f, colW, "SELEZIONE & FINESTRE", MiMOLookAndFeel::crayonLilac, subCanvasShortcuts);
 
     // Colonna 2 - Navigazione & Zoom
     const std::vector<ShortcutEntry> navShortcuts = {
