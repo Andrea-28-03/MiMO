@@ -1029,7 +1029,8 @@ void MainComponent::saveSettings()
         << "eyeHandFilter=" << juce::String(eyeHandFilter) << "\n"
         << "eyeInvertSides=" << juce::String(eyeInvertSides ? 1 : 0) << "\n"
         << "eyePinchSensitivity=" << juce::String(eyePinchSensitivity, 2) << "\n"
-        << "themeName=" << ThemeManager::instance().getActiveThemeId() << "\n";
+        << "themeName=" << ThemeManager::instance().getActiveThemeId() << "\n"
+        << "creatorMode=" << juce::String(creatorModeEnabled ? 1 : 0) << "\n";
     f.replaceWithText(txt);
 }
 
@@ -1091,6 +1092,10 @@ void MainComponent::loadSettings()
                     MiMOLookAndFeel::applyActiveTheme();
                 }
             }
+            else if (l.startsWithIgnoreCase("creatorMode="))
+            {
+                creatorModeEnabled = (l.fromFirstOccurrenceOf("creatorMode=", false, false).getIntValue() != 0);
+            }
         }
     }
 }
@@ -1143,9 +1148,13 @@ void MainComponent::paint(juce::Graphics& g)
     {
         LiveAlbumView::paintLiveAlbumView(g, *this);
     }
-    else
+    else if (activeTab == ActiveTab::Community)
     {
         CommunityView::paint(g, *this);
+    }
+    else
+    {
+        DesignWorkbenchView::paint(g, *this);
     }
 
     if (editingSlotIndex >= 0)
@@ -1290,6 +1299,12 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
         return;
     }
 
+    if (activeTab == ActiveTab::Design)
+    {
+        DesignWorkbenchView::handleMouseDown(*this, e.position, e);
+        return;
+    }
+
     if (activeTab == ActiveTab::Studio)
     {
         if (hasPendingPolaroid)
@@ -1321,6 +1336,11 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
 void MainComponent::mouseMove(const juce::MouseEvent& e)
 {
     currentMousePos = e.position;
+    if (activeTab == ActiveTab::Design)
+    {
+        DesignWorkbenchView::handleMouseMove(*this, e.position);
+        return;
+    }
     if (activeTab == ActiveTab::Studio && (!sidebarOpen || e.position.x < static_cast<float>(getWidth() - 308)))
         CanvasInteraction::handleMouseMove(*this, e);
     else
@@ -1330,9 +1350,14 @@ void MainComponent::mouseMove(const juce::MouseEvent& e)
 void MainComponent::mouseDrag(const juce::MouseEvent& e)
 {
     currentMousePos = e.position;
+    if (activeTab == ActiveTab::Design)
+    {
+        DesignWorkbenchView::handleMouseDrag(*this, e.position);
+        return;
+    }
     if (dragMode == DragMode::DragSidebarScroll || dragMode == DragMode::DragSettingsVolume)
         SidebarComponent::handleMouseDrag(*this, e.position);
-    else if (sidebarOpen && dragMode == DragMode::None && e.position.x >= static_cast<float>(getWidth() - 308))
+    else if (activeTab == ActiveTab::Studio && sidebarOpen && dragMode == DragMode::None && e.position.x >= static_cast<float>(getWidth() - 308))
         SidebarComponent::handleMouseDrag(*this, e.position);
     else
         CanvasInteraction::handleMouseDrag(*this, e);
@@ -1341,6 +1366,11 @@ void MainComponent::mouseDrag(const juce::MouseEvent& e)
 void MainComponent::mouseUp(const juce::MouseEvent& e)
 {
     currentMousePos = e.position;
+    if (activeTab == ActiveTab::Design)
+    {
+        DesignWorkbenchView::handleMouseUp(*this, e.position);
+        return;
+    }
     CanvasInteraction::handleMouseUp(*this, e);
 }
 
@@ -1352,10 +1382,12 @@ void MainComponent::mouseDoubleClick(const juce::MouseEvent& e)
 
 void MainComponent::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
-    if (sidebarOpen && e.position.x >= static_cast<float>(getWidth() - 308))
+    if (activeTab == ActiveTab::Studio && sidebarOpen && e.position.x >= static_cast<float>(getWidth() - 308))
         SidebarComponent::handleMouseWheel(*this, e, wheel);
     else if (activeTab == ActiveTab::Community)
         CommunityView::handleMouseWheel(*this, e.position, wheel.deltaY);
+    else if (activeTab == ActiveTab::Design)
+        DesignWorkbenchView::handleMouseWheel(*this, e.position, wheel.deltaY);
     else
         CanvasInteraction::handleMouseWheelMove(*this, e, wheel);
 }
@@ -1370,7 +1402,9 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
 {
     if (activeTab == ActiveTab::Community && CommunityView::handleKeyPressed(*this, key))
         return true;
-    if (sidebarOpen && SidebarComponent::handleKeyPressed(*this, key))
+    if (activeTab == ActiveTab::Design && DesignWorkbenchView::handleKeyPressed(*this, key))
+        return true;
+    if (activeTab == ActiveTab::Studio && sidebarOpen && SidebarComponent::handleKeyPressed(*this, key))
         return true;
     return CanvasInteraction::handleKeyPressed(*this, key);
 }

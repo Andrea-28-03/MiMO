@@ -862,6 +862,23 @@ void MiMOLookAndFeel::drawCommunityIcon(juce::Graphics& g, juce::Rectangle<float
     g.drawRoundedRectangle(b.getX() + 2.0f, b.getCentreY() + 1.0f, b.getWidth() - 4.0f, b.getHeight() * 0.42f, 4.0f, 1.5f);
 }
 
+void MiMOLookAndFeel::drawDesignIcon(juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour accent)
+{
+    const auto b = bounds.reduced(3.5f);
+    juce::Path tri;
+    tri.startNewSubPath(b.getX(), b.getBottom());
+    tri.lineTo(b.getX(), b.getY() + 1.0f);
+    tri.lineTo(b.getRight(), b.getBottom());
+    tri.closeSubPath();
+
+    g.setColour(accent.withAlpha(0.72f));
+    g.fillPath(tri);
+    g.setColour(fountainInk);
+    g.strokePath(tri, juce::PathStrokeType(1.5f));
+    // Matita obliqua in alto a destra
+    g.drawLine(b.getCentreX() + 1.0f, b.getCentreY() - 2.0f, b.getRight() - 1.0f, b.getY() + 1.0f, 1.8f);
+}
+
 void MiMOLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
                                        float sliderPosProportional, float rotaryStartAngle,
                                        float rotaryEndAngle, juce::Slider& slider)

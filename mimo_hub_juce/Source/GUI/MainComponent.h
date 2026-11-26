@@ -16,6 +16,7 @@
 #include "BottomDock.h"
 #include "LiveAlbumView.h"
 #include "CommunityView.h"
+#include "DesignWorkbenchView.h"
 #include "CanvasInteraction.h"
 #include "CanvasUndoManager.h"
 #include "../Devices/HardwareWorkers.h"
@@ -56,6 +57,8 @@ public:
     friend class BottomDock;
     friend class LiveAlbumView;
     friend class CommunityView;
+    friend class DesignWorkbenchView;
+    friend class DesignWorkbenchLogic;
     friend class CanvasInteraction;
     friend class CanvasContextMenu;
     friend class ShortcutsModal;
@@ -551,6 +554,8 @@ private:
     int lastObservedVst3CatalogVersion = 0;
     int lastObservedMarketplaceVersion = 0;
     CommunityViewState communityState;
+    bool creatorModeEnabled = true;
+    DesignWorkbenchState designState;
     std::unique_ptr<juce::FileChooser> settingsFolderChooser;
     std::unique_ptr<juce::FileChooser> libraryFolderChooser;
     std::unique_ptr<juce::FileChooser> luaScriptChooser;

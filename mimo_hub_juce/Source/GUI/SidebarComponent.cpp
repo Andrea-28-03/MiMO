@@ -26,7 +26,7 @@ juce::Rectangle<float> SidebarComponent::getSettingsButtonBounds(int compWidth, 
 }
 juce::Rectangle<float> SidebarComponent::getSettingsPanelBounds(int compWidth, int /*compHeight*/)
 {
-    return { static_cast<float>(compWidth - 316), 54.0f, 300.0f, 418.0f };
+    return { static_cast<float>(compWidth - 316), 54.0f, 300.0f, 456.0f };
 }
 juce::Rectangle<float> SidebarComponent::getSettingsVolumeTrackBounds(int compWidth, int compHeight)
 {
@@ -1123,12 +1123,23 @@ void SidebarComponent::paintSettingsPanel(juce::Graphics& g, MainComponent& comp
     g.setFont(juce::Font(10.8f, juce::Font::bold));
     g.drawText("Librerie & Cartelle Globali...", libMgrBtn.toNearestInt(), juce::Justification::centred);
 
+    // 7b. Toggle Modalita Creatore (4a Tab DESIGN, V4.3.1)
+    juce::Rectangle<float> creatorBtn(panel.getX() + 14.0f, panel.getY() + 372.0f, panel.getWidth() - 28.0f, 28.0f);
+    MiMOLookAndFeel::drawSketchBox(g, creatorBtn, 893,
+                                   comp.creatorModeEnabled ? MiMOLookAndFeel::familyVisual : MiMOLookAndFeel::paperCard,
+                                   comp.creatorModeEnabled ? 0.55f : 0.65f);
+    g.setColour(MiMOLookAndFeel::fountainInk);
+    g.setFont(juce::Font(10.8f, juce::Font::bold));
+    g.drawText(comp.creatorModeEnabled ? juce::String::fromUTF8("Modalit\xc3\xa0 Creatore (Tab DESIGN): ON")
+                                       : juce::String::fromUTF8("Modalit\xc3\xa0 Creatore (Tab DESIGN): OFF"),
+               creatorBtn.toNearestInt(), juce::Justification::centred);
+
     // 8. Nota di sicurezza DSP
     g.setColour(MiMOLookAndFeel::inkMuted);
     g.setFont(juce::Font(9.0f, juce::Font::plain));
     g.drawFittedText("Limitatore analogico tanh attivo. Valori > 100% amplificano i suoni deboli.",
-                     static_cast<int>(panel.getX() + 14), static_cast<int>(panel.getY() + 374),
-                     static_cast<int>(panel.getWidth() - 28), 30, juce::Justification::centred, 2);
+                     static_cast<int>(panel.getX() + 14), static_cast<int>(panel.getY() + 408),
+                     static_cast<int>(panel.getWidth() - 28), 32, juce::Justification::centred, 2);
 }
 
 // =============================================================================
@@ -1248,6 +1259,17 @@ bool SidebarComponent::handleMouseDown(MainComponent& comp, const juce::Point<fl
             {
                 comp.settingsOpen = false;
                 comp.libraryModalOpen = true;
+                comp.repaint();
+                return true;
+            }
+
+            juce::Rectangle<float> creatorBtn(panel.getX() + 14.0f, panel.getY() + 372.0f, panel.getWidth() - 28.0f, 28.0f);
+            if (creatorBtn.contains(pt))
+            {
+                comp.creatorModeEnabled = !comp.creatorModeEnabled;
+                if (!comp.creatorModeEnabled && comp.activeTab == ActiveTab::Design)
+                    comp.activeTab = ActiveTab::Studio;
+                comp.saveSettings();
                 comp.repaint();
                 return true;
             }

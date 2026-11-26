@@ -124,6 +124,7 @@ public:
     static void drawStudioIcon(juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour accent);
     static void drawLiveIcon(juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour accent);
     static void drawCommunityIcon(juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour accent);
+    static void drawDesignIcon(juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour accent);
 
     // Override standard JUCE LookAndFeel
     void drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,

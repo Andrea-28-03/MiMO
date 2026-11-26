@@ -6,11 +6,11 @@
 namespace mimo
 {
 
-juce::Rectangle<float> BottomDock::getDockTabBounds(int tabIdx, int compWidth, int compHeight)
+juce::Rectangle<float> BottomDock::getDockTabBounds(int tabIdx, int compWidth, int compHeight, int tabCount)
 {
-    const float dockW = 450.0f;
+    const float dockW = (tabCount >= 4) ? 580.0f : 450.0f;
     const float startX = (static_cast<float>(compWidth) - dockW) * 0.5f + 10.0f;
-    const float tabW = (dockW - 20.0f) / 3.0f;
+    const float tabW = (dockW - 20.0f) / static_cast<float>(std::max(1, tabCount));
     const float y = static_cast<float>(compHeight - 48);
     return { startX + static_cast<float>(tabIdx) * tabW, y, tabW - 6.0f, 34.0f };
 }
@@ -99,23 +99,25 @@ void BottomDock::paintBottomDockAndSlots(juce::Graphics& g, MainComponent& comp)
         }
     }
 
-    // 2. Dock Principale in Basso al Centro (Home/Studio, Live, Community)
-    const float dockW = 450.0f;
+    // 2. Dock Principale in Basso al Centro (Home/Studio, Live, Community[, Design])
+    const int tabCount = comp.creatorModeEnabled ? 4 : 3;
+    const float dockW = (tabCount >= 4) ? 580.0f : 450.0f;
     const juce::Rectangle<float> dockRect((static_cast<float>(w) - dockW) * 0.5f,
                                           static_cast<float>(h - 52), dockW, 42.0f);
     MiMOLookAndFeel::drawSketchBox(g, dockRect, 1010, juce::Colours::transparentBlack, 0.0f,
                                    juce::Colours::transparentBlack, 2.1f);
 
-    const char* tabLabels[3] = { "Home / Studio", "Live (Album)", "Community" };
-    const juce::Colour tabCols[3] = {
+    const char* tabLabels[4] = { "Home / Studio", "Live (Album)", "Community", "Design" };
+    const juce::Colour tabCols[4] = {
         MiMOLookAndFeel::crayonOchre,
         MiMOLookAndFeel::crayonCherry,
-        MiMOLookAndFeel::crayonCyan
+        MiMOLookAndFeel::crayonCyan,
+        MiMOLookAndFeel::familyVisual
     };
 
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < tabCount; ++i)
     {
-        const auto tb = getDockTabBounds(i, w, h);
+        const auto tb = getDockTabBounds(i, w, h, tabCount);
         const bool isActive = (static_cast<int>(comp.activeTab) == i);
         if (isActive)
             MiMOLookAndFeel::drawSketchBox(g, tb, 1020 + i, tabCols[i], 0.72f, juce::Colours::transparentBlack, 1.6f);
@@ -125,8 +127,10 @@ void BottomDock::paintBottomDockAndSlots(juce::Graphics& g, MainComponent& comp)
             MiMOLookAndFeel::drawStudioIcon(g, iconBox, tabCols[i]);
         else if (i == 1)
             MiMOLookAndFeel::drawLiveIcon(g, iconBox, tabCols[i]);
-        else
+        else if (i == 2)
             MiMOLookAndFeel::drawCommunityIcon(g, iconBox, tabCols[i]);
+        else
+            MiMOLookAndFeel::drawDesignIcon(g, iconBox, tabCols[i]);
 
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(13.5f, isActive ? juce::Font::bold : juce::Font::plain));
@@ -142,9 +146,10 @@ bool BottomDock::handleDockMouseDown(MainComponent& comp, const juce::Point<floa
     const int h = comp.getHeight();
 
     // 1. Controllo Click sul Dock di Navigazione Inferiore
-    for (int i = 0; i < 3; ++i)
+    const int tabCount = comp.creatorModeEnabled ? 4 : 3;
+    for (int i = 0; i < tabCount; ++i)
     {
-        if (getDockTabBounds(i, w, h).contains(pt))
+        if (getDockTabBounds(i, w, h, tabCount).contains(pt))
         {
             if (comp.editingSlotIndex >= 0 && i == 1)
             {

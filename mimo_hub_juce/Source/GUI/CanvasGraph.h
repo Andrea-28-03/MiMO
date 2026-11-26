@@ -26,7 +26,8 @@ enum class ActiveTab
 {
     Studio,
     Live,
-    Community
+    Community,
+    Design
 };
 
 enum class LooperState

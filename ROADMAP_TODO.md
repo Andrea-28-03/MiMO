@@ -557,7 +557,7 @@
 ### 🛠 FASE V4.3: 4ª Tab `DESIGN` (Workbench a Griglia Vincolata & Ponte AI)
 *Obiettivo: Portare la progettazione e ispezione dei moduli direttamente dentro MiMO Hub con vincoli intelligenti, automazioni e scambio diretto con Antigravity o AI esterne.*
 
-- [ ] **V4.3.1. 4ª Tab `🛠 DESIGN` & Toggle *Modalità Creatore* nelle Impostazioni** `[@HUB @LOGIC]`
+- [x] **V4.3.1. 4ª Tab `🛠 DESIGN` & Toggle *Modalità Creatore* nelle Impostazioni** `[@HUB @LOGIC]`
   - Aggiungere `ActiveTab::Design` e `Source/GUI/DesignWorkbenchView.h / .cpp` (attiva in sviluppo; nascosta di default per utenti finali e attivabile da *Impostazioni → Modalità Creatore*).
 - [ ] **V4.3.2. Workbench a 3 Colonne, Griglia `8px` (`1U–4U`) & Anteprima Multi-Vista** `[@HUB @STANDARDS]`
   - **Sinistra:** apertura di qualsiasi modulo esistente (con spiegazione di ogni controllo), creazione nuovo modulo da template di famiglia e tavolozza mattoncini.
