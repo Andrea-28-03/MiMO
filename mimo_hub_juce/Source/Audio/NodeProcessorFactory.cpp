@@ -2,6 +2,7 @@
 #include "AudioDSP.h"
 #include "Modules/Instruments/SingleSamplerVoice.h"
 #include "Modules/Instruments/SamplerSuiteVoices.h"
+#include "Modules/Effects/ParallelLibraryModules.h"
 
 namespace mimo::audio
 {
@@ -106,6 +107,12 @@ std::unique_ptr<NodeAudioProcessor> NodeProcessorFactory::createProcessorForNode
     if (id.startsWithIgnoreCase("ext-lua-"))
         return std::make_unique<dsp::LuaScriptNode>(true);
 
+    if (id.startsWithIgnoreCase("util-midi-player") || full.contains("midi groove"))
+        return std::make_unique<dsp::MidiGroovePlayerNode>();
+    if (id.startsWithIgnoreCase("fx-ir-convolver") || full.contains("ir convolver"))
+        return std::make_unique<dsp::SpaceIrConvolverNode>();
+    if (id.startsWithIgnoreCase("ins-wavetable-synth") || full.contains("wavetable morph"))
+        return std::make_unique<dsp::WavetableMorphSynthVoice>();
     if (id.startsWithIgnoreCase("ins-pad-rack") || full.contains("pad rack"))
         return std::make_unique<dsp::SamplePadRackVoice>();
     if (id.startsWithIgnoreCase("ins-beat-slicer") || full.contains("beat slicer"))

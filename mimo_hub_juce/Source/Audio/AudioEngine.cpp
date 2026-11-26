@@ -2,6 +2,7 @@
 #include "NodeProcessorFactory.h"
 #include "Modules/Instruments/SingleSamplerVoice.h"
 #include "Modules/Instruments/SamplerSuiteVoices.h"
+#include "Modules/Effects/ParallelLibraryModules.h"
 #include "SampleBufferCache.h"
 
 namespace mimo::audio
@@ -142,6 +143,16 @@ void AudioEngine::syncGraph(const std::vector<NodeGraphDescriptor>& descriptors,
                     gran->setSamplePath(d.sampleFilePath);
                     gran->setFreeze(d.granularFreeze);
                 }
+                if (auto* midiDeck = dynamic_cast<dsp::MidiGroovePlayerNode*>(existingNode->processor.get()))
+                    midiDeck->setMidiPatternPaths(d.folderSamplePaths);
+                if (auto* irConv = dynamic_cast<dsp::SpaceIrConvolverNode*>(existingNode->processor.get()))
+                {
+                    irConv->setIrPaths(d.folderSamplePaths);
+                    if (d.sampleFilePath.isNotEmpty())
+                        irConv->setActiveIrPath(d.sampleFilePath);
+                }
+                if (auto* wt = dynamic_cast<dsp::WavetableMorphSynthVoice*>(existingNode->processor.get()))
+                    wt->setWavetablePath(d.sampleFilePath);
                 if (auto* vst = dynamic_cast<dsp::Vst3BridgeProcessor*>(existingNode->processor.get()))
                 {
                     vst->setMacroCount(d.vst3MacroCount);
@@ -228,6 +239,16 @@ void AudioEngine::syncGraph(const std::vector<NodeGraphDescriptor>& descriptors,
                     gran->setSamplePath(d.sampleFilePath);
                     gran->setFreeze(d.granularFreeze);
                 }
+                if (auto* midiDeck = dynamic_cast<dsp::MidiGroovePlayerNode*>(node->processor.get()))
+                    midiDeck->setMidiPatternPaths(d.folderSamplePaths);
+                if (auto* irConv = dynamic_cast<dsp::SpaceIrConvolverNode*>(node->processor.get()))
+                {
+                    irConv->setIrPaths(d.folderSamplePaths);
+                    if (d.sampleFilePath.isNotEmpty())
+                        irConv->setActiveIrPath(d.sampleFilePath);
+                }
+                if (auto* wt = dynamic_cast<dsp::WavetableMorphSynthVoice*>(node->processor.get()))
+                    wt->setWavetablePath(d.sampleFilePath);
                 if (auto* vst = dynamic_cast<dsp::Vst3BridgeProcessor*>(node->processor.get()))
                 {
                     vst->setMacroCount(d.vst3MacroCount);

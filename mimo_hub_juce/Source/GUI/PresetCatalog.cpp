@@ -151,6 +151,10 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         "Sintesi granulare 3D (Posizione, Densita, Grano, Freeze)", juce::Colour(0xFFEA7461), false, false, {}
     });
     instrumentCatalog.push_back({
+        "ins-wavetable-synth", "Sampler & Audio", "Wavetable Morph Synth", "MiMO Wavetable",
+        "Synth polifonico wavetable .wav con Morph & Scope Lock", juce::Colour(0xFFE05A47), false, false, {}
+    });
+    instrumentCatalog.push_back({
         "ins-felt-piano", "Sintesi Fisica & Drum DSP", "Warm Felt Piano", "Faust",
         "Pianoforte Verticale Intimo con Smorzamento in Feltro", colInstKeys.darker(0.06f), false, false,
         { { "b0", "Stadio Uscita", "Controlla il livello d'uscita principale del pianoforte", colInstKeys, false, { 260.0f, 150.0f },
@@ -344,6 +348,11 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         addLuaDir(mimo::data::CommunityMarketplace::getCommunityPacksDirectory().getChildFile("scripts"), "Pack Locale .lua", luaIdx);
     }
 
+    utilityCatalog.push_back({
+        "util-midi-player", "Sequencer & Ritmo", "MIDI Groove & Chord Player", "MiMO MIDI Deck",
+        "Sfoglia pattern .mid, Scope Lock & rotella Pattern sync BPM", juce::Colour(0xFFEAB308), false, false, {}
+    });
+
     effectCatalog.clear();
 
     // Effetti Audio: gamma coerente Viola / Indaco / Lavanda (zero verdi/rossi/blu input)
@@ -518,6 +527,18 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
                 { "fb",   "Feedback", 0.0f, 95.0f, 45.0f, 45.0f, " %", true } } }
         };
         effectCatalog.push_back(delay);
+    }
+
+    {
+        CatalogItem ir;
+        ir.id = "fx-ir-convolver";
+        ir.category = "Spazio & Modulazione";
+        ir.name = "Space / IR Convolver";
+        ir.engine = "JUCE Convolution";
+        ir.hint = "Riverbero a convoluzione su cartelle IR .wav + Scope Lock";
+        ir.colour = colFxReverb;
+        ir.isEffect = true;
+        effectCatalog.push_back(ir);
     }
 
     {

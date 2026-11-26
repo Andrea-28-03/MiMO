@@ -4,6 +4,7 @@
 #include "CanvasStage14Modules.h"
 #include "SamplerModuleUi.h"
 #include "SamplerRackUi.h"
+#include "LibraryDeckUi.h"
 #include "PluginBridgeUi.h"
 #include "ScriptNodeUi.h"
 #include "MainComponent.h"
@@ -99,6 +100,11 @@ void CanvasRenderer::paintCanvasNode(juce::Graphics& g, MainComponent& comp, con
     else if (SamplerRackUi::isHandledId(node.id))
     {
         SamplerRackUi::paintIfHandled(g, comp, node, box, seed, isNodeSelected, glow);
+        return;
+    }
+    else if (LibraryDeckUi::isHandledId(node.id))
+    {
+        LibraryDeckUi::paintIfHandled(g, comp, node, box, seed, isNodeSelected, glow);
         return;
     }
     else if (node.id.startsWith("buddy-chord"))

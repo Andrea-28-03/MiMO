@@ -584,7 +584,7 @@
   - `Sample Pad Rack`: 4–8 pad drag-and-drop con volume, pitch e ingressi `◆` per il Modulo Piezo P1.
   - `Beat Slicer`: taglio automatico transienti in 4–16 fette sincronizzate al BPM (`■`) + `● REC`.
   - `Granular Cloud`: sintesi granulare 3D (`Posizione`, `Densità`, `Dimensione Grano`, `Freeze` + `● REC`) nativa per Modulo Occhio.
-- [ ] **V4.4.5. Moduli Paralleli a Libreria (`MIDI Groove & Chord Player`, `Space / IR Convolver`, `Wavetable Morph Synth`)** `[@AUDIO @LOGIC @HUB]`
+- [x] **V4.4.5. Moduli Paralleli a Libreria (`MIDI Groove & Chord Player`, `Space / IR Convolver`, `Wavetable Morph Synth`)** `[@AUDIO @LOGIC @HUB]`
   - Applicare la stessa ergonomia *Cartella + Tendina + Rotella con Scope Lock* a pattern `.mid` (🟡 Tempo & Buddy), *Impulse Response* `.wav` via `juce::dsp::Convolution` (🟣 Effetti) e wavetable `.wav` (🔴 Strumenti).
 
 ---

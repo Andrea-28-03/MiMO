@@ -123,6 +123,9 @@ float CanvasGeometry::getNodeCalculatedHeight(const CanvasNode& node)
         return 242.0f;
     if (node.id.startsWithIgnoreCase("ins-granular-cloud"))
         return 246.0f;
+    if (node.id.startsWithIgnoreCase("util-midi-player") || node.id.startsWithIgnoreCase("fx-ir-convolver")
+        || node.id.startsWithIgnoreCase("ins-wavetable-synth"))
+        return 236.0f;
 
     if (node.id == "hw-drum")
     {
@@ -197,11 +200,12 @@ std::vector<KnobHit> CanvasGeometry::collectCanvasKnobs(const std::vector<Canvas
             if (!node.directParams.empty())
             {
                 const bool isVst3Fx = CanvasGraphHelper::isVst3NodeId(node.id);
+                const bool isIrDeck = node.id.startsWithIgnoreCase("fx-ir-convolver");
                 const int count = static_cast<int>(node.directParams.size());
-                const float marginL = isVst3Fx ? 34.0f : 10.0f;
-                const float marginR = isVst3Fx ? 12.0f : 10.0f;
+                const float marginL = isVst3Fx ? 34.0f : (isIrDeck ? 14.0f : 10.0f);
+                const float marginR = isVst3Fx ? 12.0f : (isIrDeck ? 14.0f : 10.0f);
                 const float slotW = (node.size.x - marginL - marginR) / static_cast<float>(count);
-                const float ky = isVst3Fx ? (node.pos.y + 72.0f) : (node.pos.y + 62.0f);
+                const float ky = isIrDeck ? (node.pos.y + 126.0f) : (isVst3Fx ? (node.pos.y + 72.0f) : (node.pos.y + 62.0f));
                 for (int i = 0; i < count; ++i)
                 {
                     const float kx = node.pos.x + marginL + static_cast<float>(i) * slotW;
@@ -284,13 +288,18 @@ std::vector<KnobHit> CanvasGeometry::collectCanvasKnobs(const std::vector<Canvas
             if (CanvasStage14Modules::collectKnobs(node, list))
                 continue;
             if (node.id.startsWithIgnoreCase("ins-single-sampler") || node.id.startsWithIgnoreCase("ins-folder-sampler")
-                || node.id.startsWithIgnoreCase("ins-beat-slicer") || node.id.startsWithIgnoreCase("ins-granular-cloud"))
+                || node.id.startsWithIgnoreCase("ins-beat-slicer") || node.id.startsWithIgnoreCase("ins-granular-cloud")
+                || node.id.startsWithIgnoreCase("util-midi-player") || node.id.startsWithIgnoreCase("ins-wavetable-synth"))
             {
                 const int count = static_cast<int>(node.directParams.size());
                 const float marginL = 14.0f;
                 const float marginR = 14.0f;
                 const float slotW = (node.size.x - marginL - marginR) / static_cast<float>(std::max(1, count));
-                const float ky = node.id.startsWithIgnoreCase("ins-folder-sampler") ? (node.pos.y + 144.0f) : (node.pos.y + 136.0f);
+                const float ky = node.id.startsWithIgnoreCase("ins-folder-sampler")
+                    ? (node.pos.y + 144.0f)
+                    : ((node.id.startsWithIgnoreCase("util-midi-player") || node.id.startsWithIgnoreCase("ins-wavetable-synth"))
+                        ? (node.pos.y + 126.0f)
+                        : (node.pos.y + 136.0f));
                 for (int i = 0; i < count; ++i)
                     list.push_back({ node.id, "direct", node.directParams[static_cast<size_t>(i)].key,
                                      { node.pos.x + marginL + static_cast<float>(i) * slotW, ky, slotW, 92.0f } });
@@ -1384,6 +1393,15 @@ CanvasNode CanvasGraphHelper::createFxNodeFromCatalog(const CatalogItem& fx, juc
         };
         node.size = { 420.0f, 214.0f };
     }
+    else if (fx.id.startsWithIgnoreCase("fx-ir-convolver"))
+    {
+        node.directParams = {
+            { "vol",    "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true },
+            { "ir_idx", "IR",     0.0f, 1.0f, 0.0f, 0.0f, "", true },
+            { "mix",    "Mix",    0.0f, 1.0f, 0.35f, 0.35f, "", true }
+        };
+        node.size = { 296.0f, 236.0f };
+    }
     else
     {
         const int numKnobs = std::max(1, static_cast<int>(node.directParams.size()));
@@ -1435,6 +1453,42 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
             { "cc2", "Macro CC 2", 0.0f, 1.0f, 0.5f, 0.5f, " %", true },
             { "cc3", "Macro CC 3", 0.0f, 1.0f, 0.5f, 0.5f, " %", true },
             { "cc4", "Macro CC 4", 0.0f, 1.0f, 0.5f, 0.5f, " %", true }
+        };
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("util-midi-player"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name.isNotEmpty() ? item.name : "MIDI Groove & Chord Player";
+        node.subtitle = "Tempo & Buddy";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 296.0f, 236.0f };
+        node.crayonColour = item.colour.isTransparent() ? MiMOLookAndFeel::familyTempo : item.colour;
+        node.hasInstrument = false;
+        node.directParams = {
+            { "pattern_idx", "Pattern", 0.0f, 1.0f, 0.0f, 0.0f, "", true },
+            { "bpm",         "BPM",    30.0f, 300.0f, 120.0f, 120.0f, " BPM", true }
+        };
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("ins-wavetable-synth"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name.isNotEmpty() ? item.name : "Wavetable Morph Synth";
+        node.subtitle = "Sampler & Audio";
+        node.instrumentName = node.label;
+        node.instrumentEngine = "MiMO Wavetable";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 296.0f, 236.0f };
+        node.crayonColour = item.colour.isTransparent() ? MiMOLookAndFeel::crayonPeach : item.colour;
+        node.hasInstrument = true;
+        node.directParams = {
+            { "vol",    "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "",    true },
+            { "morph",  "Morph",  0.0f, 1.0f, 0.25f, 0.25f, "",  true },
+            { "cutoff", "Cutoff", 120.0f, 12000.0f, 6500.0f, 6500.0f, " Hz", true },
+            { "decay",  "Decay",  0.04f, 4.0f, 0.9f, 0.9f, " s", true }
         };
         return node;
     }
