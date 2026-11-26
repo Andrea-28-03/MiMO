@@ -1277,7 +1277,8 @@ bool applyMimoModIfRegistered(CanvasNode& node, const juce::String& catalogId)
     node.label = manifest.name;
     if (manifest.summary.isNotEmpty())
         node.subtitle = manifest.summary;
-    node.crayonColour = MiMOLookAndFeel::familyColour(manifest.family);
+    if (node.crayonColour.isTransparent())
+        node.crayonColour = MiMOLookAndFeel::familyColour(manifest.family);
     node.directParams.clear();
     for (const auto& ps : manifest.parameters)
     {

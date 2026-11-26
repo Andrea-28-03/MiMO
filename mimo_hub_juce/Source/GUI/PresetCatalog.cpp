@@ -16,27 +16,27 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
     auto& soundBank = mimo::dsp::MiMOSoundBank::instance();
     soundBank.rescanIfNeeded();
 
-    // V4.1.2: Strumenti -> Famiglia Corallo / Rosso Caldo (#E05A47 / #F27464)
-    const juce::Colour colInstDrum   = MiMOLookAndFeel::familyInstrument.darker(0.14f);
-    const juce::Colour colInstKeys   = MiMOLookAndFeel::familyInstrument.darker(0.05f);
-    const juce::Colour colInstSynth  = MiMOLookAndFeel::familyInstrument;
-    const juce::Colour colInstPhys   = MiMOLookAndFeel::familyInstrument.brighter(0.10f);
+    // Strumenti: palette materica per distinguere a colpo d'occhio tastiere, legni, fiati, archi, synth e drum
+    const juce::Colour colInstDrum   = juce::Colour(0xFFB8433E); // Terracotta Profondo (Drum Set)
+    const juce::Colour colInstKeys   = juce::Colour(0xFFC95A42); // Rame Caldo (Piano & Keys)
+    const juce::Colour colInstSynth  = juce::Colour(0xFFD67248); // Ambra Rame (Synth Lead)
+    const juce::Colour colInstPhys   = juce::Colour(0xFFE08A54); // Pesca Terracotta (Modelli Fisici)
 
     static const std::array<uint32_t, 14> kCategoryColours = {
-        0xFFE05A47u, // 01 Piano (Corallo Base)
-        0xFFE56754u, // 02 Electric Keys
-        0xFFEA7461u, // 03 Mallets & Bells
-        0xFFD9513Eu, // 04 Organ & Reed
-        0xFFE46B58u, // 05 Guitars & Harp
-        0xFFC84636u, // 06 Bass
-        0xFFED7C6Bu, // 07 Strings & Choir
-        0xFFDF5C4Au, // 08 Brass & Winds
-        0xFFE66F5Du, // 09 World & Ethnic
-        0xFFF27464u, // 10 Synth Leads
-        0xFFEB8173u, // 11 Synth Pads
-        0xFFB8433Eu, // 12 Drums & Percussion
-        0xFFD45242u, // 13 Experimental Acoustic
-        0xFFC94A3Cu  // 14 Experimental Synth
+        0xFFC95A42u, // 01 Piano (Rame Caldo)
+        0xFFD9823Bu, // 02 Electric Keys (Ambra Arancio)
+        0xFFE39B4Du, // 03 Mallets & Bells (Miele Dorato)
+        0xFFD66B3Du, // 04 Organ & Reed (Corallo Bruciato)
+        0xFFCC854Au, // 05 Guitars & Harp (Legno Caldo)
+        0xFF8E63A6u, // 06 Bass (Prugna Profonda)
+        0xFF5D89B3u, // 07 Strings & Choir (Blu Acciaio)
+        0xFFD68D3Cu, // 08 Brass & Winds (Ottone Dorato)
+        0xFF6BA37Au, // 09 World & Ethnic (Salvia Etnica)
+        0xFFD67248u, // 10 Synth Leads (Arancio Synth)
+        0xFF7B76C4u, // 11 Synth Pads (Lavanda Elettrica)
+        0xFFB8433Eu, // 12 Drums & Percussion (Rosso Mattone)
+        0xFFC77B58u, // 13 Experimental Acoustic (Sabbia Rame)
+        0xFFBF5294u  // 14 Experimental Synth (Magenta Acido)
     };
 
     const int totalBankPresets = juce::jmax(200, soundBank.getTotalPresetCount());
@@ -47,10 +47,10 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
     // 0. Modulo Universale ALL SOUND BANK: racchiude tutte le 14 categorie con doppia manopola Categoria + Strumento
     instrumentCatalog.push_back({
         "ins-bank-all",
-        "BANCO UNIVERSALE",
+        "Banco Universale",
         "ALL SOUND BANK (" + juce::String(totalBankPresets) + " Suoni)",
         "MiMO Universal SF2",
-        "Tutte le " + juce::String(totalBankCats) + " Categorie • Manopole Categoria & Strumento Modulabili",
+        "Tutte le " + juce::String(totalBankCats) + juce::String::fromUTF8(" Categorie \xe2\x80\xa2 Manopole Categoria & Strumento Modulabili"),
         juce::Colour(0xFF3E689A),
         false,
         false,
@@ -64,14 +64,14 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         for (const auto& cat : bankCats)
         {
             const uint32_t hexCol = kCategoryColours[static_cast<size_t>(juce::jlimit(0, 13, cat.id - 1))];
-            const juce::String folder = (cat.id >= 13) ? "SPERIMENTALI (SF2)" : "CATEGORIE SONORE (SF2)";
+            const juce::String folder = (cat.id >= 13) ? "Sperimentali (SF2)" : "Categorie Sonore (SF2)";
             const int cnt = static_cast<int>(cat.presets.size());
             instrumentCatalog.push_back({
                 cat.catalogId,
                 folder,
                 cat.name + " (" + juce::String(cnt) + ")",
                 "MiMO SF2",
-                cat.subtitle + " • Solo suoni interni + Manopola Strumento",
+                cat.subtitle + juce::String::fromUTF8(" \xe2\x80\xa2 Solo suoni interni + Manopola Strumento"),
                 juce::Colour(hexCol),
                 false,
                 false,
@@ -83,20 +83,20 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
     {
         struct FallbackCat { const char* id; const char* folder; const char* name; const char* sub; };
         static const FallbackCat kFallback[] = {
-            { "ins-cat-01", "CATEGORIE SONORE (SF2)", "Piano & Gran Coda",       "Steinway B, Kawai, Osiris, Upright" },
-            { "ins-cat-02", "CATEGORIE SONORE (SF2)", "Tastiere Elettriche & FM",  "Rhodes, Clavicembalo, TX81Z FM, Clavi" },
-            { "ins-cat-03", "CATEGORIE SONORE (SF2)", "Mallet, Campane & Glass",   "Marimba, Vibrafono, Hang, Wine Glasses" },
-            { "ins-cat-04", "CATEGORIE SONORE (SF2)", "Organi, Fisarmoniche & Harm.", "Organo a Canne, Drawbar, Fisarmonica" },
-            { "ins-cat-05", "CATEGORIE SONORE (SF2)", "Chitarre, Arpa & Pizzicati", "Classica, Elettrica, Arpa, Ukulele" },
-            { "ins-cat-06", "CATEGORIE SONORE (SF2)", "Bassi Acustici & Synth",    "Contrabbasso, Fingered, TX81Z, Growly" },
-            { "ins-cat-07", "CATEGORIE SONORE (SF2)", "Archi Orchestra & Cori",    "Violino, Violoncello, Ensemble, Coro" },
-            { "ins-cat-08", "CATEGORIE SONORE (SF2)", "Fiati, Ottoni & Legni",     "Sax, Tromba, Corno, Flauti Barocchi" },
-            { "ins-cat-09", "CATEGORIE SONORE (SF2)", "Strumenti del Mondo & Etnici", "Erhu, Kalimba, Mbira, Sitar, Balafon" },
-            { "ins-cat-10", "CATEGORIE SONORE (SF2)", "Synth Lead & Solisti",      "Square, Saw, Cowsynth, Polysynth" },
-            { "ins-cat-11", "CATEGORIE SONORE (SF2)", "Synth Pad & Atmosfere",     "Sweep, Crystal, Bowed Glass, Space" },
-            { "ins-cat-12", "CATEGORIE SONORE (SF2)", "Batterie & Percussioni",    "Kit Studio, TR-808, Brush, Cajon, Timpani" },
-            { "ins-cat-13", "SPERIMENTALI (SF2)",     "Sperimentali Acustici",    "Piano Preparato, Vibrafono ad Arco, Incudine" },
-            { "ins-cat-14", "SPERIMENTALI (SF2)",     "Sperimentali Synth & Glitch", "Cyborg Noise, Glitch, Squidotron, SFX" }
+            { "ins-cat-01", "Categorie Sonore (SF2)", "Piano & Gran Coda",       "Steinway B, Kawai, Osiris, Upright" },
+            { "ins-cat-02", "Categorie Sonore (SF2)", "Tastiere Elettriche & FM",  "Rhodes, Clavicembalo, TX81Z FM, Clavi" },
+            { "ins-cat-03", "Categorie Sonore (SF2)", "Mallet, Campane & Glass",   "Marimba, Vibrafono, Hang, Wine Glasses" },
+            { "ins-cat-04", "Categorie Sonore (SF2)", "Organi, Fisarmoniche & Harm.", "Organo a Canne, Drawbar, Fisarmonica" },
+            { "ins-cat-05", "Categorie Sonore (SF2)", "Chitarre, Arpa & Pizzicati", "Classica, Elettrica, Arpa, Ukulele" },
+            { "ins-cat-06", "Categorie Sonore (SF2)", "Bassi Acustici & Synth",    "Contrabbasso, Fingered, TX81Z, Growly" },
+            { "ins-cat-07", "Categorie Sonore (SF2)", "Archi Orchestra & Cori",    "Violino, Violoncello, Ensemble, Coro" },
+            { "ins-cat-08", "Categorie Sonore (SF2)", "Fiati, Ottoni & Legni",     "Sax, Tromba, Corno, Flauti Barocchi" },
+            { "ins-cat-09", "Categorie Sonore (SF2)", "Strumenti del Mondo & Etnici", "Erhu, Kalimba, Mbira, Sitar, Balafon" },
+            { "ins-cat-10", "Categorie Sonore (SF2)", "Synth Lead & Solisti",      "Square, Saw, Cowsynth, Polysynth" },
+            { "ins-cat-11", "Categorie Sonore (SF2)", "Synth Pad & Atmosfere",     "Sweep, Crystal, Bowed Glass, Space" },
+            { "ins-cat-12", "Categorie Sonore (SF2)", "Batterie & Percussioni",    "Kit Studio, TR-808, Brush, Cajon, Timpani" },
+            { "ins-cat-13", "Sperimentali (SF2)",     "Sperimentali Acustici",    "Piano Preparato, Vibrafono ad Arco, Incudine" },
+            { "ins-cat-14", "Sperimentali (SF2)",     "Sperimentali Synth & Glitch", "Cyborg Noise, Glitch, Squidotron, SFX" }
         };
         for (int i = 0; i < 14; ++i)
         {
@@ -109,7 +109,7 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
 
     // Sintesi Fisica & Drum DSP Legacy (Faust / DaisySP)
     instrumentCatalog.push_back({
-        "ins-felt-piano", "SINTESI FISICA & DRUM DSP", "Warm Felt Piano", "Faust",
+        "ins-felt-piano", "Sintesi Fisica & Drum DSP", "Warm Felt Piano", "Faust",
         "Pianoforte Verticale Intimo con Smorzamento in Feltro", colInstKeys.darker(0.06f), false, false,
         { { "b0", "Stadio Uscita", "Controlla il livello d'uscita principale del pianoforte", colInstKeys, false, { 260.0f, 150.0f },
             { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } },
@@ -118,7 +118,7 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
               { "decay",  "Decay",  0.08f, 4.2f, 1.35f, 1.35f, " s", true } } } }
     });
     instrumentCatalog.push_back({
-        "ins-synth-va", "SINTESI FISICA & DRUM DSP", "PolyBLEP Analog Synth", "Faust",
+        "ins-synth-va", "Sintesi Fisica & Drum DSP", "PolyBLEP Analog Synth", "Faust",
         "Sintetizzatore Sottrattivo Dual-Oscillator Lead & Bass", colInstSynth.darker(0.06f), false, false,
         { { "b0", "Inviluppo ADSR & VCA", "Controlla il Volume principale e la durata della nota", colInstSynth, false, { 260.0f, 150.0f },
             { { "vol",   "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true },
@@ -128,7 +128,7 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
               { "res",    "Risonanza", 0.1f, 10.0f, 1.4f, 1.4f, "", true } } } }
     });
     instrumentCatalog.push_back({
-        "ins-theremin-3d", "SINTESI FISICA & DRUM DSP", "Spatial Theremin 3D", "Faust",
+        "ins-theremin-3d", "Sintesi Fisica & Drum DSP", "Spatial Theremin 3D", "Faust",
         "Sintetizzatore Espressivo Vettoriale 3D con Glide", colInstSynth.brighter(0.08f), false, false,
         { { "b0", "Antenna Volume", "Regola l'ampiezza continua del segnale d'uscita", colInstSynth, false, { 260.0f, 150.0f },
             { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } },
@@ -137,7 +137,7 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
               { "decay", "Glide", 0.01f, 0.2f, 0.045f, 0.045f, " s", true } } } }
     });
     instrumentCatalog.push_back({
-        "ins-karplus-pluck", "SINTESI FISICA & DRUM DSP", "Kalimba & Acoustic Pluck", "Faust",
+        "ins-karplus-pluck", "Sintesi Fisica & Drum DSP", "Kalimba & Acoustic Pluck", "Faust",
         "Risuonatore a Guida d'Onda Karplus-Strong & Corde Pizzicate", colInstPhys, false, false,
         { { "b0", "Cassa Armonica & Vol", "Amplifica la risonanza acustica del corpo", colInstPhys, false, { 260.0f, 150.0f },
             { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } },
@@ -146,7 +146,7 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
               { "cutoff", "Brilliance", 200.0f, 12000.0f, 4500.0f, 4500.0f, " Hz", true } } } }
     });
     instrumentCatalog.push_back({
-        "ins-drum-analog", "SINTESI FISICA & DRUM DSP", "Kit Percussioni Analogico", "Faust",
+        "ins-drum-analog", "Sintesi Fisica & Drum DSP", "Kit Percussioni Analogico", "Faust",
         "5 Voci Discrete + Tendina Voci Singole (808, Snare, Hat...)", colInstDrum, false, false,
         { { "b0", "Stadio Uscita & Drive", "Genera guadagno master e saturazione valvolare calda", colInstDrum, false, { 260.0f, 150.0f },
             { { "vol",   "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true },
@@ -156,7 +156,7 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
               { "decay", "Decay", 0.25f, 2.5f, 1.0f, 1.0f, " x", true } } } }
     });
     instrumentCatalog.push_back({
-        "ins-daisy-drum", "SINTESI FISICA & DRUM DSP", "Daisy DSP Percussion", "DaisySP",
+        "ins-daisy-drum", "Sintesi Fisica & Drum DSP", "Daisy DSP Percussion", "DaisySP",
         "Plaits Physical Modeling Drum Voice (Kick, Snare, HiHat)", colInstDrum.brighter(0.06f), false, false,
         { { "b0", "Stadio Uscita", "Controlla il volume d'uscita principale", colInstDrum, false, { 260.0f, 150.0f },
             { { "vol",   "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true } } },
@@ -170,7 +170,7 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         auto& hostMgr = mimo::dsp::PluginHostManager::instance();
         const juce::Colour colVstInst(0xFF4C72B0);
         instrumentCatalog.push_back({
-            "ext-vst3-inst", "PLUGIN ESTERNI (VST3)", "VST3 Instrument Bridge", "VST3 Bridge",
+            "ext-vst3-inst", "Plugin Esterni (VST3)", "VST3 Instrument Bridge", "VST3 Bridge",
             "Carica synth/sampler .vst3 esterni con 4-8 Macro CV e GUI originale", colVstInst, false, false, {}
         });
         const auto extInsts = hostMgr.getKnownInstruments();
@@ -179,22 +179,22 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
             const auto& d = extInsts[i];
             instrumentCatalog.push_back({
                 "ext-vst3-inst-" + juce::String(static_cast<int>(i) + 1),
-                "PLUGIN ESTERNI (VST3)",
+                "Plugin Esterni (VST3)",
                 d.name,
                 "VST3 (" + d.vendor + ")",
-                "Strumento VST3 esterno • " + d.version,
+                juce::String::fromUTF8("Strumento VST3 esterno \xe2\x80\xa2 ") + d.version,
                 colVstInst.brighter(0.10f),
                 false, false, {}, {}, d.identifier, d.fileOrIdentifier
             });
         }
     }
 
-    // V4.1.2: Tempo & Buddy -> Ocra/Ambra (#D99B26 / #F4B942) | Mix & Uscita -> Smeraldo (#2E9E6B / #4ADE80)
-    const juce::Colour colUtilMix   = MiMOLookAndFeel::familyMix;
-    const juce::Colour colUtilLoop  = MiMOLookAndFeel::familyMix.darker(0.08f);
-    const juce::Colour colUtilSeq   = MiMOLookAndFeel::familyTempo;
-    const juce::Colour colUtilHarm  = MiMOLookAndFeel::familyTempo.brighter(0.10f);
-    const juce::Colour colUtilLfo   = MiMOLookAndFeel::familyTempo.darker(0.08f);
+    // Buddy / Sequencer / Armonia / Mix: codifica cromatica ragionata per ruolo operativo
+    const juce::Colour colUtilMix   = MiMOLookAndFeel::familyMix;            // Smeraldo (Mixer & Tracce)
+    const juce::Colour colUtilLoop  = juce::Colour(0xFF3C8C73);              // Salvia Nastro (Looper)
+    const juce::Colour colUtilSeq   = juce::Colour(0xFFD97724);              // Arancio Ritmico (Sequencer & Clock)
+    const juce::Colour colUtilHarm  = juce::Colour(0xFFCA8A04);              // Oro Caldo (Armonia & Scale)
+    const juce::Colour colUtilLfo   = juce::Colour(0xFFC2723B);              // Rame Modulazione (LFO / Env Follower)
 
     utilityCatalog = {
         { "buddy-bpm",                  "Buddy Companion",       "Buddy Master BPM",              "DSP",     "Controllo Tempo BPM con Potenziometro, Schermo LCD e Frecce", MiMOLookAndFeel::crayonOchre, false, false,
@@ -217,7 +217,7 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         { "buddy-number",               "Buddy Math & CV",       "Buddy Numero (Costante CV)",   "Math",    "Generatore numerico CV di precisione (manopola, tastiera e frecce +/-)", MiMOLookAndFeel::crayonCyan, false, false,
           { { "b0", "Valore Numerico CV", "Regola con la manopola, digita da tastiera o usa le frecce", MiMOLookAndFeel::crayonCyan, false, { 200.0f, 193.0f },
               { { "val", "VAL", 0.0f, 1.0f, 0.5f, 0.5f, "", true } } } }, "Buddy Companion" },
-        { "buddy-grids",                "Buddy Companion",       "Grids Topographic Drummer",     "Mutable", juce::CharPointer_UTF8("Pattern Drum Organico 2D con X/Y, Densità e Caos (BD/SD/HH)"), colUtilSeq.darker(0.08f), false, false,
+        { "buddy-grids",                "Buddy Companion",       "Grids Topographic Drummer",     "Mutable", juce::CharPointer_UTF8("Pattern Drum Organico 2D con X/Y, Densità e Caos (BD/SD/HH)"), juce::Colour(0xFFC88B4B), false, false,
           { { "b0", "Stadio Uscita & BPM", "Regola il volume master e il tempo BPM", colUtilSeq, false, { 250.0f, 150.0f },
               { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true },
                 { "bpm", "BPM", 40.0f, 240.0f, 120.0f, 120.0f, "", true } } },
@@ -239,7 +239,7 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
                 { "scale",  "Scala",   0.0f, 4.0f, 3.0f, 3.0f, "", true },
                 { "timbre", "Timbro",  0.0f, 100.0f, 45.0f, 45.0f, " %", true },
                 { "decay",  "Decay",   10.0f, 100.0f, 50.0f, 50.0f, " %", true } } } }, "Buddy Companion" },
-        { "buddy-stochas",              "Buddy Companion",       "Stochas Polyrhythmic Sequencer","Surge",   "Sequencer Probabilistico con Step Indipendenti e Swing",      colUtilSeq.brighter(0.04f), false, false,
+        { "buddy-stochas",              "Buddy Companion",       "Stochas Polyrhythmic Sequencer","Surge",   "Sequencer Probabilistico con Step Indipendenti e Swing",      juce::Colour(0xFFD99B26), false, false,
           { { "b0", "Stadio Uscita & BPM", juce::CharPointer_UTF8("Controlla il volume d'uscita e la velocità di riproduzione"), colUtilSeq, false, { 250.0f, 150.0f },
               { { "vol", "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "", true },
                 { "bpm", "BPM", 40.0f, 240.0f, 120.0f, 120.0f, "", true } } },
@@ -269,11 +269,11 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         { "util-clocked-master",        "Sequencer & Ritmo",     "Clock Divider (3 Canali)",      "DSP",     "Divisore Clock Sample-Accurate a 3 Uscite, Swing & Tap",     MiMOLookAndFeel::crayonOchre, false, false, {}, "Sequencer & Ritmo" },
         { "mod-env-follower",           "Modulatori CV",         "Dynamic Envelope Follower",     "DSP",     "Estrattore d'Inviluppo Dinamico Audio-to-CV (Peak & RMS)",   colUtilLfo.brighter(0.08f),  false, false, {}, "Armonia & Modulatori" },
         { "mod-lfo-poly",               "Modulatori CV",         "LFO Multi-Onda",                "DSP",     "Oscillatore LFO Multi-Forma d'Onda (Sin, Tri, Saw, S&H)",    colUtilLfo,   false, false, {}, "Armonia & Modulatori" },
-        { "util-phrase-director",       "Composizione & Tracce", "Phrase-Seq Song Director",      "DSP",     "Regia Struttura Brano a Blocchi con Cambio Scene Automatico",colUtilSeq,  false, false, {}, "Tracce & Canzone" },
+        { "util-phrase-director",       "Composizione & Tracce", "Phrase-Seq Song Director",      "DSP",     "Regia Struttura Brano a Blocchi con Cambio Scene Automatico", colUtilMix.brighter(0.06f), false, false, {}, "Tracce & Canzone" },
         { "node-song-mixer",            "Composizione & Tracce", "Song Part Mixer",               "DSP",     "Mixer Multi-Traccia con Espansione Sezioni [+] [-]",         colUtilMix, false, false, {}, "Tracce & Canzone" },
         { "track-node",                 "Composizione & Tracce", "Traccia Canzone / Pattern",     "DSP",     "Hub Strumenti Rinominabile con Sequencer 8-Step Integrato",   colUtilMix.darker(0.06f), false, false, {}, "Tracce & Canzone" },
         { "ut-looper-tape",             "Looper & Performance",  "Analog Tape Looper",            "DSP",     "Registratore Magnetico a Bobine Rotanti (Rec/Play/Dub/Rev)", colUtilLoop,  false, false, {}, "Tracce & Canzone" },
-        { "ext-lua-script",             "Scripting Lua (MIT)",   "Lua 5.4 Sandbox Node",          "Lua",   "Carica o scrivi script Lua real-time per Trigger, MIDI e CV", MiMOLookAndFeel::crayonOchre, false, false, {}, "Moduli Community (Lua)" }
+        { "ext-lua-script",             "Scripting Lua (MIT)",   "Lua 5.4 Sandbox Node",          "Lua",   "Carica o scrivi script Lua real-time per Trigger, MIDI e CV", juce::Colour(0xFF8C583A), false, false, {}, "Moduli Community (Lua)" }
     };
 
     // Popolamento automatico script .lua della Community (bundled + cartella CommunityPacks/scripts)
@@ -292,7 +292,7 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
                     sName,
                     "Lua 5.4 (" + (sMode.isNotEmpty() ? sMode : "custom") + ")",
                     (sAuthor.isNotEmpty() ? (sAuthor + " • ") : "") + tag,
-                    MiMOLookAndFeel::crayonOchre.brighter(0.08f),
+                    juce::Colour(0xFFA06B49),
                     false, false, {}, "Moduli Community (Lua)", {}, {}, f.getFullPathName()
                 });
             }
@@ -304,14 +304,14 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
 
     effectCatalog.clear();
 
-    // V4.1.2: Effetti Audio -> Famiglia Viola / Indaco (#8B5CF6 / #A78BFA)
+    // Effetti Audio: tinte distinte per tipologia DSP (Filtri Teal/Petrolio, Drive Berry, Glitch Viola, Spazio Indaco/Lavanda)
     // Volume è SEMPRE la prima manopola esposta a sinistra!
-    const juce::Colour colFxFilterDark = MiMOLookAndFeel::familyEffect.darker(0.16f); // Indaco Profondo (Filtri)
-    const juce::Colour colFxFilterMid  = MiMOLookAndFeel::familyEffect.darker(0.08f); // Viola Intenso (Ladder Filter)
-    const juce::Colour colFxDrive      = MiMOLookAndFeel::familyEffect;               // Viola Base (Dynamics & Drive)
-    const juce::Colour colFxMod        = MiMOLookAndFeel::familyEffect.brighter(0.08f); // Viola Chiaro (Modulation)
-    const juce::Colour colFxSpace      = MiMOLookAndFeel::familyEffect.brighter(0.15f); // Lavanda (Time & Space Delay)
-    const juce::Colour colFxReverb     = MiMOLookAndFeel::familyEffect.brighter(0.22f); // Lilla Etereo (FDN Reverb)
+    const juce::Colour colFxFilterDark = juce::Colour(0xFF2D7A6E); // Verde Petrolio Profondo (Filtri)
+    const juce::Colour colFxFilterMid  = juce::Colour(0xFF3E8E7E); // Verde Salvia Intenso (Ladder / Formant)
+    const juce::Colour colFxDrive      = juce::Colour(0xFFA64B75); // Berry / Prugna (Dinamica & Saturazione)
+    const juce::Colour colFxMod        = juce::Colour(0xFF5375C8); // Blu Indaco (Pitch / Chorus / Phaser)
+    const juce::Colour colFxSpace      = juce::Colour(0xFF5E88B8); // Blu Lavanda (Delay & Glitch)
+    const juce::Colour colFxReverb     = juce::Colour(0xFF7B76C4); // Lilla Spaziale (FDN Reverb)
 
     {
         CatalogItem filtro;
@@ -404,7 +404,7 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         at.name = "Vocal Auto-Pitch Correction";
         at.engine = "DSP";
         at.hint = "Real-Time Autotalent Scale Quantization & Hard-Tune";
-        at.colour = colFxMod.darker(0.05f);
+        at.colour = juce::Colour(0xFF8B5CF6);
         at.isEffect = true;
         at.templateBlocks = {
             { "b0", "Stadio Uscita & Mix", juce::CharPointer_UTF8("Controlla il Volume principale (1° knob) e il Mix Dry/Wet"), colFxMod, false, { 250.0f, 155.0f },
@@ -424,7 +424,7 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         shuf.name = "Buffer Shuffler & Beat Repeat";
         shuf.engine = "DSP";
         shuf.hint = "Bespoke Glitch Stutter, Slicing & Probabilistic Repeat";
-        shuf.colour = colFxSpace.darker(0.06f);
+        shuf.colour = juce::Colour(0xFFA855F7);
         shuf.isEffect = true;
         shuf.templateBlocks = {
             { "b0", "Stadio Uscita & Mix", juce::CharPointer_UTF8("Regola il Volume principale (1° knob) e il bilanciamento Dry/Wet"), colFxMod, false, { 250.0f, 155.0f },

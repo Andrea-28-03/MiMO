@@ -280,7 +280,9 @@ bool AutoModuleRenderer::paintNodeIfHandled(juce::Graphics& g, MainComponent& co
         return false;
 
     const auto& manifest = *optManifest;
-    const juce::Colour famCol = MiMOLookAndFeel::familyColour(manifest.family);
+    const juce::Colour famCol = node.crayonColour.isTransparent()
+                                    ? MiMOLookAndFeel::familyColour(manifest.family)
+                                    : node.crayonColour;
     const juce::Colour sigCol = node.isBypassed ? famCol.withSaturation(0.08f).withAlpha(0.50f) : famCol;
 
     MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, manifest.family, famCol,

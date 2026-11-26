@@ -34,6 +34,7 @@ public:
     static juce::Rectangle<float> getSettingsVol150BtnBounds(int compWidth, int compHeight);
     static juce::Rectangle<float> getSettingsVolUpBtnBounds(int compWidth, int compHeight);
 
+    static float getIntegratedBodyHeight(bool cameraSettingsOpen);
     static juce::Rectangle<float> getIntegratedHeaderBounds(int compWidth, int compHeight, float sidebarScrollY);
     static juce::Rectangle<float> getIntegratedBodyBounds(int compWidth, int compHeight, float sidebarScrollY, bool cameraSettingsOpen);
     static juce::Rectangle<float> getDrumSwitchBounds(int compWidth, int compHeight, float sidebarScrollY, bool cameraSettingsOpen);
@@ -60,6 +61,8 @@ public:
     static float getSidebarContentHeight(const MainComponent& comp);
     static float getSidebarContentHeight(bool integratedOpen, bool cameraSettingsOpen, bool instOpen, size_t instCount, bool fxOpen, size_t fxCount, bool utilOpen, size_t utilCount);
     static float getSidebarMaxScroll(int compHeight, float contentHeight);
+    static void clampSidebarScroll(MainComponent& comp);
+    static juce::Rectangle<float> getSidebarScrollbarTrackBounds(int compWidth, int compHeight);
     static juce::Rectangle<float> getSidebarViewportBounds(int compWidth, int compHeight);
 };
 

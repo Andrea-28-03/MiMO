@@ -1330,7 +1330,9 @@ void MainComponent::mouseMove(const juce::MouseEvent& e)
 void MainComponent::mouseDrag(const juce::MouseEvent& e)
 {
     currentMousePos = e.position;
-    if (sidebarOpen && dragMode == DragMode::None && e.position.x >= static_cast<float>(getWidth() - 308))
+    if (dragMode == DragMode::DragSidebarScroll || dragMode == DragMode::DragSettingsVolume)
+        SidebarComponent::handleMouseDrag(*this, e.position);
+    else if (sidebarOpen && dragMode == DragMode::None && e.position.x >= static_cast<float>(getWidth() - 308))
         SidebarComponent::handleMouseDrag(*this, e.position);
     else
         CanvasInteraction::handleMouseDrag(*this, e);

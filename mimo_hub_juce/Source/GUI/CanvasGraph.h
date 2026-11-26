@@ -52,6 +52,7 @@ enum class DragMode
     DragCanvasMicSensitivity,
     DragCameraSensitivity,
     DragSettingsVolume,
+    DragSidebarScroll,
     LassoSelection,
     MoveGroup,
     ResizeGroup,

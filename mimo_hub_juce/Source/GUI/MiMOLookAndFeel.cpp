@@ -228,27 +228,33 @@ void MiMOLookAndFeel::drawNeutralFamilyCard(juce::Graphics& g, juce::Rectangle<f
         g.drawRoundedRectangle(r.expanded(2.0f), cr + 2.0f, 3.6f);
     }
 
-    // Corpo card 100% opaco e neutro (occlusione perfetta)
+    // Corpo base 100% opaco per occlusione perfetta dei cavi sotto le card
     g.setColour(paperCard);
     g.fillRoundedRectangle(r, cr);
 
-    // Header tint leggero (14-18%) + barra superiore 4px di famiglia
-    const float headerH = std::min(36.0f, r.getHeight() * 0.38f);
+    // Riempimento pieno con il colore specifico del componente (preferito su MIMO per colpo d'occhio immediato)
+    const float bodyFillAlpha = isBypassed ? 0.14f : (isDarkMode ? 0.34f : 0.46f);
+    const float headerBandH = std::min(34.0f, r.getHeight() * 0.34f);
     {
         juce::Graphics::ScopedSaveState clipState(g);
         juce::Path clipPath;
         clipPath.addRoundedRectangle(r, cr);
         g.reduceClipRegion(clipPath);
 
-        g.setColour(sig.withAlpha(isBypassed ? 0.08f : 0.16f));
-        g.fillRect(r.getX(), r.getY(), r.getWidth(), headerH);
+        g.setColour(sig.withAlpha(bodyFillAlpha));
+        g.fillRect(r);
 
-        g.setColour(sig.withAlpha(isBypassed ? 0.40f : 0.95f));
-        g.fillRect(r.getX(), r.getY(), r.getWidth(), 4.0f);
+        // Fascia header leggermente più profonda per ancorare LED, titolo e pulsanti
+        g.setColour(sig.withAlpha(isBypassed ? 0.08f : 0.18f));
+        g.fillRect(r.getX(), r.getY(), r.getWidth(), headerBandH);
+
+        // Micro-accento superiore di 3px per distinguere la famiglia anche ad alta densità
+        g.setColour(sig.withAlpha(isBypassed ? 0.40f : 0.92f));
+        g.fillRect(r.getX(), r.getY(), r.getWidth(), 3.0f);
     }
 
-    // Bordo pulito ad alto contrasto su selezione
-    const juce::Colour borderCol = isSelected ? sig : (isBypassed ? borderSubtle : fountainInk.withAlpha(0.72f));
+    // Bordo pulito ad alto contrasto
+    const juce::Colour borderCol = isSelected ? sig : (isBypassed ? borderSubtle : fountainInk.withAlpha(0.78f));
     g.setColour(borderCol);
     g.drawRoundedRectangle(r, cr, isSelected ? 2.6f : cardStrokeWidth);
 }
