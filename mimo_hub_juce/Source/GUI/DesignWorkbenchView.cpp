@@ -1,5 +1,6 @@
 #include "DesignWorkbenchView.h"
 #include "DesignWorkbenchLogic.h"
+#include "DesignWorkbenchInspector.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
 #include "ThemeManager.h"
@@ -567,17 +568,7 @@ void DesignWorkbenchView::paint(juce::Graphics& g, MainComponent& comp)
     g.drawText("Modulo", L.inspectorTabMod.toNearestInt(), juce::Justification::centred);
     g.drawText("Controllo", L.inspectorTabCtrl.toNearestInt(), juce::Justification::centred);
 
-    g.setColour(MiMOLookAndFeel::fountainInk);
-    g.setFont(juce::Font(11.0f, juce::Font::bold));
-    g.drawText(m.name, static_cast<int>(L.inspectorBody.getX()), static_cast<int>(L.inspectorBody.getY() + 4),
-               static_cast<int>(L.inspectorBody.getWidth()), 18, juce::Justification::centredLeft, true);
-    g.setColour(MiMOLookAndFeel::inkMuted);
-    g.setFont(juce::Font(10.0f, juce::Font::plain));
-    g.drawFittedText("ID: " + m.id + "\nFamiglia: " + ThemeManager::getFamilyLabel(m.family)
-                         + "\nMotore: " + mimo::data::MimoModParser::engineKindToString(m.engine)
-                         + "\nParametri: " + juce::String(static_cast<int>(m.parameters.size()))
-                         + "  |  Macro Rock Pi: " + juce::String(m.rockpiMacros.size()) + "/8\n\n" + m.summary,
-                     L.inspectorBody.withTrimmedTop(28.0f).toNearestInt(), juce::Justification::topLeft, 8);
+    DesignWorkbenchInspector::paint(g, comp, L.inspectorBody);
 }
 
 bool DesignWorkbenchView::handleMouseDown(MainComponent& comp, const juce::Point<float>& pt, const juce::MouseEvent& e)
@@ -690,8 +681,13 @@ bool DesignWorkbenchView::handleMouseDown(MainComponent& comp, const juce::Point
         return true;
     }
 
-    if (L.inspectorTabMod.contains(pt))  { st.inspectorOnModule = true;  comp.repaint(); return true; }
-    if (L.inspectorTabCtrl.contains(pt)) { st.inspectorOnModule = false; comp.repaint(); return true; }
+    if (L.inspectorTabMod.contains(pt))  { st.inspectorOnModule = true; st.editingFieldId.clear(); comp.repaint(); return true; }
+    if (L.inspectorTabCtrl.contains(pt)) { st.inspectorOnModule = false; st.editingFieldId.clear(); comp.repaint(); return true; }
+
+    if (DesignWorkbenchInspector::handleMouseDown(comp, L.inspectorBody, pt))
+        return true;
+
+    st.editingFieldId.clear();
 
     // Click sul banco centrale 8px -> seleziona / trascina / ridimensiona widget
     if (st.previewMode != DesignPreviewMode::RockPi35 && L.stageArea.contains(pt))
@@ -794,11 +790,16 @@ bool DesignWorkbenchView::handleMouseWheel(MainComponent& comp, const juce::Poin
         comp.repaint();
         return true;
     }
+    if (L.inspectorBody.contains(pt))
+        return DesignWorkbenchInspector::handleMouseWheel(comp, L.inspectorBody, deltaY);
     return false;
 }
 
 bool DesignWorkbenchView::handleKeyPressed(MainComponent& comp, const juce::KeyPress& key)
 {
+    if (DesignWorkbenchInspector::handleKeyPressed(comp, key))
+        return true;
+
     if (key == juce::KeyPress::deleteKey && comp.designState.editingFieldId.isEmpty() && comp.designState.selectedWidgetIdx >= 0)
     {
         DesignWorkbenchLogic::removeWidgetAndCleanup(comp.designState.currentManifest, comp.designState.selectedWidgetIdx);
