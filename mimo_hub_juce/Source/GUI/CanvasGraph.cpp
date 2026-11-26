@@ -117,6 +117,12 @@ float CanvasGeometry::getNodeCalculatedHeight(const CanvasNode& node)
         return 246.0f;
     if (node.id.startsWithIgnoreCase("ins-folder-sampler"))
         return 256.0f;
+    if (node.id.startsWithIgnoreCase("ins-pad-rack"))
+        return 248.0f;
+    if (node.id.startsWithIgnoreCase("ins-beat-slicer"))
+        return 242.0f;
+    if (node.id.startsWithIgnoreCase("ins-granular-cloud"))
+        return 246.0f;
 
     if (node.id == "hw-drum")
     {
@@ -277,7 +283,8 @@ std::vector<KnobHit> CanvasGeometry::collectCanvasKnobs(const std::vector<Canvas
             }
             if (CanvasStage14Modules::collectKnobs(node, list))
                 continue;
-            if (node.id.startsWithIgnoreCase("ins-single-sampler") || node.id.startsWithIgnoreCase("ins-folder-sampler"))
+            if (node.id.startsWithIgnoreCase("ins-single-sampler") || node.id.startsWithIgnoreCase("ins-folder-sampler")
+                || node.id.startsWithIgnoreCase("ins-beat-slicer") || node.id.startsWithIgnoreCase("ins-granular-cloud"))
             {
                 const int count = static_cast<int>(node.directParams.size());
                 const float marginL = 14.0f;
@@ -1124,6 +1131,28 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
                                          MiMOLookAndFeel::PinShapeType::AudioCircle });
                     }
                 }
+                else if (node.id.startsWithIgnoreCase("ins-pad-rack"))
+                {
+                    pins.push_back({ node.id, "inst:in", false, false, MiMOLookAndFeel::crayonCherry,
+                                     { node.pos.x, node.pos.y + 18.0f }, { -1.0f, 0.0f },
+                                     MiMOLookAndFeel::PinShapeType::AudioCircle });
+                    const int padCnt = (node.samplerSliceCount >= 8) ? 8 : 4;
+                    for (int p = 0; p < padCnt; ++p)
+                    {
+                        pins.push_back({ node.id, "trigger:pad" + juce::String(p + 1), false, false, juce::Colour(0xFFFF7A18),
+                                         { node.pos.x, node.pos.y + 44.0f + static_cast<float>(p) * 20.0f },
+                                         { -1.0f, 0.0f }, MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                    }
+                    pins.push_back({ node.id, "midi:in", false, false, MiMOLookAndFeel::crayonLilac,
+                                     { node.pos.x, node.pos.y + 216.0f }, { -1.0f, 0.0f },
+                                     MiMOLookAndFeel::PinShapeType::MidiPentagon });
+                    if (!node.hasHardwareInstLink)
+                    {
+                        pins.push_back({ node.id, "audio:out", true, false, MiMOLookAndFeel::fountainInk,
+                                         { node.pos.x + node.size.x, node.pos.y + 24.0f }, { 1.0f, 0.0f },
+                                         MiMOLookAndFeel::PinShapeType::AudioCircle });
+                    }
+                }
                 else
                 {
                     // Presa Strumento (Ciliegia) sopra a TRIG (Rombo Arancio) e MIDI IN (Pentagono Lilla)
@@ -1406,6 +1435,61 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
             { "cc2", "Macro CC 2", 0.0f, 1.0f, 0.5f, 0.5f, " %", true },
             { "cc3", "Macro CC 3", 0.0f, 1.0f, 0.5f, 0.5f, " %", true },
             { "cc4", "Macro CC 4", 0.0f, 1.0f, 0.5f, 0.5f, " %", true }
+        };
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("ins-pad-rack"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name.isNotEmpty() ? item.name : "Sample Pad Rack";
+        node.subtitle = "Sampler & Audio";
+        node.instrumentName = node.label;
+        node.instrumentEngine = "MiMO Pad Rack";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 304.0f, 248.0f };
+        node.crayonColour = item.colour.isTransparent() ? MiMOLookAndFeel::crayonCherry : item.colour;
+        node.hasInstrument = true;
+        node.samplerSliceCount = 4;
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("ins-beat-slicer"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name.isNotEmpty() ? item.name : "Beat Slicer";
+        node.subtitle = "Sampler & Audio";
+        node.instrumentName = node.label;
+        node.instrumentEngine = "MiMO Beat Slicer";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 296.0f, 242.0f };
+        node.crayonColour = item.colour.isTransparent() ? MiMOLookAndFeel::crayonPeach : item.colour;
+        node.hasInstrument = true;
+        node.samplerSliceCount = 8;
+        node.directParams = {
+            { "vol",       "Volume", 0.0f, 1.5f, 1.0f, 1.0f, "",    true },
+            { "slice_idx", "Slice",  0.0f, 1.0f, 0.0f, 0.0f, "",    true },
+            { "pitch",     "Pitch", -12.0f, 12.0f, 0.0f, 0.0f, " st", true }
+        };
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("ins-granular-cloud"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name.isNotEmpty() ? item.name : "Granular Cloud";
+        node.subtitle = "Sampler & Audio";
+        node.instrumentName = node.label;
+        node.instrumentEngine = "MiMO Granular";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 304.0f, 246.0f };
+        node.crayonColour = item.colour.isTransparent() ? MiMOLookAndFeel::crayonCherry : item.colour;
+        node.hasInstrument = true;
+        node.directParams = {
+            { "vol",        "Volume",    0.0f, 1.5f, 1.0f, 1.0f, "", true },
+            { "pos",        "Posizione", 0.0f, 1.0f, 0.35f, 0.35f, "", true },
+            { "density",    "Densita",   0.0f, 1.0f, 0.55f, 0.55f, "", true },
+            { "grain_size", "Grano",     0.0f, 1.0f, 0.40f, 0.40f, "", true }
         };
         return node;
     }

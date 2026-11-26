@@ -54,6 +54,9 @@ struct NodeGraphDescriptor
     int samplerMode = 0;
     bool samplerReverse = false;
     bool samplerLoop = false;
+    int samplerSliceCount = 8;
+    bool granularFreeze = false;
+    std::array<juce::String, 8> padSamplePaths;
     std::vector<juce::String> mixerAutoMimoSourceIds;
     int mixerTotalChannels = 1;
 };

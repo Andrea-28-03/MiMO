@@ -1,6 +1,7 @@
 #include "AudioEngine.h"
 #include "NodeProcessorFactory.h"
 #include "Modules/Instruments/SingleSamplerVoice.h"
+#include "Modules/Instruments/SamplerSuiteVoices.h"
 #include "SampleBufferCache.h"
 
 namespace mimo::audio
@@ -125,6 +126,22 @@ void AudioEngine::syncGraph(const std::vector<NodeGraphDescriptor>& descriptors,
                     if (!d.folderSamplePaths.isEmpty())
                         smp->setFolderSamplePaths(d.folderSamplePaths);
                 }
+                if (auto* rack = dynamic_cast<dsp::SamplePadRackVoice*>(existingNode->processor.get()))
+                {
+                    rack->setActivePadCount(d.samplerSliceCount);
+                    for (int pi = 0; pi < 8; ++pi)
+                        rack->setPadPath(pi, d.padSamplePaths[static_cast<size_t>(pi)]);
+                }
+                if (auto* slicer = dynamic_cast<dsp::BeatSlicerVoice*>(existingNode->processor.get()))
+                {
+                    slicer->setSamplePath(d.sampleFilePath);
+                    slicer->setSliceCount(d.samplerSliceCount);
+                }
+                if (auto* gran = dynamic_cast<dsp::GranularCloudVoice*>(existingNode->processor.get()))
+                {
+                    gran->setSamplePath(d.sampleFilePath);
+                    gran->setFreeze(d.granularFreeze);
+                }
                 if (auto* vst = dynamic_cast<dsp::Vst3BridgeProcessor*>(existingNode->processor.get()))
                 {
                     vst->setMacroCount(d.vst3MacroCount);
@@ -194,6 +211,22 @@ void AudioEngine::syncGraph(const std::vector<NodeGraphDescriptor>& descriptors,
                     smp->setSamplerFlags(d.samplerMode, d.samplerReverse, d.samplerLoop);
                     if (!d.folderSamplePaths.isEmpty())
                         smp->setFolderSamplePaths(d.folderSamplePaths);
+                }
+                if (auto* rack = dynamic_cast<dsp::SamplePadRackVoice*>(node->processor.get()))
+                {
+                    rack->setActivePadCount(d.samplerSliceCount);
+                    for (int pi = 0; pi < 8; ++pi)
+                        rack->setPadPath(pi, d.padSamplePaths[static_cast<size_t>(pi)]);
+                }
+                if (auto* slicer = dynamic_cast<dsp::BeatSlicerVoice*>(node->processor.get()))
+                {
+                    slicer->setSamplePath(d.sampleFilePath);
+                    slicer->setSliceCount(d.samplerSliceCount);
+                }
+                if (auto* gran = dynamic_cast<dsp::GranularCloudVoice*>(node->processor.get()))
+                {
+                    gran->setSamplePath(d.sampleFilePath);
+                    gran->setFreeze(d.granularFreeze);
                 }
                 if (auto* vst = dynamic_cast<dsp::Vst3BridgeProcessor*>(node->processor.get()))
                 {

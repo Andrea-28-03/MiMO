@@ -202,6 +202,9 @@ struct CanvasNode
     bool samplerLoop = false;
     bool samplerRecording = false;
     int samplerRecStartIdx = 0;
+    int samplerSliceCount = 8;
+    bool granularFreeze = false;
+    std::array<juce::String, 8> padSamplePaths;
     mimo::data::ScopeLockState scopeLock;
 
     // Moduli B (15.1): Persistenza Plugin Esterni VST3 ("Plugin Bridge")

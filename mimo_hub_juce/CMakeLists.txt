@@ -63,6 +63,8 @@ target_sources(MiMOHub PRIVATE
     Source/Audio/Modules/Instruments/KarplusPluckVoice.h
     Source/Audio/Modules/Instruments/SingleSamplerVoice.h
     Source/Audio/Modules/Instruments/SingleSamplerVoice.cpp
+    Source/Audio/Modules/Instruments/SamplerSuiteVoices.h
+    Source/Audio/Modules/Instruments/SamplerSuiteVoices.cpp
     Source/Audio/Modules/Instruments/CT200SoundBank.h
     Source/Audio/Modules/Instruments/CT200ToneProfiles.h
     Source/Audio/Modules/Instruments/CT200PolyVoice.h
@@ -163,6 +165,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/ScopeLockWidget.cpp
     Source/GUI/SamplerModuleUi.h
     Source/GUI/SamplerModuleUi.cpp
+    Source/GUI/SamplerRackUi.h
+    Source/GUI/SamplerRackUi.cpp
     Source/GUI/PresetCatalog.h
     Source/GUI/PresetCatalog.cpp
     Source/GUI/CanvasUndoManager.h

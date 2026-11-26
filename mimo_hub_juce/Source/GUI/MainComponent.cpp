@@ -714,6 +714,9 @@ void MainComponent::syncAudioRoutes()
         d.samplerMode = n.samplerMode;
         d.samplerReverse = n.samplerReverse;
         d.samplerLoop = n.samplerLoop;
+        d.samplerSliceCount = n.samplerSliceCount;
+        d.granularFreeze = n.granularFreeze;
+        d.padSamplePaths = n.padSamplePaths;
         if (n.type == NodeType::SongMixer)
         {
             d.mixerTotalChannels = static_cast<int>(n.mixerChannels.size());

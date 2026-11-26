@@ -580,7 +580,7 @@
   - Trascinare un file audio dal PC sul canvas crea automaticamente il modulo carico; commutabile `Colpo` / `Melodia` polifonica, waveform con `Start`/`End`, `Intonazione`, `Decay`, `Reverse`, `Loop`, `● REC` rapido da microfono/ingresso e stato UX `File Mancante → [Ricollega]`.
 - [x] **V4.4.3. `Folder Sampler` (Cartelle Annidate + Tendina + Rotella Modulabile)** `[@AUDIO @HUB @DATA]`
   - Collegato al `LibraryManager` con menu a tendina gerarchico (cartelle/sottocartelle), *Scope Lock* e rotella `Sample` modulabile (`▲`) a zero scricchiolii.
-- [ ] **V4.4.4. `Sample Pad Rack` (4–8 Pad per Piezo), `Beat Slicer` & `Granular Cloud`** `[@AUDIO @HUB @HARDWARE]`
+- [x] **V4.4.4. `Sample Pad Rack` (4–8 Pad per Piezo), `Beat Slicer` & `Granular Cloud`** `[@AUDIO @HUB @HARDWARE]`
   - `Sample Pad Rack`: 4–8 pad drag-and-drop con volume, pitch e ingressi `◆` per il Modulo Piezo P1.
   - `Beat Slicer`: taglio automatico transienti in 4–16 fette sincronizzate al BPM (`■`) + `● REC`.
   - `Granular Cloud`: sintesi granulare 3D (`Posizione`, `Densità`, `Dimensione Grano`, `Freeze` + `● REC`) nativa per Modulo Occhio.

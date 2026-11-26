@@ -139,6 +139,18 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         "Cartelle annidate, Scope Lock & rotella Sample modulabile", juce::Colour(0xFFD9534F), false, false, {}
     });
     instrumentCatalog.push_back({
+        "ins-pad-rack", "Sampler & Audio", "Sample Pad Rack", "MiMO Pad Rack",
+        "4-8 Pad per Modulo Piezo P1, volume & pitch per pad", juce::Colour(0xFFC94A3C), false, false, {}
+    });
+    instrumentCatalog.push_back({
+        "ins-beat-slicer", "Sampler & Audio", "Beat Slicer", "MiMO Beat Slicer",
+        "Taglio automatico 4-16 fette sync BPM & REC", juce::Colour(0xFFE05A47), false, false, {}
+    });
+    instrumentCatalog.push_back({
+        "ins-granular-cloud", "Sampler & Audio", "Granular Cloud", "MiMO Granular",
+        "Sintesi granulare 3D (Posizione, Densita, Grano, Freeze)", juce::Colour(0xFFEA7461), false, false, {}
+    });
+    instrumentCatalog.push_back({
         "ins-felt-piano", "Sintesi Fisica & Drum DSP", "Warm Felt Piano", "Faust",
         "Pianoforte Verticale Intimo con Smorzamento in Feltro", colInstKeys.darker(0.06f), false, false,
         { { "b0", "Stadio Uscita", "Controlla il livello d'uscita principale del pianoforte", colInstKeys, false, { 260.0f, 150.0f },

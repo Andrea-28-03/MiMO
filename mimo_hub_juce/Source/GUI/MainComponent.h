@@ -53,6 +53,7 @@ public:
     friend class CanvasNodeRenderer_Advanced;
     friend class CanvasStage14Modules;
     friend class SamplerModuleUi;
+    friend class SamplerRackUi;
     friend class PluginBridgeUi;
     friend class ScriptNodeUi;
     friend class SidebarComponent;

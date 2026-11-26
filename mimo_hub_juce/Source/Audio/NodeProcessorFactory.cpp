@@ -1,6 +1,7 @@
 #include "NodeProcessorFactory.h"
 #include "AudioDSP.h"
 #include "Modules/Instruments/SingleSamplerVoice.h"
+#include "Modules/Instruments/SamplerSuiteVoices.h"
 
 namespace mimo::audio
 {
@@ -105,6 +106,12 @@ std::unique_ptr<NodeAudioProcessor> NodeProcessorFactory::createProcessorForNode
     if (id.startsWithIgnoreCase("ext-lua-"))
         return std::make_unique<dsp::LuaScriptNode>(true);
 
+    if (id.startsWithIgnoreCase("ins-pad-rack") || full.contains("pad rack"))
+        return std::make_unique<dsp::SamplePadRackVoice>();
+    if (id.startsWithIgnoreCase("ins-beat-slicer") || full.contains("beat slicer"))
+        return std::make_unique<dsp::BeatSlicerVoice>();
+    if (id.startsWithIgnoreCase("ins-granular-cloud") || full.contains("granular cloud"))
+        return std::make_unique<dsp::GranularCloudVoice>();
     if (id.startsWithIgnoreCase("ins-single-sampler") || id.startsWithIgnoreCase("ins-folder-sampler")
         || full.contains("single sampler") || full.contains("folder sampler"))
         return std::make_unique<dsp::SingleSamplerVoice>();
