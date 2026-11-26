@@ -592,7 +592,7 @@
 ### 🔌 FASE V4.5: Plugin Esterni Fluidi (VST3/CLAP), Community Zero-Server (7 Categorie) & `Cmajor` JIT
 *Obiettivo: Eliminare ogni attrito sui plugin di terze parti e collegare la Community a database aperti gratuiti a costo server zero.*
 
-- [ ] **V4.5.1. Flusso VST3/CLAP "Libreria Diretta → Guscio MiMO → Finestra Nativa → Tocca e Collega"** `[@AUDIO @HUB]`
+- [x] **V4.5.1. Flusso VST3/CLAP "Libreria Diretta → Guscio MiMO → Finestra Nativa → Tocca e Collega"** `[@AUDIO @HUB]`
   - Esporre i plugin scansionati per nome direttamente nelle categorie della libreria (eliminando la card vuota *"VST3 Bridge"*), con Guscio MiMO (4–8 Macro modulabili, bypass, VU-meter), apertura GUI originale a 1 click, auto-learn `+ Collega parametro` e predisposizione formato **CLAP**.
 - [ ] **V4.5.2. Tab `COMMUNITY` a 7 Categorie Simmetriche & `.mimopack` Self-Contained** `[@DATA @HUB]`
   - Riorganizzare `CommunityView` / `CommunityMarketplace` nelle 7 categorie (Strumenti, Effetti, Tempo & Buddy, Sample & Kit, Visual & Luci, Patch & Scene, Temi & Skin), export/import `.mimopack` con sample impacchettati e **Degradazione Elegante** (sostituzione guidata se manca un VST3 commerciale).

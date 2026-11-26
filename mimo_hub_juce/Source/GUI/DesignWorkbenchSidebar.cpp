@@ -78,12 +78,22 @@ std::vector<SectionDef> buildSidebarSections(const MainComponent& comp)
     const auto& utilCat = DesignWorkbenchView::getUtilityCatalog(comp);
     for (const auto& d : mimo::dsp::PluginHostManager::instance().getKnownPlugins())
     {
+        auto alreadyHas = [&](const std::vector<CatalogItem>& list)
+        {
+            for (const auto& item : list)
+                if (item.vst3PluginId.isNotEmpty() && item.vst3PluginId == d.identifier)
+                    return true;
+            return false;
+        };
+        if (alreadyHas(instCat) || alreadyHas(fxCat))
+            continue;
+        const juce::String fmt = mimo::dsp::PluginHostManager::formatToString(d.format);
         CatalogItem vst {
             "vst3-" + d.identifier,
             d.isInstrument ? "STRUMENTI" : "EFFETTI",
             d.name,
-            "VST3",
-            d.vendor.isNotEmpty() ? d.vendor : "Plugin VST3 Locale",
+            fmt,
+            d.vendor.isNotEmpty() ? d.vendor : ("Plugin " + fmt + " Locale"),
             d.isInstrument ? MiMOLookAndFeel::crayonPeach : MiMOLookAndFeel::crayonCyan,
             !d.isInstrument,
             true,

@@ -211,24 +211,27 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
               { "decay", "Decay", 0.1f, 3.0f, 1.0f, 1.0f, " s", true } } } }
     });
 
-    // Moduli B (15.1): Plugin Esterni VST3 (Strumenti) -> resta nella famiglia Corallo Strumenti
+    // Moduli B (V4.5.1): Plugin Esterni VST3/CLAP esposti per nome direttamente nelle categorie (zero card vuote)
     {
         auto& hostMgr = mimo::dsp::PluginHostManager::instance();
         const juce::Colour colVstInst(0xFFD14D3B);
-        instrumentCatalog.push_back({
-            "ext-vst3-inst", "Plugin Esterni (VST3)", "VST3 Instrument Bridge", "VST3 Bridge",
-            "Carica synth/sampler .vst3 esterni con 4-8 Macro CV e GUI originale", colVstInst, false, false, {}
-        });
         const auto extInsts = hostMgr.getKnownInstruments();
         for (size_t i = 0; i < extInsts.size(); ++i)
         {
             const auto& d = extInsts[i];
+            const juce::String fmt = mimo::dsp::PluginHostManager::formatToString(d.format);
+            const juce::String rawCat = d.category.toLowerCase();
+            const juce::String catName = rawCat.contains("drum") || rawCat.contains("perc")
+                ? "Batteria & Percussioni (" + fmt + ")"
+                : (rawCat.contains("piano") || rawCat.contains("key") || rawCat.contains("synth")
+                    ? "Sintesi & Tastiere (" + fmt + ")"
+                    : "Plugin Esterni (" + fmt + ")");
             instrumentCatalog.push_back({
                 "ext-vst3-inst-" + juce::String(static_cast<int>(i) + 1),
-                "Plugin Esterni (VST3)",
+                catName,
                 d.name,
-                "VST3 (" + d.vendor + ")",
-                juce::String::fromUTF8("Strumento VST3 esterno \xe2\x80\xa2 ") + d.version,
+                fmt + " (" + d.vendor + ")",
+                juce::String::fromUTF8("Strumento ") + fmt + juce::String::fromUTF8(" \xe2\x80\xa2 ") + d.version,
                 colVstInst.brighter(0.10f),
                 false, false, {}, {}, d.identifier, d.fileOrIdentifier
             });
@@ -670,31 +673,27 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         effectCatalog.push_back(tilt);
     }
 
-    // Moduli B (15.1): Plugin Esterni VST3 (Effetti) -> resta nella famiglia Viola Effetti
+    // Moduli B (V4.5.1): Plugin Esterni VST3/CLAP (Effetti) esposti per nome direttamente nelle categorie
     {
         auto& hostMgr = mimo::dsp::PluginHostManager::instance();
         const juce::Colour colVstFx(0xFF6366F1);
-
-        CatalogItem bridgeFx;
-        bridgeFx.id = "ext-vst3-fx";
-        bridgeFx.category = "Plugin Esterni (VST3)";
-        bridgeFx.name = "VST3 Effect Bridge";
-        bridgeFx.engine = "VST3 Bridge";
-        bridgeFx.hint = "Inserisci qualsiasi effetto .vst3 esterno in serie o su cavo";
-        bridgeFx.colour = colVstFx;
-        bridgeFx.isEffect = true;
-        effectCatalog.push_back(bridgeFx);
-
         const auto extFxs = hostMgr.getKnownEffects();
         for (size_t i = 0; i < extFxs.size(); ++i)
         {
             const auto& d = extFxs[i];
+            const juce::String fmt = mimo::dsp::PluginHostManager::formatToString(d.format);
+            const juce::String rawCat = d.category.toLowerCase();
+            const juce::String catName = (rawCat.contains("reverb") || rawCat.contains("delay") || rawCat.contains("chorus"))
+                ? "Spazio & Modulazione"
+                : ((rawCat.contains("filter") || rawCat.contains("eq"))
+                    ? "Filtri & Dinamica"
+                    : "Plugin Esterni (" + fmt + ")");
             CatalogItem item;
             item.id = "ext-vst3-fx-" + juce::String(static_cast<int>(i) + 1);
-            item.category = "Plugin Esterni (VST3)";
+            item.category = catName;
             item.name = d.name;
-            item.engine = "VST3 (" + d.vendor + ")";
-            item.hint = "Effetto VST3 esterno • " + d.version;
+            item.engine = fmt + " (" + d.vendor + ")";
+            item.hint = "Effetto " + fmt + juce::String::fromUTF8(" \xe2\x80\xa2 ") + d.version;
             item.colour = colVstFx.brighter(0.08f);
             item.isEffect = true;
             item.vst3PluginId = d.identifier;

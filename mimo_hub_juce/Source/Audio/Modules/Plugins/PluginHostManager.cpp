@@ -216,12 +216,15 @@ void PluginHostManager::resetDefaultSearchPaths()
    #if JUCE_WINDOWS
     const juce::String progCommon = juce::SystemStats::getEnvironmentVariable("CommonProgramFiles", "C:\\Program Files\\Common Files");
     addIfValid(juce::File(progCommon).getChildFile("VST3").getFullPathName());
+    addIfValid(juce::File(progCommon).getChildFile("CLAP").getFullPathName());
     const juce::String localApp = juce::SystemStats::getEnvironmentVariable("LOCALAPPDATA", "");
     if (localApp.isNotEmpty())
         addIfValid(juce::File(localApp).getChildFile("Programs").getChildFile("Common").getChildFile("VST3").getFullPathName());
     addIfValid("C:\\Program Files\\VST3");
+    addIfValid("C:\\Program Files\\CLAP");
    #elif JUCE_MAC
     addIfValid("/Library/Audio/Plug-Ins/VST3");
+    addIfValid("/Library/Audio/Plug-Ins/CLAP");
     addIfValid(juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile("Library/Audio/Plug-Ins/VST3").getFullPathName());
    #else
     addIfValid("/usr/lib/vst3");
