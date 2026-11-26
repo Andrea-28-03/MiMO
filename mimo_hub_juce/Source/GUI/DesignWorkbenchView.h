@@ -58,7 +58,7 @@ struct DesignWorkbenchState
     float leftScrollY = 0.0f;
     float rightScrollY = 0.0f;
 
-    // Drag/Resize su griglia 8px nel banco centrale
+    // Drag/Resize su griglia modulare nel banco centrale
     bool draggingWidget = false;
     bool resizingWidget = false;
     juce::Point<float> dragAnchorOffset;
@@ -68,6 +68,18 @@ struct DesignWorkbenchState
     int dragOrigH = 0;
     int swapPrevX = 0;
     int swapPrevY = 0;
+
+    // Griglia precisa & consigli visivi di allineamento / snap
+    int gridStepPx = 16;
+    bool snapToCenter = true;
+    bool snapToElements = true;
+    bool showGuideV = false;
+    float guideVLocalX = 0.0f;
+    juce::String guideVLabel;
+    bool showGuideH = false;
+    float guideHLocalY = 0.0f;
+    juce::String guideHLabel;
+    int swapHintWidgetIdx = -1;
 
     // Editing inline campi Inspector
     juce::String editingFieldId;
@@ -92,6 +104,8 @@ public:
     static const std::vector<CatalogItem>& getEffectCatalog(const MainComponent& comp) noexcept;
     static const std::vector<CatalogItem>& getUtilityCatalog(const MainComponent& comp) noexcept;
     static bool isDarkMode(const MainComponent& comp) noexcept;
+    static void setBanner(MainComponent& comp, const juce::String& text, bool isError);
+    static bool saveCurrentManifest(MainComponent& comp);
 
     static void paint(juce::Graphics& g, MainComponent& comp);
     static bool handleMouseDown(MainComponent& comp, const juce::Point<float>& pt, const juce::MouseEvent& e);

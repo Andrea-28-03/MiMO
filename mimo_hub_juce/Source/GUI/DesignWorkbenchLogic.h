@@ -31,9 +31,9 @@ public:
     static mimo::data::MimoModManifest createTemplateManifest(mimo::ModuleFamily family);
 
     static juce::Point<float> computeCanvasCardSize(const mimo::data::MimoModManifest& m, bool showExpert);
-    static void clampAndSnapWidget(mimo::data::MimoModManifest& m, mimo::data::MimoLayoutWidget& w, bool showExpert);
+    static void clampAndSnapWidget(mimo::data::MimoModManifest& m, mimo::data::MimoLayoutWidget& w, bool showExpert, int gridStep = 16);
     static void syncCardUnitsToWidgets(mimo::data::MimoModManifest& m);
-    static void resolveWidgetCollisions(mimo::data::MimoModManifest& m, int movedIdx, int& inOutOrigX, int& inOutOrigY);
+    static void resolveWidgetCollisions(mimo::data::MimoModManifest& m, int movedIdx, int& inOutOrigX, int& inOutOrigY, int gridStep = 16);
 
     // Undo / Redo, Clipboard & Ripristino Default
     static void pushUndoSnapshot(DesignWorkbenchState& st);
@@ -50,7 +50,7 @@ public:
     static bool isRhythmic(const mimo::data::MimoModManifest& m) noexcept;
     static void setRhythmicAutomation(mimo::data::MimoModManifest& m, bool rhythmic);
     static void applyFamilyAutomation(mimo::data::MimoModManifest& m, mimo::ModuleFamily newFamily);
-    static int  addWidgetWithAutomation(mimo::data::MimoModManifest& m, mimo::data::ControlWidgetKind kind);
+    static int  addWidgetWithAutomation(mimo::data::MimoModManifest& m, mimo::data::ControlWidgetKind kind, int gridStep = 16);
     static void syncParamTierAutomation(mimo::data::MimoModManifest& m, const juce::String& key, mimo::data::ParamTier newTier);
     static void removeWidgetAndCleanup(mimo::data::MimoModManifest& m, int widgetIdx);
 

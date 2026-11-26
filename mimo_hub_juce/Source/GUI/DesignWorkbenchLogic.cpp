@@ -1,5 +1,6 @@
 #include "DesignWorkbenchLogic.h"
 #include "DesignWorkbenchView.h"
+#include "DesignWorkbenchLayoutEngine.h"
 #include "../Data/LibraryManager.h"
 #include "MainComponent.h"
 #include "PresetCatalog.h"
@@ -63,54 +64,6 @@ void buildCanonicalPortsForFamily(mimo::ModuleFamily fam, bool keepRhythmic,
 
     if (keepRhythmic && fam != mimo::ModuleFamily::TempoBuddy)
         inputs.push_back({ "sync:bpm", "sync", "BPM", false, mimo::PinShapeType::SyncSquare });
-}
-
-bool widgetsOverlap(const mimo::data::MimoLayoutWidget& a, const mimo::data::MimoLayoutWidget& b) noexcept
-{
-    const juce::Rectangle<int> ra(a.x, a.y, a.w, a.h);
-    const juce::Rectangle<int> rb(b.x, b.y, b.w, b.h);
-    return ra.expanded(6, 10).intersects(rb);
-}
-
-void placeWidgetWithoutOverlap(mimo::data::MimoModManifest& m, mimo::data::MimoLayoutWidget& target, int ignoreIdx = -1)
-{
-    using K = mimo::data::ControlWidgetKind;
-    if (target.control == K::GroupBox || target.control == K::VuMeter)
-        return;
-
-    const int padX = m.inputs.empty() ? 0 : 16;
-    const int rightPad = m.outputs.empty() ? 16 : 48;
-    const int innerW = std::max(264, m.layout.widthUnits * 112) - padX - rightPad;
-    const int maxX = std::max(8, innerW - target.w);
-
-    auto hitsAny = [&](const mimo::data::MimoLayoutWidget& cand) noexcept
-    {
-        for (int i = 0; i < static_cast<int>(m.layout.widgets.size()); ++i)
-        {
-            if (i == ignoreIdx)
-                continue;
-            const auto& ex = m.layout.widgets[static_cast<size_t>(i)];
-            if (ex.control == K::GroupBox || ex.control == K::VuMeter)
-                continue;
-            if (widgetsOverlap(cand, ex))
-                return true;
-        }
-        return false;
-    };
-
-    if (!hitsAny(target) && target.x >= 8 && target.y >= 40)
-        return;
-
-    for (int testY = 48; testY <= 720; testY += 8)
-    {
-        for (int testX = 8; testX <= maxX; testX += 8)
-        {
-            target.x = testX;
-            target.y = testY;
-            if (!hitsAny(target))
-                return;
-        }
-    }
 }
 
 juce::String makeDefaultWidgetLabel(mimo::data::ControlWidgetKind k, int num)
@@ -259,174 +212,20 @@ juce::Point<float> DesignWorkbenchLogic::computeCanvasCardSize(const mimo::data:
     return AutoModuleRenderer::computeCardSize(m, showExpert);
 }
 
-void DesignWorkbenchLogic::clampAndSnapWidget(mimo::data::MimoModManifest& m, mimo::data::MimoLayoutWidget& w, bool showExpert)
+void DesignWorkbenchLogic::clampAndSnapWidget(mimo::data::MimoModManifest& m, mimo::data::MimoLayoutWidget& w, bool showExpert, int gridStep)
 {
     juce::ignoreUnused(showExpert);
-    using K = mimo::data::ControlWidgetKind;
-    int minW = 32;
-    int minH = 32;
-    if (w.control == K::DrumPad)
-    {
-        minW = 48;
-        minH = 48;
-    }
-    else if (w.control == K::VuMeter)
-    {
-        minW = 32;
-        minH = 8;
-    }
-    else if (w.control == K::GroupBox)
-    {
-        minW = 48;
-        minH = 48;
-    }
-    else if (w.control == K::Knob)
-    {
-        minW = 48;
-        minH = 64;
-    }
-    else if (w.control == K::Slider)
-    {
-        minW = 40;
-        minH = 40;
-    }
-
-    w.w = std::max(minW, mimo::data::MimoModParser::snapToGrid8(w.w));
-    w.h = std::max(minH, mimo::data::MimoModParser::snapToGrid8(w.h));
-
-    const int padX = m.inputs.empty() ? 0 : 16;
-    const int rightPad = m.outputs.empty() ? 16 : 48;
-    const int maxUnitW = 4 * 112;
-    int curInnerW = std::max(264, m.layout.widthUnits * 112) - padX - rightPad;
-
-    w.x = std::max(8, mimo::data::MimoModParser::snapToGrid8(w.x));
-    if (w.x + w.w > curInnerW && m.layout.widthUnits < 4)
-    {
-        m.layout.widthUnits = juce::jlimit(1, 4, ((w.x + w.w + padX + rightPad + 111) / 112));
-        curInnerW = std::max(264, m.layout.widthUnits * 112) - padX - rightPad;
-    }
-    const int maxAllowedX = std::max(8, mimo::data::MimoModParser::snapToGrid8(std::max(curInnerW, maxUnitW - padX - rightPad) - w.w));
-    w.x = juce::jlimit(8, maxAllowedX, w.x);
-    w.y = juce::jlimit(40, 720, mimo::data::MimoModParser::snapToGrid8(w.y));
+    DesignWorkbenchLayoutEngine::clampAndSnapWidget(m, w, gridStep);
 }
 
 void DesignWorkbenchLogic::syncCardUnitsToWidgets(mimo::data::MimoModManifest& m)
 {
-    const int padX = m.inputs.empty() ? 0 : 16;
-    const int rightPad = m.outputs.empty() ? 24 : 48;
-    int maxRight = 0;
-    int maxBottom = 0;
-    for (const auto& w : m.layout.widgets)
-    {
-        if (w.control == mimo::data::ControlWidgetKind::VuMeter)
-            continue;
-        maxRight = std::max(maxRight, w.x + w.w + padX + rightPad);
-        maxBottom = std::max(maxBottom, w.y + w.h + 24);
-    }
-    if (maxRight > m.layout.widthUnits * 112)
-        m.layout.widthUnits = juce::jlimit(1, 4, (maxRight + 111) / 112);
-    if (maxBottom > m.layout.heightUnits * 100)
-        m.layout.heightUnits = juce::jlimit(1, 4, (maxBottom + 99) / 100);
+    DesignWorkbenchLayoutEngine::syncCardUnitsToWidgets(m);
 }
 
-void DesignWorkbenchLogic::resolveWidgetCollisions(mimo::data::MimoModManifest& m, int movedIdx, int& inOutOrigX, int& inOutOrigY)
+void DesignWorkbenchLogic::resolveWidgetCollisions(mimo::data::MimoModManifest& m, int movedIdx, int& inOutOrigX, int& inOutOrigY, int gridStep)
 {
-    using K = mimo::data::ControlWidgetKind;
-    auto isMovableControl = [](const mimo::data::MimoLayoutWidget& w) noexcept
-    {
-        return w.control != K::GroupBox && w.control != K::VuMeter;
-    };
-
-    const int n = static_cast<int>(m.layout.widgets.size());
-    const int padX = m.inputs.empty() ? 0 : 16;
-    const int rightPad = m.outputs.empty() ? 16 : 48;
-    const int innerW = std::max(264, m.layout.widthUnits * 112) - padX - rightPad;
-
-    // 1. Tentativo di Swap deterministico se l'elemento spostato va sopra ad un altro controllo
-    if (movedIdx >= 0 && movedIdx < n && isMovableControl(m.layout.widgets[static_cast<size_t>(movedIdx)]))
-    {
-        const auto& moved = m.layout.widgets[static_cast<size_t>(movedIdx)];
-        for (int i = 0; i < n; ++i)
-        {
-            if (i == movedIdx || !isMovableControl(m.layout.widgets[static_cast<size_t>(i)]))
-                continue;
-            auto& other = m.layout.widgets[static_cast<size_t>(i)];
-            if (!widgetsOverlap(moved, other))
-                continue;
-
-            mimo::data::MimoLayoutWidget candidate = other;
-            candidate.x = std::max(8, mimo::data::MimoModParser::snapToGrid8(inOutOrigX));
-            candidate.y = std::max(40, mimo::data::MimoModParser::snapToGrid8(inOutOrigY));
-            clampAndSnapWidget(m, candidate, true);
-
-            bool cleanSwap = !widgetsOverlap(candidate, moved);
-            if (cleanSwap)
-            {
-                for (int j = 0; j < n; ++j)
-                {
-                    if (j == i || j == movedIdx || !isMovableControl(m.layout.widgets[static_cast<size_t>(j)]))
-                        continue;
-                    if (widgetsOverlap(candidate, m.layout.widgets[static_cast<size_t>(j)]))
-                    {
-                        cleanSwap = false;
-                        break;
-                    }
-                }
-            }
-            if (cleanSwap)
-            {
-                other.x = candidate.x;
-                other.y = candidate.y;
-                inOutOrigX = moved.x;
-                inOutOrigY = moved.y;
-                break;
-            }
-        }
-    }
-
-    // 2. Push / Reflow deterministico per ogni controllo ancora in conflitto (mantiene fisso movedIdx)
-    std::vector<int> placed;
-    if (movedIdx >= 0 && movedIdx < n && isMovableControl(m.layout.widgets[static_cast<size_t>(movedIdx)]))
-        placed.push_back(movedIdx);
-
-    for (int i = 0; i < n; ++i)
-    {
-        if (i == movedIdx || !isMovableControl(m.layout.widgets[static_cast<size_t>(i)]))
-            continue;
-
-        auto& cur = m.layout.widgets[static_cast<size_t>(i)];
-        auto hitsAnyPlaced = [&](const mimo::data::MimoLayoutWidget& cand) noexcept
-        {
-            for (int pIdx : placed)
-                if (widgetsOverlap(cand, m.layout.widgets[static_cast<size_t>(pIdx)]))
-                    return true;
-            return false;
-        };
-
-        if (hitsAnyPlaced(cur))
-        {
-            bool found = false;
-            const int maxX = std::max(8, innerW - cur.w);
-            for (int testY = 48; testY <= 720 && !found; testY += 8)
-            {
-                for (int testX = 8; testX <= maxX && !found; testX += 8)
-                {
-                    mimo::data::MimoLayoutWidget cand = cur;
-                    cand.x = testX;
-                    cand.y = testY;
-                    if (!hitsAnyPlaced(cand))
-                    {
-                        cur.x = testX;
-                        cur.y = testY;
-                        found = true;
-                    }
-                }
-            }
-        }
-        placed.push_back(i);
-    }
-
-    syncCardUnitsToWidgets(m);
+    DesignWorkbenchLayoutEngine::resolveWidgetCollisions(m, movedIdx, inOutOrigX, inOutOrigY, gridStep);
 }
 
 void DesignWorkbenchLogic::pushUndoSnapshot(DesignWorkbenchState& st)
@@ -534,8 +333,8 @@ int DesignWorkbenchLogic::pasteClipboardWidget(DesignWorkbenchState& st)
 
     newW.x += 16;
     newW.y += 16;
-    clampAndSnapWidget(m, newW, true);
-    placeWidgetWithoutOverlap(m, newW);
+    clampAndSnapWidget(m, newW, true, st.gridStepPx);
+    DesignWorkbenchLayoutEngine::placeWidgetWithoutOverlap(m, newW, st.gridStepPx);
     m.layout.widgets.push_back(std::move(newW));
     const int newIdx = static_cast<int>(m.layout.widgets.size()) - 1;
     syncCardUnitsToWidgets(m);
@@ -704,7 +503,7 @@ void DesignWorkbenchLogic::applyFamilyAutomation(mimo::data::MimoModManifest& m,
     mimo::data::MimoModParser::validateAndSanitize(m);
 }
 
-int DesignWorkbenchLogic::addWidgetWithAutomation(mimo::data::MimoModManifest& m, mimo::data::ControlWidgetKind kind)
+int DesignWorkbenchLogic::addWidgetWithAutomation(mimo::data::MimoModManifest& m, mimo::data::ControlWidgetKind kind, int gridStep)
 {
     using K = mimo::data::ControlWidgetKind;
     int idx = 1;
@@ -756,8 +555,8 @@ int DesignWorkbenchLogic::addWidgetWithAutomation(mimo::data::MimoModManifest& m
     w.x = 16;
     w.y = 48;
 
-    clampAndSnapWidget(m, w, true);
-    placeWidgetWithoutOverlap(m, w);
+    clampAndSnapWidget(m, w, true, gridStep);
+    DesignWorkbenchLayoutEngine::placeWidgetWithoutOverlap(m, w, gridStep);
     m.layout.widgets.push_back(std::move(w));
     syncCardUnitsToWidgets(m);
     return static_cast<int>(m.layout.widgets.size()) - 1;

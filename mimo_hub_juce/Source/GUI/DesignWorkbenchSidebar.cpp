@@ -576,7 +576,7 @@ bool DesignWorkbenchSidebar::handleMouseDown(MainComponent& comp, const juce::Po
             if (getBrickBounds(bricksArea, i).contains(pt))
             {
                 DesignWorkbenchLogic::pushUndoSnapshot(st);
-                st.selectedWidgetIdx = DesignWorkbenchLogic::addWidgetWithAutomation(st.currentManifest, bricks[static_cast<size_t>(i)].kind);
+                st.selectedWidgetIdx = DesignWorkbenchLogic::addWidgetWithAutomation(st.currentManifest, bricks[static_cast<size_t>(i)].kind, st.gridStepPx);
                 st.inspectorOnModule = false;
                 st.isDirty = true;
                 comp.repaint();

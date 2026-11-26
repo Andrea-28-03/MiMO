@@ -149,6 +149,10 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/DesignWorkbenchInspector.cpp
     Source/GUI/DesignWorkbenchSidebar.h
     Source/GUI/DesignWorkbenchSidebar.cpp
+    Source/GUI/DesignWorkbenchLayoutEngine.h
+    Source/GUI/DesignWorkbenchLayoutEngine.cpp
+    Source/GUI/DesignWorkbenchToolbar.h
+    Source/GUI/DesignWorkbenchToolbar.cpp
     Source/GUI/PresetCatalog.h
     Source/GUI/PresetCatalog.cpp
     Source/GUI/CanvasUndoManager.h

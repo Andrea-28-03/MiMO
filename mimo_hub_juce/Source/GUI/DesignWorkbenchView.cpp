@@ -2,6 +2,8 @@
 #include "DesignWorkbenchLogic.h"
 #include "DesignWorkbenchInspector.h"
 #include "DesignWorkbenchSidebar.h"
+#include "DesignWorkbenchToolbar.h"
+#include "DesignWorkbenchLayoutEngine.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
 #include "ThemeManager.h"
@@ -29,12 +31,6 @@ struct WorkbenchLayoutRects
     juce::Rectangle<float> bricksArea;
 
     juce::Rectangle<float> toolbar;
-    juce::Rectangle<float> previewBtns[3];
-    juce::Rectangle<float> undoBtn, redoBtn;
-    juce::Rectangle<float> wDecBtn, wIncBtn, hDecBtn, hIncBtn;
-    juce::Rectangle<float> auditionBtn;
-    juce::Rectangle<float> resetBtn;
-    juce::Rectangle<float> saveBtn, copyAiBtn;
     juce::Rectangle<float> stageArea;
 
     juce::Rectangle<float> inspectorTabMod;
@@ -66,27 +62,7 @@ WorkbenchLayoutRects computeLayout(const MainComponent& comp) noexcept
                      std::max(100.0f, L.leftCol.getHeight() - 82.0f - bricksH) };
     L.bricksArea = { L.leftCol.getX() + 6.0f, L.listArea.getBottom() + 8.0f, L.leftCol.getWidth() - 12.0f, bricksH - 8.0f };
 
-    L.toolbar = { L.centerCol.getX(), L.centerCol.getY(), L.centerCol.getWidth(), 72.0f };
-    const float r1y = L.toolbar.getY() + 6.0f;
-    L.previewBtns[0] = { L.toolbar.getX() + 8.0f,   r1y, 82.0f, 26.0f };
-    L.previewBtns[1] = { L.toolbar.getX() + 94.0f,  r1y, 68.0f, 26.0f };
-    L.previewBtns[2] = { L.toolbar.getX() + 166.0f, r1y, 86.0f, 26.0f };
-
-    L.undoBtn = { L.previewBtns[2].getRight() + 10.0f, r1y, 28.0f, 26.0f };
-    L.redoBtn = { L.undoBtn.getRight() + 4.0f,        r1y, 28.0f, 26.0f };
-
-    const float rx = L.toolbar.getRight() - 8.0f;
-    L.hIncBtn = { rx - 22.0f, r1y, 22.0f, 26.0f };
-    L.hDecBtn = { rx - 66.0f, r1y, 22.0f, 26.0f };
-    L.wIncBtn = { rx - 102.0f, r1y, 22.0f, 26.0f };
-    L.wDecBtn = { rx - 146.0f, r1y, 22.0f, 26.0f };
-
-    const float r2y = L.toolbar.getY() + 38.0f;
-    L.auditionBtn = { L.toolbar.getX() + 8.0f, r2y, 114.0f, 28.0f };
-    L.resetBtn    = { L.auditionBtn.getRight() + 6.0f, r2y, 126.0f, 28.0f };
-    L.copyAiBtn   = { L.toolbar.getRight() - 148.0f, r2y, 140.0f, 28.0f };
-    L.saveBtn     = { L.copyAiBtn.getX() - 146.0f,   r2y, 140.0f, 28.0f };
-
+    L.toolbar   = { L.centerCol.getX(), L.centerCol.getY(), L.centerCol.getWidth(), 72.0f };
     L.stageArea = { L.centerCol.getX(), L.toolbar.getBottom() + 8.0f, L.centerCol.getWidth(),
                     std::max(140.0f, L.centerCol.getBottom() - L.toolbar.getBottom() - 8.0f) };
 
@@ -148,30 +124,6 @@ void ensureInitialManifestLoaded(MainComponent& comp)
     }
     st.hasLoadedManifest = true;
     st.isDirty = false;
-}
-
-void setBanner(MainComponent& comp, const juce::String& text, bool isError)
-{
-    auto& st = DesignWorkbenchView::getState(comp);
-    st.feedbackText = text;
-    st.feedbackIsError = isError;
-    st.feedbackExpireSec = juce::Time::getMillisecondCounterHiRes() * 0.001 + 4.5;
-}
-
-void saveCurrentManifest(MainComponent& comp)
-{
-    auto& st = DesignWorkbenchView::getState(comp);
-    juce::String msg;
-    if (DesignWorkbenchLogic::saveManifestToProject(st.currentManifest, comp, msg))
-    {
-        st.isDirty = false;
-        st.pendingDiscardConfirm = false;
-        setBanner(comp, msg, false);
-    }
-    else
-    {
-        setBanner(comp, msg, true);
-    }
 }
 
 void drawRockPiPreview(juce::Graphics& g, const juce::Rectangle<float>& stage, const mimo::data::MimoModManifest& m)
@@ -256,6 +208,69 @@ void drawRockPiPreview(juce::Graphics& g, const juce::Rectangle<float>& stage, c
         g.drawText("S" + juce::String(b + 1), btnR.toNearestInt(), juce::Justification::centred);
     }
 }
+
+void drawModularGridAndGuides(juce::Graphics& g, const DesignWorkbenchState& st, const juce::Rectangle<float>& stage,
+                              const juce::Rectangle<float>& cardRect, const mimo::data::MimoModManifest& m)
+{
+    const float step = static_cast<float>(std::max(16, st.gridStepPx));
+    const float padX = m.inputs.empty() ? 0.0f : 16.0f;
+    const float originX = cardRect.getX() + padX + 16.0f;
+    const float originY = cardRect.getY() + 48.0f;
+
+    // Griglia modulare visibile su tutto lo stage allineata all'origine interna della card
+    for (float gx = originX - std::ceil((originX - stage.getX()) / step) * step; gx <= stage.getRight(); gx += step)
+    {
+        const int idx = static_cast<int>(std::round((gx - originX) / step));
+        const bool isMajor = (idx % 4 == 0);
+        g.setColour(MiMOLookAndFeel::inkMuted.withAlpha(isMajor ? 0.22f : 0.11f));
+        g.drawVerticalLine(static_cast<int>(gx), stage.getY() + 4.0f, stage.getBottom() - 22.0f);
+    }
+    for (float gy = originY - std::ceil((originY - stage.getY()) / step) * step; gy <= stage.getBottom() - 22.0f; gy += step)
+    {
+        const int idx = static_cast<int>(std::round((gy - originY) / step));
+        const bool isMajor = (idx % 4 == 0);
+        g.setColour(MiMOLookAndFeel::inkMuted.withAlpha(isMajor ? 0.22f : 0.11f));
+        g.drawHorizontalLine(static_cast<int>(gy), stage.getX() + 4.0f, stage.getRight() - 4.0f);
+    }
+}
+
+void drawAlignmentGuidesOverlay(juce::Graphics& g, const DesignWorkbenchState& st, const juce::Rectangle<float>& cardRect)
+{
+    const float dash[2] = { 5.0f, 4.0f };
+    if (st.showGuideV)
+    {
+        const float vx = cardRect.getX() + st.guideVLocalX;
+        g.setColour(MiMOLookAndFeel::familyVisual);
+        g.drawDashedLine(juce::Line<float>(vx, cardRect.getY() - 12.0f, vx, cardRect.getBottom() + 12.0f), dash, 2, 1.6f);
+
+        if (st.guideVLabel.isNotEmpty())
+        {
+            const juce::Rectangle<float> pill(vx - 36.0f, cardRect.getY() - 26.0f, 72.0f, 16.0f);
+            g.setColour(MiMOLookAndFeel::familyVisual);
+            g.fillRoundedRectangle(pill, 4.0f);
+            g.setColour(juce::Colours::white);
+            g.setFont(juce::Font(8.5f, juce::Font::bold));
+            g.drawText(st.guideVLabel, pill.toNearestInt(), juce::Justification::centred, true);
+        }
+    }
+
+    if (st.showGuideH)
+    {
+        const float hy = cardRect.getY() + st.guideHLocalY;
+        g.setColour(MiMOLookAndFeel::familyInput);
+        g.drawDashedLine(juce::Line<float>(cardRect.getX() - 14.0f, hy, cardRect.getRight() + 14.0f, hy), dash, 2, 1.6f);
+
+        if (st.guideHLabel.isNotEmpty())
+        {
+            const juce::Rectangle<float> pill(cardRect.getX() - 78.0f, hy - 8.0f, 72.0f, 16.0f);
+            g.setColour(MiMOLookAndFeel::familyInput);
+            g.fillRoundedRectangle(pill, 4.0f);
+            g.setColour(juce::Colours::white);
+            g.setFont(juce::Font(8.5f, juce::Font::bold));
+            g.drawText(st.guideHLabel, pill.toNearestInt(), juce::Justification::centred, true);
+        }
+    }
+}
 } // namespace
 
 DesignWorkbenchState& DesignWorkbenchView::getState(MainComponent& comp) noexcept { return comp.designState; }
@@ -264,6 +279,28 @@ const std::vector<CatalogItem>& DesignWorkbenchView::getInstrumentCatalog(const 
 const std::vector<CatalogItem>& DesignWorkbenchView::getEffectCatalog(const MainComponent& comp) noexcept { return comp.effectCatalog; }
 const std::vector<CatalogItem>& DesignWorkbenchView::getUtilityCatalog(const MainComponent& comp) noexcept { return comp.utilityCatalog; }
 bool DesignWorkbenchView::isDarkMode(const MainComponent& comp) noexcept { return comp.isDarkMode; }
+
+void DesignWorkbenchView::setBanner(MainComponent& comp, const juce::String& text, bool isError)
+{
+    auto& st = comp.designState;
+    st.feedbackText = text;
+    st.feedbackIsError = isError;
+    st.feedbackExpireSec = juce::Time::getMillisecondCounterHiRes() * 0.001 + 4.5;
+}
+
+bool DesignWorkbenchView::saveCurrentManifest(MainComponent& comp)
+{
+    auto& st = comp.designState;
+    juce::String msg;
+    const bool ok = DesignWorkbenchLogic::saveManifestToProject(st.currentManifest, comp, msg);
+    if (ok)
+    {
+        st.isDirty = false;
+        st.pendingDiscardConfirm = false;
+    }
+    setBanner(comp, msg, !ok);
+    return ok;
+}
 
 void DesignWorkbenchView::paint(juce::Graphics& g, MainComponent& comp)
 {
@@ -280,58 +317,8 @@ void DesignWorkbenchView::paint(juce::Graphics& g, MainComponent& comp)
     // 1. Colonna Sinistra (Unificata con Sidebar Destra di STUDIO)
     DesignWorkbenchSidebar::paint(g, comp, L.leftCol, L.newModBtn, L.searchBox, L.listArea, L.bricksArea);
 
-    // 2. Toolbar Centrale
-    MiMOLookAndFeel::drawSketchBox(g, L.toolbar, 9400, MiMOLookAndFeel::paperBg, 0.85f, MiMOLookAndFeel::borderSubtle, 1.2f);
-    const char* prevLabels[3] = { "Studio Base", "Espansa", "Rock Pi 3.5\"" };
-    for (int p = 0; p < 3; ++p)
-    {
-        const bool active = (static_cast<int>(st.previewMode) == p);
-        MiMOLookAndFeel::drawSketchBox(g, L.previewBtns[p], 9410 + p, active ? famCol : MiMOLookAndFeel::paperCard, active ? 0.65f : 0.70f);
-        g.setColour(MiMOLookAndFeel::fountainInk);
-        g.setFont(juce::Font(9.8f, active ? juce::Font::bold : juce::Font::plain));
-        g.drawText(prevLabels[p], L.previewBtns[p].toNearestInt(), juce::Justification::centred);
-    }
-
-    const bool canUndo = !st.undoStack.empty();
-    const bool canRedo = !st.redoStack.empty();
-    MiMOLookAndFeel::drawSketchBox(g, L.undoBtn, 9414, MiMOLookAndFeel::paperCard, canUndo ? 0.85f : 0.35f);
-    MiMOLookAndFeel::drawSketchBox(g, L.redoBtn, 9415, MiMOLookAndFeel::paperCard, canRedo ? 0.85f : 0.35f);
-    g.setColour(canUndo ? MiMOLookAndFeel::fountainInk : MiMOLookAndFeel::inkMuted.withAlpha(0.45f));
-    g.setFont(juce::Font(12.0f, juce::Font::bold));
-    g.drawText("<-", L.undoBtn.toNearestInt(), juce::Justification::centred);
-    g.setColour(canRedo ? MiMOLookAndFeel::fountainInk : MiMOLookAndFeel::inkMuted.withAlpha(0.45f));
-    g.drawText("->", L.redoBtn.toNearestInt(), juce::Justification::centred);
-
-    auto drawStepPair = [&](juce::Rectangle<float> decR, juce::Rectangle<float> incR, const juce::String& label, int seed)
-    {
-        MiMOLookAndFeel::drawSketchBox(g, decR, seed, MiMOLookAndFeel::paperCard, 0.75f);
-        MiMOLookAndFeel::drawSketchBox(g, incR, seed + 1, MiMOLookAndFeel::paperCard, 0.75f);
-        g.setColour(MiMOLookAndFeel::fountainInk);
-        g.setFont(juce::Font(10.5f, juce::Font::bold));
-        g.drawText("-", decR.toNearestInt(), juce::Justification::centred);
-        g.drawText("+", incR.toNearestInt(), juce::Justification::centred);
-        g.drawText(label, static_cast<int>(decR.getRight()), static_cast<int>(decR.getY()),
-                   static_cast<int>(incR.getX() - decR.getRight()), static_cast<int>(decR.getHeight()), juce::Justification::centred);
-    };
-    drawStepPair(L.wDecBtn, L.wIncBtn, juce::String(m.layout.widthUnits) + "U", 9420);
-    drawStepPair(L.hDecBtn, L.hIncBtn, juce::String(m.layout.heightUnits) + "U", 9422);
-
-    MiMOLookAndFeel::drawSketchBox(g, L.auditionBtn, 9430, MiMOLookAndFeel::familyMix, 0.55f);
-    g.setColour(MiMOLookAndFeel::fountainInk);
-    g.setFont(juce::Font(10.0f, juce::Font::bold));
-    g.drawText(juce::String::fromUTF8("\xe2\x96\xb6 Prova Suono"), L.auditionBtn.toNearestInt(), juce::Justification::centred);
-
-    MiMOLookAndFeel::drawSketchBox(g, L.resetBtn, 9433, MiMOLookAndFeel::alarmRed, 0.24f, MiMOLookAndFeel::alarmRed.withAlpha(0.70f), 1.2f, false, MiMOLookAndFeel::paperCard);
-    g.setColour(MiMOLookAndFeel::fountainInk);
-    g.drawText("Ripristina Default", L.resetBtn.toNearestInt(), juce::Justification::centred);
-
-    MiMOLookAndFeel::drawSketchBox(g, L.saveBtn, 9431, st.isDirty ? MiMOLookAndFeel::crayonOchre : famCol, 0.62f);
-    g.setColour(MiMOLookAndFeel::fountainInk);
-    g.drawText(st.isDirty ? "Salva Modifiche *" : "Salva su File", L.saveBtn.toNearestInt(), juce::Justification::centred);
-
-    MiMOLookAndFeel::drawSketchBox(g, L.copyAiBtn, 9432, MiMOLookAndFeel::familyInput, 0.45f);
-    g.setColour(MiMOLookAndFeel::fountainInk);
-    g.drawText("Copia per AI", L.copyAiBtn.toNearestInt(), juce::Justification::centred);
+    // 2. Barra Strumenti (2 righe stile Web Designer)
+    DesignWorkbenchToolbar::paint(g, comp, L.toolbar);
 
     // 3. Stage Centrale
     MiMOLookAndFeel::drawSketchBox(g, L.stageArea, 9450, MiMOLookAndFeel::paperBg, 0.94f, MiMOLookAndFeel::borderSubtle, 1.2f);
@@ -344,13 +331,19 @@ void DesignWorkbenchView::paint(juce::Graphics& g, MainComponent& comp)
         const auto cardRect = getCardRectOnStage(comp, L);
         g.saveState();
         g.reduceClipRegion(L.stageArea.reduced(2.0f).toNearestInt());
-        g.setColour(MiMOLookAndFeel::inkMuted.withAlpha(0.11f));
-        for (float gx = cardRect.getX() - 48.0f; gx <= cardRect.getRight() + 48.0f; gx += 8.0f)
-            g.drawVerticalLine(static_cast<int>(gx), L.stageArea.getY() + 4.0f, L.stageArea.getBottom() - 22.0f);
-        for (float gy = cardRect.getY() - 48.0f; gy <= cardRect.getBottom() + 48.0f; gy += 8.0f)
-            g.drawHorizontalLine(static_cast<int>(gy), L.stageArea.getX() + 4.0f, L.stageArea.getRight() - 4.0f);
+
+        drawModularGridAndGuides(g, st, L.stageArea, cardRect, m);
 
         MiMOLookAndFeel::drawNeutralFamilyCard(g, cardRect, 9500, m.family, famCol, false, false, juce::Colours::transparentBlack);
+
+        // Griglia interna discreta (punti di snap agli incroci interni della card)
+        const float step = static_cast<float>(std::max(16, st.gridStepPx));
+        const float padX = m.inputs.empty() ? 0.0f : 16.0f;
+        g.setColour(MiMOLookAndFeel::inkMuted.withAlpha(0.28f));
+        for (float gx = cardRect.getX() + padX + 16.0f; gx < cardRect.getRight() - 16.0f; gx += step)
+            for (float gy = cardRect.getY() + 48.0f; gy < cardRect.getBottom() - 14.0f; gy += step)
+                g.fillEllipse(gx - 1.0f, gy - 1.0f, 2.0f, 2.0f);
+
         g.setColour(MiMOLookAndFeel::familyMix);
         g.fillEllipse(cardRect.getX() + 11.0f, cardRect.getY() + 12.0f, 9.0f, 9.0f);
         g.setColour(MiMOLookAndFeel::fountainInk);
@@ -422,6 +415,14 @@ void DesignWorkbenchView::paint(juce::Graphics& g, MainComponent& comp)
             if (ps && ps->modulatable && w.control != K::VuMeter)
                 MiMOLookAndFeel::drawPinJack(g, { wb.getCentreX(), wb.getBottom() + 4.0f }, 4.5f, PinShapeType::ModulationTri, MiMOLookAndFeel::familyInput);
 
+            if (static_cast<int>(wi) == st.swapHintWidgetIdx)
+            {
+                g.setColour(MiMOLookAndFeel::familyTempo);
+                g.drawRoundedRectangle(wb.expanded(2.0f), 4.0f, 1.8f);
+                g.setFont(juce::Font(8.0f, juce::Font::bold));
+                g.drawText("Swap", static_cast<int>(wb.getX()), static_cast<int>(wb.getY() - 11.0f), static_cast<int>(wb.getWidth()), 11, juce::Justification::centred);
+            }
+
             if (static_cast<int>(wi) == st.selectedWidgetIdx)
             {
                 g.setColour(MiMOLookAndFeel::focusRing);
@@ -430,13 +431,15 @@ void DesignWorkbenchView::paint(juce::Graphics& g, MainComponent& comp)
                     g.fillRect(getResizeHandleRect(wb));
             }
         }
+
+        drawAlignmentGuidesOverlay(g, st, cardRect);
         g.restoreState();
     }
 
     // Footer scorciatoie lineare
     g.setColour(MiMOLookAndFeel::inkMuted);
     g.setFont(juce::Font(9.4f, juce::Font::plain));
-    g.drawText(juce::String::fromUTF8("Ctrl+Z/Y Undo/Redo \xe2\x80\xa2 Ctrl+C/V/D/X Copia/Incolla/Duplica/Taglia \xe2\x80\xa2 Frecce Muovi 8px \xe2\x80\xa2 Canc Elimina \xe2\x80\xa2 Ctrl+S Salva"),
+    g.drawText(juce::String::fromUTF8("Griglia: ") + juce::String(st.gridStepPx) + juce::String::fromUTF8("px \xe2\x80\xa2 Ctrl+Z/Y Undo/Redo \xe2\x80\xa2 Ctrl+C/V/D/X \xe2\x80\xa2 Frecce Muovi \xe2\x80\xa2 Canc \xe2\x80\xa2 Ctrl+S Salva"),
                static_cast<int>(L.stageArea.getX() + 8), static_cast<int>(L.stageArea.getBottom() - 20),
                static_cast<int>(L.stageArea.getWidth() - 16), 16, juce::Justification::centred, true);
 
@@ -459,7 +462,6 @@ void DesignWorkbenchView::paint(juce::Graphics& g, MainComponent& comp)
         g.drawText(st.feedbackText, ban.toNearestInt(), juce::Justification::centred, true);
     }
 
-    // Dialog di avvertenza di verifica per Ripristina Default
     if (st.pendingResetConfirm)
     {
         g.setColour(juce::Colours::black.withAlpha(0.55f));
@@ -473,7 +475,7 @@ void DesignWorkbenchView::paint(juce::Graphics& g, MainComponent& comp)
                    static_cast<int>(L.resetDialogCard.getWidth() - 32), 22, juce::Justification::centredLeft, true);
         g.setColour(MiMOLookAndFeel::inkMuted);
         g.setFont(juce::Font(10.5f, juce::Font::plain));
-        g.drawFittedText(juce::String::fromUTF8("Tutte le modifiche correnti a layout, controlli e spiegazioni torneranno allo stato iniziale di fabbrica. Potrai comunque tornare indietro con Ctrl+Z."),
+        g.drawFittedText("Tutte le modifiche correnti a layout, controlli e spiegazioni torneranno allo stato iniziale di fabbrica. Potrai comunque tornare indietro con Ctrl+Z.",
                          juce::Rectangle<int>(static_cast<int>(L.resetDialogCard.getX() + 16), static_cast<int>(L.resetDialogCard.getY() + 44),
                                               static_cast<int>(L.resetDialogCard.getWidth() - 32), 62),
                          juce::Justification::topLeft, 4);
@@ -531,77 +533,8 @@ bool DesignWorkbenchView::handleMouseDown(MainComponent& comp, const juce::Point
 
     st.leftSearchFocused = false;
 
-    for (int p = 0; p < 3; ++p)
-    {
-        if (L.previewBtns[p].contains(pt))
-        {
-            st.previewMode = static_cast<DesignPreviewMode>(p);
-            comp.repaint();
-            return true;
-        }
-    }
-
-    if (L.undoBtn.contains(pt))
-    {
-        if (DesignWorkbenchLogic::performUndo(st))
-            setBanner(comp, "Annullato (Undo)", false);
-        comp.repaint();
+    if (DesignWorkbenchToolbar::handleMouseDown(comp, L.toolbar, pt))
         return true;
-    }
-    if (L.redoBtn.contains(pt))
-    {
-        if (DesignWorkbenchLogic::performRedo(st))
-            setBanner(comp, "Ripristinato (Redo)", false);
-        comp.repaint();
-        return true;
-    }
-
-    if (L.wDecBtn.contains(pt) || L.wIncBtn.contains(pt) || L.hDecBtn.contains(pt) || L.hIncBtn.contains(pt))
-    {
-        DesignWorkbenchLogic::pushUndoSnapshot(st);
-        if (L.wDecBtn.contains(pt)) m.layout.widthUnits = std::max(1, m.layout.widthUnits - 1);
-        if (L.wIncBtn.contains(pt)) m.layout.widthUnits = std::min(4, m.layout.widthUnits + 1);
-        if (L.hDecBtn.contains(pt)) m.layout.heightUnits = std::max(1, m.layout.heightUnits - 1);
-        if (L.hIncBtn.contains(pt)) m.layout.heightUnits = std::min(4, m.layout.heightUnits + 1);
-        int ox = 8, oy = 40;
-        DesignWorkbenchLogic::resolveWidgetCollisions(m, -1, ox, oy);
-        st.isDirty = true;
-        comp.repaint();
-        return true;
-    }
-
-    if (L.auditionBtn.contains(pt))
-    {
-        juce::String msg;
-        bool isErr = false;
-        DesignWorkbenchLogic::triggerLiveAudition(comp, m, msg, isErr);
-        setBanner(comp, msg, isErr);
-        comp.repaint();
-        return true;
-    }
-
-    if (L.resetBtn.contains(pt))
-    {
-        st.pendingResetConfirm = true;
-        st.editingFieldId.clear();
-        comp.repaint();
-        return true;
-    }
-
-    if (L.saveBtn.contains(pt))
-    {
-        saveCurrentManifest(comp);
-        comp.repaint();
-        return true;
-    }
-
-    if (L.copyAiBtn.contains(pt))
-    {
-        juce::SystemClipboard::copyTextToClipboard(DesignWorkbenchLogic::buildAiSpecPrompt(m));
-        setBanner(comp, juce::String::fromUTF8("Specifica AI copiata negli appunti \xe2\x80\x94 pronta da incollare in Antigravity."), false);
-        comp.repaint();
-        return true;
-    }
 
     if (L.inspectorTabMod.contains(pt))  { st.inspectorOnModule = true; st.editingFieldId.clear(); comp.repaint(); return true; }
     if (L.inspectorTabCtrl.contains(pt)) { st.inspectorOnModule = false; st.editingFieldId.clear(); comp.repaint(); return true; }
@@ -681,15 +614,11 @@ bool DesignWorkbenchView::handleMouseDrag(MainComponent& comp, const juce::Point
         st.dragSnapshotPushed = true;
     }
 
-    auto& w = st.currentManifest.layout.widgets[static_cast<size_t>(st.selectedWidgetIdx)];
-    const bool showExp = (st.previewMode == DesignPreviewMode::StudioExpert);
-
     if (st.draggingWidget)
     {
-        w.x = st.dragOrigX + dx;
-        w.y = st.dragOrigY + dy;
-        DesignWorkbenchLogic::clampAndSnapWidget(st.currentManifest, w, showExp);
-        DesignWorkbenchLogic::resolveWidgetCollisions(st.currentManifest, st.selectedWidgetIdx, st.swapPrevX, st.swapPrevY);
+        DesignWorkbenchLayoutEngine::applyMagneticSnapAndGuides(st, st.selectedWidgetIdx, st.dragOrigX + dx, st.dragOrigY + dy);
+        DesignWorkbenchLayoutEngine::resolveWidgetCollisions(st.currentManifest, st.selectedWidgetIdx,
+                                                             st.swapPrevX, st.swapPrevY, st.gridStepPx, &st.swapHintWidgetIdx);
         st.swapPrevX = st.currentManifest.layout.widgets[static_cast<size_t>(st.selectedWidgetIdx)].x;
         st.swapPrevY = st.currentManifest.layout.widgets[static_cast<size_t>(st.selectedWidgetIdx)].y;
         st.isDirty = true;
@@ -699,10 +628,12 @@ bool DesignWorkbenchView::handleMouseDrag(MainComponent& comp, const juce::Point
 
     if (st.resizingWidget)
     {
+        auto& w = st.currentManifest.layout.widgets[static_cast<size_t>(st.selectedWidgetIdx)];
         w.w = st.dragOrigW + dx;
         w.h = st.dragOrigH + dy;
-        DesignWorkbenchLogic::clampAndSnapWidget(st.currentManifest, w, showExp);
-        DesignWorkbenchLogic::resolveWidgetCollisions(st.currentManifest, st.selectedWidgetIdx, st.swapPrevX, st.swapPrevY);
+        DesignWorkbenchLayoutEngine::clampAndSnapWidget(st.currentManifest, w, st.gridStepPx);
+        DesignWorkbenchLayoutEngine::resolveWidgetCollisions(st.currentManifest, st.selectedWidgetIdx,
+                                                             st.swapPrevX, st.swapPrevY, st.gridStepPx, &st.swapHintWidgetIdx);
         st.isDirty = true;
         comp.repaint();
         return true;
@@ -713,9 +644,14 @@ bool DesignWorkbenchView::handleMouseDrag(MainComponent& comp, const juce::Point
 bool DesignWorkbenchView::handleMouseUp(MainComponent& comp, const juce::Point<float>& pt)
 {
     juce::ignoreUnused(pt);
-    comp.designState.draggingWidget = false;
-    comp.designState.resizingWidget = false;
-    comp.designState.dragSnapshotPushed = false;
+    auto& st = comp.designState;
+    const bool hadGuides = st.showGuideV || st.showGuideH || st.swapHintWidgetIdx >= 0;
+    st.draggingWidget = false;
+    st.resizingWidget = false;
+    st.dragSnapshotPushed = false;
+    DesignWorkbenchLayoutEngine::clearSnapGuides(st);
+    if (hadGuides)
+        comp.repaint();
     return true;
 }
 
@@ -816,7 +752,7 @@ bool DesignWorkbenchView::handleKeyPressed(MainComponent& comp, const juce::KeyP
     if (st.selectedWidgetIdx >= 0 && st.selectedWidgetIdx < static_cast<int>(st.currentManifest.layout.widgets.size()))
     {
         int stepX = 0, stepY = 0;
-        const int step = shift ? 16 : 8;
+        const int step = shift ? (st.gridStepPx * 2) : st.gridStepPx;
         if (key == juce::KeyPress::leftKey)  stepX = -step;
         if (key == juce::KeyPress::rightKey) stepX = step;
         if (key == juce::KeyPress::upKey)    stepY = -step;
@@ -828,8 +764,8 @@ bool DesignWorkbenchView::handleKeyPressed(MainComponent& comp, const juce::KeyP
             int ox = w.x, oy = w.y;
             w.x += stepX;
             w.y += stepY;
-            DesignWorkbenchLogic::clampAndSnapWidget(st.currentManifest, w, st.previewMode == DesignPreviewMode::StudioExpert);
-            DesignWorkbenchLogic::resolveWidgetCollisions(st.currentManifest, st.selectedWidgetIdx, ox, oy);
+            DesignWorkbenchLayoutEngine::clampAndSnapWidget(st.currentManifest, w, st.gridStepPx);
+            DesignWorkbenchLayoutEngine::resolveWidgetCollisions(st.currentManifest, st.selectedWidgetIdx, ox, oy, st.gridStepPx);
             st.isDirty = true;
             comp.repaint();
             return true;
