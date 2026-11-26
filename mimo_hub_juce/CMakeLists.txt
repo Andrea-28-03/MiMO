@@ -49,6 +49,8 @@ target_sources(MiMOHub PRIVATE
     Source/Audio/AudioEngineBridges.cpp
     Source/Audio/AudioEngineTriggers.cpp
     Source/Audio/AudioEngineCallback.cpp
+    Source/Audio/SampleBufferCache.h
+    Source/Audio/SampleBufferCache.cpp
     Source/Audio/NodeProcessorFactory.h
     Source/Audio/NodeProcessorFactory.cpp
     Source/Audio/DSPUtils.h
@@ -137,6 +139,8 @@ target_sources(MiMOHub PRIVATE
     Source/Data/CommunityMarketplace.cpp
     Source/Data/LibraryManager.h
     Source/Data/LibraryManager.cpp
+    Source/Data/ScopeLock.h
+    Source/Data/ScopeLock.cpp
     Source/Data/MimoModSchema.h
     Source/Data/MimoModSchema.cpp
     Source/GUI/CommunityView.h
@@ -153,6 +157,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/DesignWorkbenchLayoutEngine.cpp
     Source/GUI/DesignWorkbenchToolbar.h
     Source/GUI/DesignWorkbenchToolbar.cpp
+    Source/GUI/ScopeLockWidget.h
+    Source/GUI/ScopeLockWidget.cpp
     Source/GUI/PresetCatalog.h
     Source/GUI/PresetCatalog.cpp
     Source/GUI/CanvasUndoManager.h

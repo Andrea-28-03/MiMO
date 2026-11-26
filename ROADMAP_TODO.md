@@ -573,7 +573,7 @@
 ### 🎙️ FASE V4.4: Suite Sampling (`🔴 Strumenti → Sampler & Audio`), Moduli Paralleli & *Scope Lock*
 *Obiettivo: Rendere il sampling immediato per principianti ed espressivo per live con webcam/piezo, mantenendo il sistema a 6 colori.*
 
-- [ ] **V4.4.1. Motore Sample Lock-Free & Recinto sulla Rotella (*Scope Lock*)** `[@AUDIO @HUB @DATA]`
+- [x] **V4.4.1. Motore Sample Lock-Free & Recinto sulla Rotella (*Scope Lock*)** `[@AUDIO @HUB @DATA]`
   - Creare `Source/Audio/SampleBufferCache.h / .cpp` (decodifica `.wav/.mp3/.flac/.ogg` su worker thread in background e swap atomico zero-glitch nel callback audio).
   - Implementare il widget *Scope Lock* riutilizzabile: blocca l'escursione `0%–100%` della rotella su una *Cartella/Sottocartella*, un *Tag* o una *Playlist Preferiti `⭐`* per uso sicuro con webcam ed encoder.
 - [ ] **V4.4.2. `Single Sampler` (Drop su Canvas + One-Shot/Melodia + `● REC`)** `[@AUDIO @HUB]`
