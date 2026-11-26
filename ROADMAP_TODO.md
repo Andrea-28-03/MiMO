@@ -544,7 +544,7 @@
 
 - [x] **V4.2.1. Schema & Parser `.mimomod` (`manifest.json` + `layout.json`)** `[@DATA @STANDARDS]`
   - Creare `Source/Data/MimoModSchema.h / .cpp` per leggere identità, famiglia, motore (`native_cpp`, `vst3_clap_bridge`, `lua_script`, `cmajor_dsp`, `isf_glsl_shader`), porte I/O, parametri (`tier: "basic" | "expert"`, `min/max/default/unit/curve`, `description`), slot `rockpi_macros` (1..8) e layout su griglia `8px` (`1U–4U`).
-- [ ] **V4.2.2. Kit Mattoncini UI & Auto-Renderer Data-Driven** `[@HUB @STANDARDS]`
+- [x] **V4.2.2. Kit Mattoncini UI & Auto-Renderer Data-Driven** `[@HUB @STANDARDS]`
   - Creare `Source/GUI/AutoModuleRenderer.h / .cpp` con i mattoncini standard accessibili: `Manopola` (reset doppio-click + valore numerico + pin `▲`), `Slider`, `Toggle/Switch`, `Tendina`, `LCD numerico`, `Waveform`, `Pad`, `VU-Meter`, `Gruppo` e interruttore *Base / Esperto* (*Progressive Disclosure*).
   - Affiancare `AutoModuleRenderer` ai renderer esistenti in `CanvasNodeRenderer` senza rompere i moduli legacy.
 - [ ] **V4.2.3. Snellimento Modulare di `AudioEngine.h` e `CanvasNodeRenderer.cpp` (< 1.000 righe)** `[@STANDARDS @AUDIO @HUB]`

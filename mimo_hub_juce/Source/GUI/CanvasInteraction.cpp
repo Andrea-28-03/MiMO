@@ -1,4 +1,5 @@
 #include "CanvasInteraction.h"
+#include "AutoModuleRenderer.h"
 #include "CanvasContextMenu.h"
 #include "CanvasStage14Modules.h"
 #include "PluginBridgeUi.h"
@@ -859,6 +860,13 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
             {
                 comp.deleteNode(it->id);
                 return;
+            }
+
+            // V4.2.2: Interazioni Data-Driven per moduli .mimomod
+            if (it->mimoModId.isNotEmpty())
+            {
+                if (AutoModuleRenderer::handleMouseDown(comp, *it, worldPt, e))
+                    return;
             }
 
             // Tasto Bypass [PWR] e controlli VST3 per Effetti
@@ -1764,6 +1772,13 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
 void CanvasInteraction::handleMouseDoubleClick(MainComponent& comp, const juce::MouseEvent& e)
 {
     const auto worldPt = comp.screenToWorld(e.position);
+
+    // V4.2.2: Doppio click reset per manopole / slider dei moduli .mimomod
+    for (auto it = comp.nodes.rbegin(); it != comp.nodes.rend(); ++it)
+    {
+        if (it->mimoModId.isNotEmpty() && AutoModuleRenderer::handleDoubleClick(comp, *it, worldPt))
+            return;
+    }
 
     // Doppio click su una manopola del Mixer per resettarla al valore predefinito
     for (const auto& kh : comp.collectCanvasKnobs())

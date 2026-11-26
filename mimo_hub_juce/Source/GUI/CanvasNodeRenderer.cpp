@@ -1,4 +1,5 @@
 #include "CanvasRenderer.h"
+#include "AutoModuleRenderer.h"
 #include "CanvasNodeRenderer_Advanced.h"
 #include "CanvasStage14Modules.h"
 #include "PluginBridgeUi.h"
@@ -44,7 +45,11 @@ void CanvasRenderer::paintCanvasNode(juce::Graphics& g, MainComponent& comp, con
     if (node.isBypassed && node.type != NodeType::RockPiCentral)
         g.setOpacity(0.58f);
 
-    if (node.id.startsWith("hw-midi-keyboard"))
+    if (AutoModuleRenderer::paintNodeIfHandled(g, comp, node, box, seed, isNodeSelected, glow))
+    {
+        return;
+    }
+    else if (node.id.startsWith("hw-midi-keyboard"))
     {
         CanvasNodeRenderer_Advanced::paintMidiKeyboardNode(g, comp, node, box, seed, isNodeSelected, glow);
     }

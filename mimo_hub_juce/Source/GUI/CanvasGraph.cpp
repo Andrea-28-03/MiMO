@@ -1,4 +1,5 @@
 #include "CanvasGraph.h"
+#include "AutoModuleRenderer.h"
 #include "CanvasStage14Modules.h"
 #include "../Audio/Modules/Instruments/CT200SoundBank.h"
 #include "../Audio/Modules/Instruments/MiMOSoundBank.h"
@@ -75,6 +76,11 @@ juce::Rectangle<float> CanvasGeometry::worldToScreenRect(juce::Rectangle<float> 
 
 float CanvasGeometry::getNodeCalculatedHeight(const CanvasNode& node)
 {
+    if (node.mimoModId.isNotEmpty())
+    {
+        if (const auto opt = mimo::data::MimoModRegistry::instance().findById(node.mimoModId))
+            return AutoModuleRenderer::computeCardSize(*opt, node.showExpertParams).y;
+    }
     if (node.id.startsWith("hw-midi-keyboard"))
         return 188.0f;
     if (node.id.startsWith("hw-midi-controller"))
@@ -174,6 +180,8 @@ std::vector<KnobHit> CanvasGeometry::collectCanvasKnobs(const std::vector<Canvas
 
     for (const auto& node : nodes)
     {
+        if (AutoModuleRenderer::collectKnobsForNode(node, list))
+            continue;
         if (node.type == NodeType::NestedEffect)
         {
             if (!node.directParams.empty())
@@ -386,6 +394,8 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
 
     for (const auto& node : nodes)
     {
+        if (AutoModuleRenderer::collectPinsForNode(node, pins))
+            continue;
         if (node.type == NodeType::RockPiCentral)
         {
             // 5 Prese di connessione sotto ciascuno dei 5 tasti fisici

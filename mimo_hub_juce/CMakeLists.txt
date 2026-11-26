@@ -106,6 +106,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/CanvasRenderer.h
     Source/GUI/CanvasRenderer.cpp
     Source/GUI/CanvasNodeRenderer.cpp
+    Source/GUI/AutoModuleRenderer.h
+    Source/GUI/AutoModuleRenderer.cpp
     Source/GUI/CanvasNodeRenderer_Advanced.h
     Source/GUI/CanvasNodeRenderer_Advanced.cpp
     Source/GUI/CanvasStage14Modules.h

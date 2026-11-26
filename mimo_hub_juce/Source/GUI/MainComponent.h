@@ -47,6 +47,7 @@ public:
     friend class CanvasGraphEditor;
     friend class CanvasAnimation;
     friend class CanvasRenderer;
+    friend class AutoModuleRenderer;
     friend class CanvasNodeRenderer_Advanced;
     friend class CanvasStage14Modules;
     friend class PluginBridgeUi;

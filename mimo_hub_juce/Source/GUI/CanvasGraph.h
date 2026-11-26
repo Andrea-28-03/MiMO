@@ -188,6 +188,10 @@ struct CanvasNode
     juce::String sf2FilePath;          // Percorso file .sf2 custom esterno caricato su questo strumento
     int phraseBlockCount = 4;          // Numero blocchi attivi per Phrase-Seq Song Director (2..8)
 
+    // V4.2: Passaporto Unico Data-Driven (.mimomod) & Progressive Disclosure
+    juce::String mimoModId;
+    bool showExpertParams = false;
+
     // Moduli B (15.1): Persistenza Plugin Esterni VST3 ("Plugin Bridge")
     juce::String vst3PluginId;
     juce::String vst3PluginPath;
