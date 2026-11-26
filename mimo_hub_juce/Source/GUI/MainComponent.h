@@ -59,6 +59,7 @@ public:
     friend class CanvasContextMenu;
     friend class ShortcutsModal;
     friend class ColorLegendModal;
+    friend class LibrarySettingsModal;
     friend struct MiMOEyeDrawerAccess;
     friend void MiMOEyeDrawer::paintCanvasDropdowns(juce::Graphics& g, MainComponent& comp);
     friend void MiMOEyeDrawer::drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp);
@@ -151,6 +152,9 @@ private:
     bool settingsOpen = false;
     bool shortcutsModalOpen = false;
     bool colorLegendModalOpen = false;
+    bool libraryModalOpen = false;
+    bool libraryWizardOpen = false;
+    int selectedLibraryKindIdx = 0;
     std::set<juce::String> collapsedSubFolders;
     bool isSubFolderOpen(const juce::String& subCat) const { return collapsedSubFolders.find(subCat) == collapsedSubFolders.end(); }
     void toggleSubFolder(const juce::String& subCat)
@@ -547,6 +551,7 @@ private:
     int lastObservedMarketplaceVersion = 0;
     CommunityViewState communityState;
     std::unique_ptr<juce::FileChooser> settingsFolderChooser;
+    std::unique_ptr<juce::FileChooser> libraryFolderChooser;
     std::unique_ptr<juce::FileChooser> luaScriptChooser;
     void openVst3PickerForNode(const juce::String& nodeId);
     void assignVst3PluginToNode(const juce::String& nodeId, const dsp::ExternalPluginDescriptor& desc, bool recordUndo = true);

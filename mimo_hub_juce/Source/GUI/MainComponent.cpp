@@ -6,6 +6,8 @@
 #include "PluginEditorWindow.h"
 #include "ShortcutsModal.h"
 #include "ColorLegendModal.h"
+#include "LibrarySettingsModal.h"
+#include "../Data/LibraryManager.h"
 #include "../Audio/Modules/Instruments/MiMOSoundBank.h"
 #include "../Audio/Modules/Plugins/PluginHostManager.h"
 #include <BinaryData.h>
@@ -57,6 +59,8 @@ MainComponent::MainComponent()
     audioEngine.startAudio();
     loadSettings();
     setAppMasterVolume(appMasterVolume.load());
+    if (!mimo::data::LibraryManager::instance().isFirstRunCompleted())
+        libraryWizardOpen = true;
 
     micWorker = std::make_unique<MicWorker>(*this);
     micWorker->startThread();
@@ -1200,6 +1204,12 @@ void MainComponent::paint(juce::Graphics& g)
 
     if (colorLegendModalOpen)
         ColorLegendModal::paint(g, *this);
+
+    if (libraryModalOpen)
+        LibrarySettingsModal::paintLibraryManager(g, *this);
+
+    if (libraryWizardOpen)
+        LibrarySettingsModal::paintOnboardingWizard(g, *this);
 }
 
 void MainComponent::resized() {}
@@ -1207,6 +1217,18 @@ void MainComponent::resized() {}
 void MainComponent::mouseDown(const juce::MouseEvent& e)
 {
     currentMousePos = e.position;
+
+    if (libraryWizardOpen)
+    {
+        if (LibrarySettingsModal::handleOnboardingWizardMouseDown(*this, e.position))
+            return;
+    }
+
+    if (libraryModalOpen)
+    {
+        if (LibrarySettingsModal::handleLibraryManagerMouseDown(*this, e.position))
+            return;
+    }
 
     if (colorLegendModalOpen)
     {

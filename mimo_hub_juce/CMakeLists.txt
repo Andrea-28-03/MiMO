@@ -125,6 +125,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/LiveAlbumView.cpp
     Source/Data/CommunityMarketplace.h
     Source/Data/CommunityMarketplace.cpp
+    Source/Data/LibraryManager.h
+    Source/Data/LibraryManager.cpp
     Source/GUI/CommunityView.h
     Source/GUI/CommunityView.cpp
     Source/GUI/PresetCatalog.h
@@ -137,6 +139,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/ShortcutsModal.cpp
     Source/GUI/ColorLegendModal.h
     Source/GUI/ColorLegendModal.cpp
+    Source/GUI/LibrarySettingsModal.h
+    Source/GUI/LibrarySettingsModal.cpp
     Source/GUI/MiMOEyeDrawer.h
     Source/GUI/MiMOEyeDrawer.cpp
     Source/GUI/PluginEditorWindow.h

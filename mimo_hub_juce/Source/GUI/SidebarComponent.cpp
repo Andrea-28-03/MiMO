@@ -1087,11 +1087,18 @@ void SidebarComponent::paintSettingsPanel(juce::Graphics& g, MainComponent& comp
                    statusArea.toNearestInt(), juce::Justification::centredLeft, true);
     }
 
-    // 7. Nota di sicurezza DSP
+    // 7. Pulsante Librerie & Cartelle Globali (V4.1.3)
+    juce::Rectangle<float> libMgrBtn(panel.getX() + 14.0f, panel.getY() + 338.0f, panel.getWidth() - 28.0f, 28.0f);
+    MiMOLookAndFeel::drawSketchBox(g, libMgrBtn, 892, MiMOLookAndFeel::familyInput, 0.32f);
+    g.setColour(MiMOLookAndFeel::fountainInk);
+    g.setFont(juce::Font(10.8f, juce::Font::bold));
+    g.drawText("Librerie & Cartelle Globali...", libMgrBtn.toNearestInt(), juce::Justification::centred);
+
+    // 8. Nota di sicurezza DSP
     g.setColour(MiMOLookAndFeel::inkMuted);
     g.setFont(juce::Font(9.0f, juce::Font::plain));
     g.drawFittedText("Limitatore analogico tanh attivo. Valori > 100% amplificano i suoni deboli.",
-                     static_cast<int>(panel.getX() + 14), static_cast<int>(panel.getY() + 342),
+                     static_cast<int>(panel.getX() + 14), static_cast<int>(panel.getY() + 374),
                      static_cast<int>(panel.getWidth() - 28), 30, juce::Justification::centred, 2);
 }
 
@@ -1203,6 +1210,15 @@ bool SidebarComponent::handleMouseDown(MainComponent& comp, const juce::Point<fl
                 comp.activeTab = ActiveTab::Community;
                 comp.communityState.filter = mimo::data::CommunityFilterKind::Vst3;
                 comp.communityState.listScrollY = 0.0f;
+                comp.repaint();
+                return true;
+            }
+
+            juce::Rectangle<float> libMgrBtn(panel.getX() + 14.0f, panel.getY() + 338.0f, panel.getWidth() - 28.0f, 28.0f);
+            if (libMgrBtn.contains(pt))
+            {
+                comp.settingsOpen = false;
+                comp.libraryModalOpen = true;
                 comp.repaint();
                 return true;
             }

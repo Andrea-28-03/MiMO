@@ -2351,6 +2351,8 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
 
     if (key == juce::KeyPress::escapeKey)
     {
+        if (comp.libraryWizardOpen) { comp.libraryWizardOpen = false; comp.repaint(); return true; }
+        if (comp.libraryModalOpen) { comp.libraryModalOpen = false; comp.repaint(); return true; }
         if (comp.colorLegendModalOpen) { comp.colorLegendModalOpen = false; comp.repaint(); return true; }
         if (comp.shortcutsModalOpen) { comp.shortcutsModalOpen = false; comp.repaint(); return true; }
         if (comp.visionFullMonitorOpen) { comp.visionFullMonitorOpen = false; comp.repaint(); return true; }
