@@ -534,7 +534,7 @@
   - Applicare la regola *Card Neutra / Colore come Segnale* (saturazione = attivo, desaturato = Mute/Bypass, tinta 15–20% = gruppi/sottocartelle) e inserire una Legenda Colore accessibile in-app.
 - [x] **V4.1.3. Gestore Cartelle Globale (`LibraryManager`) & Setup Guidato** `[@DATA @HUB]`
   - Creare `Source/Data/LibraryManager.h / .cpp` con rilevamento cartelle `VST3` di sistema, creazione gerarchica `Documenti/MiMO/` (`Samples`, `SoundFonts`, `MIDI`, `ImpulseResponses`, `Visuals`, `Community`, `Themes`), pannello *Impostazioni → 📁 Librerie & Cartelle* (multi-cartella per tipo + riscansione) e wizard 1-click al primo avvio.
-- [ ] **V4.1.4. Verifica Build Release & Regressione Zero-Rotture** `[@DEVOPS @HUB]`
+- [x] **V4.1.4. Verifica Build Release & Regressione Zero-Rotture** `[@DEVOPS @HUB]`
   - Compilazione CMake/MSVC `Release` (exit `0`) e controllo visivo di tutti i moduli, pin e cavi esistenti in Light e Dark mode.
 
 ---
