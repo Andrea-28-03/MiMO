@@ -2,6 +2,7 @@
 #include "AutoModuleRenderer.h"
 #include "CanvasNodeRenderer_Advanced.h"
 #include "CanvasStage14Modules.h"
+#include "SamplerModuleUi.h"
 #include "PluginBridgeUi.h"
 #include "ScriptNodeUi.h"
 #include "MainComponent.h"
@@ -82,6 +83,11 @@ void CanvasRenderer::paintCanvasNode(juce::Graphics& g, MainComponent& comp, con
     }
     else if (CanvasStage14Modules::paintNodeIfHandled(g, comp, node, box, seed, isNodeSelected, glow))
     {
+        return;
+    }
+    else if (SamplerModuleUi::isSingleSamplerId(node.id))
+    {
+        SamplerModuleUi::paintSingleSamplerNode(g, comp, node, box, seed, isNodeSelected, glow);
         return;
     }
     else if (node.id.startsWith("buddy-chord"))

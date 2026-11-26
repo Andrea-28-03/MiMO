@@ -49,6 +49,10 @@ struct NodeGraphDescriptor
     std::array<int, 8> vst3MacroParamIndices = { -1, -1, -1, -1, -1, -1, -1, -1 };
     juce::String luaScriptPath;
     juce::String luaScriptInline;
+    juce::String sampleFilePath;
+    int samplerMode = 0;
+    bool samplerReverse = false;
+    bool samplerLoop = false;
     std::vector<juce::String> mixerAutoMimoSourceIds;
     int mixerTotalChannels = 1;
 };
@@ -241,6 +245,8 @@ public:
                            bool isSecondary = false, const juce::String& sourcePinId = {});
 
     void pushMicrophoneAudio(const float* monoIn, int numSamples) noexcept;
+    int getMicRingWriteIndex() const noexcept { return micRingWriteIndex.load(std::memory_order_acquire); }
+    void captureMicRingSnippet(int startWriteIdx, const juce::String& sampleKey);
     void setModulation(const juce::String& nodeId, const juce::String& paramKey, float valueNorm);
     void setModulation(const juce::String& paramKey, float valueNorm);
     void setHand3D(float x, float y, float z, bool isPresent);

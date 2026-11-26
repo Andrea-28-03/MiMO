@@ -38,7 +38,8 @@ class MainComponent : public juce::Component,
                       public juce::AudioIODeviceCallback,
                       public juce::CameraDevice::Listener,
                       public juce::MidiInputCallback,
-                      public juce::DarkModeSettingListener
+                      public juce::DarkModeSettingListener,
+                      public juce::FileDragAndDropTarget
 {
 public:
     friend class MicWorker;
@@ -51,6 +52,7 @@ public:
     friend class AutoModuleRenderer;
     friend class CanvasNodeRenderer_Advanced;
     friend class CanvasStage14Modules;
+    friend class SamplerModuleUi;
     friend class PluginBridgeUi;
     friend class ScriptNodeUi;
     friend class SidebarComponent;
@@ -113,6 +115,11 @@ public:
 
     // CameraDevice::Listener
     void imageReceived (const juce::Image& image) override { HardwareManager::processWebcamImage(*this, image); }
+
+    // FileDragAndDropTarget (Drop file audio su Canvas -> Single Sampler V4.4.2)
+    bool isInterestedInFileDrag(const juce::StringArray& files) override;
+    void filesDropped(const juce::StringArray& files, int x, int y) override;
+    std::atomic<bool> samplerRecordingActive { false };
 
     // Interazioni Mouse & Tastiera Nativa JUCE
     void mouseMove(const juce::MouseEvent& e) override;

@@ -131,6 +131,10 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
 
     // Sintesi Fisica & Drum DSP Legacy (Faust / DaisySP)
     instrumentCatalog.push_back({
+        "ins-single-sampler", "Sampler & Audio", "Single Sampler", "MiMO Sampler",
+        "Trascina file audio, Colpo/Melodia, Start/End & REC", juce::Colour(0xFFE05A47), false, false, {}
+    });
+    instrumentCatalog.push_back({
         "ins-felt-piano", "Sintesi Fisica & Drum DSP", "Warm Felt Piano", "Faust",
         "Pianoforte Verticale Intimo con Smorzamento in Feltro", colInstKeys.darker(0.06f), false, false,
         { { "b0", "Stadio Uscita", "Controlla il livello d'uscita principale del pianoforte", colInstKeys, false, { 260.0f, 150.0f },

@@ -2,6 +2,7 @@
 #include "AutoModuleRenderer.h"
 #include "CanvasContextMenu.h"
 #include "CanvasStage14Modules.h"
+#include "SamplerModuleUi.h"
 #include "PluginBridgeUi.h"
 #include "ScriptNodeUi.h"
 #include "MainComponent.h"
@@ -1017,6 +1018,8 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                     }
                 }
                 if (CanvasStage14Modules::handleMouseDownIfHandled(comp, *it, box, worldPt, e))
+                    return;
+                if (SamplerModuleUi::isSingleSamplerId(it->id) && SamplerModuleUi::handleMouseDown(comp, *it, worldPt))
                     return;
 
                 const bool isLfo = it->id.containsIgnoreCase("lfo") || it->id.containsIgnoreCase("mod_lfo");

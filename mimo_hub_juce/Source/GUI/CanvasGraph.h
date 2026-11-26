@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "../Data/ScopeLock.h"
 #include "MiMOLookAndFeel.h"
 #include <vector>
 #include <array>
@@ -193,6 +194,15 @@ struct CanvasNode
     // V4.2: Passaporto Unico Data-Driven (.mimomod) & Progressive Disclosure
     juce::String mimoModId;
     bool showExpertParams = false;
+
+    // V4.4: Suite Sampling & Scope Lock
+    juce::String sampleFilePath;
+    int samplerMode = 0; // 0 = Colpo (One-Shot), 1 = Melodia
+    bool samplerReverse = false;
+    bool samplerLoop = false;
+    bool samplerRecording = false;
+    int samplerRecStartIdx = 0;
+    mimo::data::ScopeLockState scopeLock;
 
     // Moduli B (15.1): Persistenza Plugin Esterni VST3 ("Plugin Bridge")
     juce::String vst3PluginId;

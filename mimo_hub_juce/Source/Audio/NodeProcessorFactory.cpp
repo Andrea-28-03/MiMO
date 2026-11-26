@@ -1,5 +1,6 @@
 #include "NodeProcessorFactory.h"
 #include "AudioDSP.h"
+#include "Modules/Instruments/SingleSamplerVoice.h"
 
 namespace mimo::audio
 {
@@ -103,6 +104,9 @@ std::unique_ptr<NodeAudioProcessor> NodeProcessorFactory::createProcessorForNode
 
     if (id.startsWithIgnoreCase("ext-lua-"))
         return std::make_unique<dsp::LuaScriptNode>(true);
+
+    if (id.startsWithIgnoreCase("ins-single-sampler") || full.contains("single sampler"))
+        return std::make_unique<dsp::SingleSamplerVoice>();
 
     if (id.startsWithIgnoreCase("ins-bank-all") || id.startsWithIgnoreCase("ins-cat-")
         || id.startsWithIgnoreCase("ins-ct") || engine.containsIgnoreCase("sound bank")

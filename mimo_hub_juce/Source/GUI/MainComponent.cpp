@@ -8,6 +8,7 @@
 #include "ColorLegendModal.h"
 #include "LibrarySettingsModal.h"
 #include "../Data/LibraryManager.h"
+#include "../Audio/SampleBufferCache.h"
 #include "../Audio/Modules/Instruments/MiMOSoundBank.h"
 #include "../Audio/Modules/Plugins/PluginHostManager.h"
 #include <BinaryData.h>
@@ -225,7 +226,7 @@ void MainComponent::audioDeviceIOCallbackWithContext (const float* const* inputC
         micDynamicEnvelope.store(pres.envelopeCv);
         micIsVoiced.store(pres.isVoiced);
 
-        if (isMicInCanvas())
+        if (isMicInCanvas() || samplerRecordingActive.load(std::memory_order_relaxed))
         {
             audioEngine.pushMicrophoneAudio(monoIn, numSamples);
             audioEngine.setModulation("hw-mic", "pitch", pres.normalizedCv);
@@ -706,6 +707,10 @@ void MainComponent::syncAudioRoutes()
         d.vst3MacroParamIndices = n.vst3MacroParamIndices;
         d.luaScriptPath = n.luaScriptPath;
         d.luaScriptInline = n.luaScriptInline;
+        d.sampleFilePath = n.sampleFilePath;
+        d.samplerMode = n.samplerMode;
+        d.samplerReverse = n.samplerReverse;
+        d.samplerLoop = n.samplerLoop;
         if (n.type == NodeType::SongMixer)
         {
             d.mixerTotalChannels = static_cast<int>(n.mixerChannels.size());
@@ -717,6 +722,11 @@ void MainComponent::syncAudioRoutes()
     }
 
     audioEngine.syncGraph(descriptors, routes);
+
+    bool anyRec = false;
+    for (const auto& n : nodes)
+        if (n.samplerRecording) { anyRec = true; break; }
+    samplerRecordingActive.store(anyRec, std::memory_order_relaxed);
 
     // Sincronizza tutti i parametri dei canali del Mixer sul DSP dopo il rebuild del grafo
     for (const auto& n : nodes)
@@ -1892,6 +1902,51 @@ void MainComponent::assignVst3NodeMacroParam(const juce::String& nodeId, int mac
     audioEngine.assignVst3NodeMacroParam(nodeId, macroSlot, paramIndex);
     bool dummy = false;
     PluginBridgeUi::pollVst3NodesUiSync(*this, dummy);
+    repaint();
+}
+
+bool MainComponent::isInterestedInFileDrag(const juce::StringArray& files)
+{
+    if (activeTab != ActiveTab::Studio)
+        return false;
+    for (const auto& f : files)
+    {
+        const juce::String ext = juce::File(f).getFileExtension().toLowerCase();
+        if (ext == ".wav" || ext == ".mp3" || ext == ".flac" || ext == ".ogg" || ext == ".aif" || ext == ".aiff")
+            return true;
+    }
+    return false;
+}
+
+void MainComponent::filesDropped(const juce::StringArray& files, int x, int y)
+{
+    if (activeTab != ActiveTab::Studio)
+        return;
+
+    juce::String firstAudio;
+    for (const auto& f : files)
+    {
+        const juce::String ext = juce::File(f).getFileExtension().toLowerCase();
+        if (ext == ".wav" || ext == ".mp3" || ext == ".flac" || ext == ".ogg" || ext == ".aif" || ext == ".aiff")
+        {
+            firstAudio = f;
+            break;
+        }
+    }
+    if (firstAudio.isEmpty())
+        return;
+
+    pushUndoSnapshot();
+    const auto worldPt = CanvasGeometry::screenToWorld({ static_cast<float>(x), static_cast<float>(y) }, canvasOffset, canvasZoom);
+    CatalogItem smpItem {
+        "ins-single-sampler", "Sampler & Audio", "Single Sampler", "MiMO Sampler",
+        "Trascina file audio, Colpo/Melodia, Start/End & REC", MiMOLookAndFeel::crayonPeach, false, false, {}
+    };
+    auto node = createInstrumentNodeFromCatalog(smpItem, worldPt - juce::Point<float>{ 148.0f, 123.0f }, fxCounter++);
+    node.sampleFilePath = firstAudio;
+    mimo::audio::SampleBufferCache::instance().requestLoadAsync(firstAudio);
+    nodes.push_back(std::move(node));
+    syncAudioRoutes();
     repaint();
 }
 

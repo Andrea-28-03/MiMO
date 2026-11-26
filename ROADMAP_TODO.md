@@ -576,7 +576,7 @@
 - [x] **V4.4.1. Motore Sample Lock-Free & Recinto sulla Rotella (*Scope Lock*)** `[@AUDIO @HUB @DATA]`
   - Creare `Source/Audio/SampleBufferCache.h / .cpp` (decodifica `.wav/.mp3/.flac/.ogg` su worker thread in background e swap atomico zero-glitch nel callback audio).
   - Implementare il widget *Scope Lock* riutilizzabile: blocca l'escursione `0%–100%` della rotella su una *Cartella/Sottocartella*, un *Tag* o una *Playlist Preferiti `⭐`* per uso sicuro con webcam ed encoder.
-- [ ] **V4.4.2. `Single Sampler` (Drop su Canvas + One-Shot/Melodia + `● REC`)** `[@AUDIO @HUB]`
+- [x] **V4.4.2. `Single Sampler` (Drop su Canvas + One-Shot/Melodia + `● REC`)** `[@AUDIO @HUB]`
   - Trascinare un file audio dal PC sul canvas crea automaticamente il modulo carico; commutabile `Colpo` / `Melodia` polifonica, waveform con `Start`/`End`, `Intonazione`, `Decay`, `Reverse`, `Loop`, `● REC` rapido da microfono/ingresso e stato UX `File Mancante → [Ricollega]`.
 - [ ] **V4.4.3. `Folder Sampler` (Cartelle Annidate + Tendina + Rotella Modulabile)** `[@AUDIO @HUB @DATA]`
   - Collegato al `LibraryManager` con menu a tendina gerarchico (cartelle/sottocartelle), *Scope Lock* e rotella `Sample` modulabile (`▲`) a zero scricchiolii.

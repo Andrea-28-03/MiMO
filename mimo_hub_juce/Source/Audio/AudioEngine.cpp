@@ -1,5 +1,7 @@
 #include "AudioEngine.h"
 #include "NodeProcessorFactory.h"
+#include "Modules/Instruments/SingleSamplerVoice.h"
+#include "SampleBufferCache.h"
 
 namespace mimo::audio
 {
@@ -116,6 +118,11 @@ void AudioEngine::syncGraph(const std::vector<NodeGraphDescriptor>& descriptors,
                 }
                 if (auto* mixer = dynamic_cast<dsp::SongPartMixerProcessor*>(existingNode->processor.get()))
                     mixer->setActiveChannels(d.mixerTotalChannels);
+                if (auto* smp = dynamic_cast<dsp::SingleSamplerVoice*>(existingNode->processor.get()))
+                {
+                    smp->setSamplePath(d.sampleFilePath);
+                    smp->setSamplerFlags(d.samplerMode, d.samplerReverse, d.samplerLoop);
+                }
                 if (auto* vst = dynamic_cast<dsp::Vst3BridgeProcessor*>(existingNode->processor.get()))
                 {
                     vst->setMacroCount(d.vst3MacroCount);
@@ -179,6 +186,11 @@ void AudioEngine::syncGraph(const std::vector<NodeGraphDescriptor>& descriptors,
                 }
                 if (auto* mixer = dynamic_cast<dsp::SongPartMixerProcessor*>(node->processor.get()))
                     mixer->setActiveChannels(d.mixerTotalChannels);
+                if (auto* smp = dynamic_cast<dsp::SingleSamplerVoice*>(node->processor.get()))
+                {
+                    smp->setSamplePath(d.sampleFilePath);
+                    smp->setSamplerFlags(d.samplerMode, d.samplerReverse, d.samplerLoop);
+                }
                 if (auto* vst = dynamic_cast<dsp::Vst3BridgeProcessor*>(node->processor.get()))
                 {
                     vst->setMacroCount(d.vst3MacroCount);
@@ -523,6 +535,26 @@ void AudioEngine::pushMicrophoneAudio(const float* monoIn, int numSamples) noexc
         wr++;
     }
     micRingWriteIndex.store(wr, std::memory_order_release);
+}
+
+void AudioEngine::captureMicRingSnippet(int startWriteIdx, const juce::String& sampleKey)
+{
+    const int endWriteIdx = micRingWriteIndex.load(std::memory_order_acquire);
+    int available = endWriteIdx - startWriteIdx;
+    if (available <= 64)
+        available = std::min(micRingBufferSize / 2, static_cast<int>(currentSampleRate * 2.0));
+    available = juce::jlimit(64, micRingBufferSize, available);
+
+    juce::AudioBuffer<float> buf(1, available);
+    float* dst = buf.getWritePointer(0);
+    const int base = endWriteIdx - available;
+    for (int i = 0; i < available; ++i)
+    {
+        const int idx = ((base + i) % micRingBufferSize + micRingBufferSize) % micRingBufferSize;
+        dst[i] = micRingBuffer[static_cast<size_t>(idx)];
+    }
+
+    SampleBufferCache::instance().storeRecordedSample(sampleKey, buf, currentSampleRate);
 }
 
 void AudioEngine::setModulation(const juce::String& nodeId, const juce::String& paramKey, float valueNorm)
