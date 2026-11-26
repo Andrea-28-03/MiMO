@@ -2,7 +2,9 @@
 #include "DesignWorkbenchView.h"
 #include "DesignWorkbenchLayoutEngine.h"
 #include "../Data/LibraryManager.h"
+#include "../Audio/Modules/Plugins/PluginHostManager.h"
 #include "MainComponent.h"
+#include "CanvasGraphEditor.h"
 #include "PresetCatalog.h"
 #include "AutoModuleRenderer.h"
 #include "ThemeManager.h"
@@ -774,6 +776,141 @@ juce::String DesignWorkbenchLogic::buildAiSpecPrompt(const mimo::data::MimoModMa
     s << "## `manifest.json`\n```json\n" << mimo::data::MimoModParser::toManifestJson(m) << "\n```\n\n";
     s << "## `layout.json`\n```json\n" << mimo::data::MimoModParser::toLayoutJson(m.layout) << "\n```\n";
     return s;
+}
+
+void DesignWorkbenchLogic::syncStudioPreviewNode(MainComponent& comp)
+{
+    auto& st = DesignWorkbenchView::getState(comp);
+    const auto& m = st.currentManifest;
+    const bool showExpert = (st.previewMode == DesignPreviewMode::StudioExpert);
+
+    CanvasNode n;
+    if (m.id == "hw-drum")
+    {
+        n.id = "hw-drum";
+        n.type = NodeType::HardwareModule;
+        n.label = m.name.isNotEmpty() ? m.name : "Modulo Percussioni Piezo";
+        n.subtitle = "1-5 Sensori Tattili Indipendenti";
+        n.portBadge = "P1";
+        n.size = { 265.0f, 196.0f };
+        n.crayonColour = juce::Colour(0xFF0284C7);
+        n.modOutputs = { { "vel", "Velocity Dinamica", MiMOLookAndFeel::crayonCherry } };
+        static const char* defaultPadNames[] = { "Kick", "Snare", "Hi-Hat", "Tom" };
+        for (int i = 0; i < 4; ++i)
+        {
+            NodeOutputGroup grp;
+            grp.id = "piezo_pad_" + juce::String(i + 1);
+            grp.name = "Pad " + juce::String(i + 1) + " (" + defaultPadNames[i] + ")";
+            grp.isExpanded = false;
+            grp.items = {
+                { "mod:piezo_vel_" + juce::String(i + 1), juce::CharPointer_UTF8("Velocit\xc3\xa0 Dinamica"), MiMOLookAndFeel::crayonCherry, false, "(verso manopola)" },
+                { "audio:piezo_raw_" + juce::String(i + 1), "Audio RAW", MiMOLookAndFeel::crayonSage, false, "(audio puro piezo)" }
+            };
+            n.outputGroups.push_back(grp);
+        }
+        n.size.y = CanvasGeometry::getNodeCalculatedHeight(n);
+    }
+    else if (m.id == "integrated-mic" || m.id == "hw-mic")
+    {
+        n.id = "hw-mic";
+        n.type = NodeType::HardwareModule;
+        n.isIntegratedMic = true;
+        n.label = m.name.isNotEmpty() ? m.name : "Microfono Live & Pitch";
+        n.portBadge = "MIC";
+        n.subtitle = "Trigger, Pitch CV & Envelope";
+        n.size = { 260.0f, 260.0f };
+        n.crayonColour = juce::Colour(0xFF06B6D4);
+        n.modOutputs = {
+            { "pitch", "Pitch CV (Voce)",      MiMOLookAndFeel::crayonCyan },
+            { "env",   "Dynamic Env Follower", MiMOLookAndFeel::crayonPeach },
+            { "gate",  "Gate Voce (On/Off)",   MiMOLookAndFeel::crayonMint }
+        };
+    }
+    else if (m.id == "integrated-webcam" || m.id == "integrated-cam" || m.id == "hw-eye" || m.id == "hw-brows"
+             || m.id == "hw-eyes" || m.id == "hw-smile" || m.id == "hw-mustache" || m.id == "hw-body"
+             || m.id == "hw-gest-hands" || m.id == "hw-gest-face" || m.id == "hw-gest-body" || m.id == "hw-gest-social")
+    {
+        const juce::String targetId = (m.id == "integrated-webcam" || m.id == "integrated-cam") ? juce::String("hw-eye") : m.id;
+        n = CanvasGraphEditor::createVisionModuleNode(targetId, { 0.0f, 0.0f });
+    }
+    else
+    {
+        const CatalogItem* found = nullptr;
+        auto findIn = [&](const std::vector<CatalogItem>& cat)
+        {
+            for (const auto& it : cat)
+                if (it.id == m.id) { found = &it; return true; }
+            return false;
+        };
+        if (!findIn(PresetCatalog::getHardwareCatalog()))
+            if (!findIn(comp.instrumentCatalog))
+                if (!findIn(comp.effectCatalog))
+                    findIn(comp.utilityCatalog);
+
+        CatalogItem vstFallback;
+        if (found == nullptr && m.id.startsWith("vst3-"))
+        {
+            const juce::String rawId = m.id.fromFirstOccurrenceOf("vst3-", false, false);
+            for (const auto& d : mimo::dsp::PluginHostManager::instance().getKnownPlugins())
+            {
+                if (d.identifier == rawId)
+                {
+                    vstFallback = {
+                        m.id,
+                        d.isInstrument ? "STRUMENTI" : "EFFETTI",
+                        d.name,
+                        "VST3",
+                        d.vendor.isNotEmpty() ? d.vendor : "Plugin VST3 Locale",
+                        d.isInstrument ? MiMOLookAndFeel::crayonPeach : MiMOLookAndFeel::crayonCyan,
+                        !d.isInstrument,
+                        true,
+                        {}
+                    };
+                    vstFallback.vst3PluginId = d.identifier;
+                    vstFallback.vst3PluginPath = d.fileOrIdentifier;
+                    found = &vstFallback;
+                    break;
+                }
+            }
+        }
+
+        if (found != nullptr)
+        {
+            n = found->isEffect
+                ? CanvasGraphHelper::createFxNodeFromCatalog(*found, { 0.0f, 0.0f }, 1)
+                : CanvasGraphHelper::createInstrumentNodeFromCatalog(*found, { 0.0f, 0.0f }, 1);
+        }
+        else
+        {
+            n.id = m.id;
+            n.type = (m.family == ModuleFamily::Effect) ? NodeType::NestedEffect : NodeType::InstrumentNode;
+            n.mimoModId = m.id;
+            n.label = m.name;
+            n.subtitle = m.summary;
+            n.crayonColour = MiMOLookAndFeel::familyColour(m.family);
+            n.size = AutoModuleRenderer::computeCardSize(m, showExpert);
+        }
+    }
+
+    if (m.name.isNotEmpty())
+        n.label = m.name;
+    n.showExpertParams = showExpert;
+
+    // Sincronizza valori/etichette dei parametri modificati in DESIGN
+    for (const auto& ps : m.parameters)
+    {
+        for (auto& kp : n.directParams)
+            if (kp.key == ps.key) { kp.label = ps.label; kp.value = ps.defaultVal; kp.defaultVal = ps.defaultVal; }
+        for (auto& blk : n.innerBlocks)
+            for (auto& kp : blk.params)
+                if (kp.key == ps.key) { kp.label = ps.label; kp.value = ps.defaultVal; kp.defaultVal = ps.defaultVal; }
+    }
+
+    n.size.y = std::max(n.size.y, CanvasGeometry::getNodeCalculatedHeight(n));
+    st.previewNode = std::move(n);
+    st.hasPreviewNode = true;
+    st.previewNodeSourceId = m.id;
+    st.previewNodeExpert = showExpert;
 }
 
 } // namespace mimo

@@ -5,6 +5,7 @@
 #include "DesignWorkbenchToolbar.h"
 #include "DesignWorkbenchLayoutEngine.h"
 #include "MainComponent.h"
+#include "CanvasRenderer.h"
 #include "MiMOLookAndFeel.h"
 #include "ThemeManager.h"
 #include <algorithm>
@@ -83,7 +84,12 @@ juce::Rectangle<float> getCardRectOnStage(const MainComponent& comp, const Workb
 {
     const auto& st = DesignWorkbenchView::getState(comp);
     const bool showExp = (st.previewMode == DesignPreviewMode::StudioExpert);
-    const auto sz = DesignWorkbenchLogic::computeCanvasCardSize(st.currentManifest, showExp);
+    juce::Point<float> sz = DesignWorkbenchLogic::computeCanvasCardSize(st.currentManifest, showExp);
+    if (st.hasPreviewNode && st.previewNodeSourceId == st.currentManifest.id && st.previewNode.mimoModId.isEmpty())
+    {
+        sz.x = std::max(sz.x, st.previewNode.size.x);
+        sz.y = std::max(sz.y, st.previewNode.size.y);
+    }
     const float cx = std::round((L.stageArea.getCentreX() - sz.x * 0.5f) / 8.0f) * 8.0f;
     const float cy = std::round((L.stageArea.getCentreY() - sz.y * 0.5f - 10.0f) / 8.0f) * 8.0f;
     return { cx, cy, sz.x, sz.y };
@@ -305,8 +311,9 @@ bool DesignWorkbenchView::saveCurrentManifest(MainComponent& comp)
 void DesignWorkbenchView::paint(juce::Graphics& g, MainComponent& comp)
 {
     ensureInitialManifestLoaded(comp);
+    DesignWorkbenchLogic::syncStudioPreviewNode(comp);
     const auto L = computeLayout(comp);
-    const auto& st = comp.designState;
+    auto& st = comp.designState;
     const auto& m = st.currentManifest;
     const juce::Colour famCol = MiMOLookAndFeel::familyColour(m.family);
     const bool showExpert = (st.previewMode == DesignPreviewMode::StudioExpert);
@@ -334,101 +341,137 @@ void DesignWorkbenchView::paint(juce::Graphics& g, MainComponent& comp)
 
         drawModularGridAndGuides(g, st, L.stageArea, cardRect, m);
 
-        MiMOLookAndFeel::drawNeutralFamilyCard(g, cardRect, 9500, m.family, famCol, false, false, juce::Colours::transparentBlack);
-
-        // Griglia interna discreta (punti di snap agli incroci interni della card)
-        const float step = static_cast<float>(std::max(16, st.gridStepPx));
-        const float padX = m.inputs.empty() ? 0.0f : 16.0f;
-        g.setColour(MiMOLookAndFeel::inkMuted.withAlpha(0.28f));
-        for (float gx = cardRect.getX() + padX + 16.0f; gx < cardRect.getRight() - 16.0f; gx += step)
-            for (float gy = cardRect.getY() + 48.0f; gy < cardRect.getBottom() - 14.0f; gy += step)
-                g.fillEllipse(gx - 1.0f, gy - 1.0f, 2.0f, 2.0f);
-
-        g.setColour(MiMOLookAndFeel::familyMix);
-        g.fillEllipse(cardRect.getX() + 11.0f, cardRect.getY() + 12.0f, 9.0f, 9.0f);
-        g.setColour(MiMOLookAndFeel::fountainInk);
-        g.setFont(juce::Font(13.5f, juce::Font::bold));
-        g.drawText(m.name, static_cast<int>(cardRect.getX() + 26), static_cast<int>(cardRect.getY() + 7),
-                   static_cast<int>(cardRect.getWidth() - 90), 18, juce::Justification::centredLeft, true);
-        g.setColour(MiMOLookAndFeel::inkMuted);
-        g.setFont(juce::Font(9.5f, juce::Font::plain));
-        g.drawText(ThemeManager::getFamilyBadge(m.family) + juce::String::fromUTF8(showExpert ? " \xe2\x80\xa2 ESPERTO" : " \xe2\x80\xa2 BASE"),
-                   static_cast<int>(cardRect.getX() + 26), static_cast<int>(cardRect.getY() + 23),
-                   static_cast<int>(cardRect.getWidth() - 90), 13, juce::Justification::centredLeft, true);
-
-        for (size_t i = 0; i < m.inputs.size(); ++i)
+        const bool useExactStudioRenderer = st.hasPreviewNode && (st.previewNode.mimoModId.isEmpty() || !st.isDirty);
+        if (useExactStudioRenderer)
         {
-            const float py = cardRect.getY() + 48.0f + static_cast<float>(i) * 24.0f;
-            MiMOLookAndFeel::drawPinJack(g, { cardRect.getX(), py }, 5.5f, m.inputs[i].shapeType, famCol);
-            g.setColour(MiMOLookAndFeel::fountainInk.withAlpha(0.78f));
-            g.setFont(juce::Font(7.8f, juce::Font::bold));
-            g.drawText(m.inputs[i].label.isNotEmpty() ? m.inputs[i].label : m.inputs[i].kind.toUpperCase(),
-                       static_cast<int>(cardRect.getX() + 8), static_cast<int>(py - 7.0f), 36, 14, juce::Justification::centredLeft, true);
+            st.previewNode.pos = cardRect.getTopLeft();
+            st.previewNode.targetPos = cardRect.getTopLeft();
+            st.renderPreviewNodeOverride = true;
+            const auto previewPins = CanvasGeometry::collectAllPins(std::vector<CanvasNode>{ st.previewNode });
+            CanvasRenderer::paintCanvasNode(g, comp, st.previewNode);
+            CanvasRenderer::paintPinsForNode(g, comp, previewPins, st.previewNode.id);
+            st.renderPreviewNodeOverride = false;
+
+            for (size_t wi = 0; wi < m.layout.widgets.size(); ++wi)
+            {
+                const auto& w = m.layout.widgets[wi];
+                const auto* ps = w.paramKey.isNotEmpty() ? m.findParameter(w.paramKey) : nullptr;
+                if (!showExpert && ps != nullptr && ps->tier == mimo::data::ParamTier::Expert)
+                    continue;
+                const auto wb = getWidgetRectOnStage(comp, cardRect, w);
+                if (static_cast<int>(wi) == st.swapHintWidgetIdx)
+                {
+                    g.setColour(MiMOLookAndFeel::familyTempo);
+                    g.drawRoundedRectangle(wb.expanded(2.0f), 4.0f, 1.8f);
+                    g.setFont(juce::Font(8.0f, juce::Font::bold));
+                    g.drawText("Swap", static_cast<int>(wb.getX()), static_cast<int>(wb.getY() - 11.0f), static_cast<int>(wb.getWidth()), 11, juce::Justification::centred);
+                }
+                if (static_cast<int>(wi) == st.selectedWidgetIdx)
+                {
+                    g.setColour(MiMOLookAndFeel::focusRing);
+                    g.drawRoundedRectangle(wb.expanded(2.0f), 4.0f, 2.0f);
+                    if (w.control != mimo::data::ControlWidgetKind::VuMeter)
+                        g.fillRect(getResizeHandleRect(wb));
+                }
+            }
         }
-        for (size_t i = 0; i < m.outputs.size(); ++i)
+        else
         {
-            const float py = cardRect.getY() + 48.0f + static_cast<float>(i) * 24.0f;
-            MiMOLookAndFeel::drawPinJack(g, { cardRect.getRight(), py }, 5.5f, m.outputs[i].shapeType, famCol);
-            g.setColour(MiMOLookAndFeel::fountainInk.withAlpha(0.78f));
-            g.setFont(juce::Font(7.8f, juce::Font::bold));
-            g.drawText(m.outputs[i].label.isNotEmpty() ? m.outputs[i].label : m.outputs[i].kind.toUpperCase(),
-                       static_cast<int>(cardRect.getRight() - 44), static_cast<int>(py - 7.0f), 36, 14, juce::Justification::centredRight, true);
-        }
+            MiMOLookAndFeel::drawNeutralFamilyCard(g, cardRect, 9500, m.family, famCol, false, false, juce::Colours::transparentBlack);
 
-        for (size_t wi = 0; wi < m.layout.widgets.size(); ++wi)
-        {
-            const auto& w = m.layout.widgets[wi];
-            const auto* ps = w.paramKey.isNotEmpty() ? m.findParameter(w.paramKey) : nullptr;
-            if (!showExpert && ps != nullptr && ps->tier == mimo::data::ParamTier::Expert)
-                continue;
+            // Griglia interna discreta (punti di snap agli incroci interni della card)
+            const float step = static_cast<float>(std::max(16, st.gridStepPx));
+            const float padX = m.inputs.empty() ? 0.0f : 16.0f;
+            g.setColour(MiMOLookAndFeel::inkMuted.withAlpha(0.28f));
+            for (float gx = cardRect.getX() + padX + 16.0f; gx < cardRect.getRight() - 16.0f; gx += step)
+                for (float gy = cardRect.getY() + 48.0f; gy < cardRect.getBottom() - 14.0f; gy += step)
+                    g.fillEllipse(gx - 1.0f, gy - 1.0f, 2.0f, 2.0f);
 
-            const auto wb = getWidgetRectOnStage(comp, cardRect, w);
-            const juce::String lbl = w.label.isNotEmpty() ? w.label : (ps ? ps->label : w.id);
-            const float normVal = (ps && ps->maxVal > ps->minVal) ? ((ps->defaultVal - ps->minVal) / (ps->maxVal - ps->minVal)) : 0.5f;
-            const juce::String valStr = ps ? (juce::String(ps->defaultVal, ps->defaultVal >= 10.0f ? 0 : 1) + " " + ps->unit) : "";
+            CanvasRenderer::drawMuteLed(g, cardRect.getX() + 15.0f, cardRect.getY() + 17.0f, false, 9500);
+            g.setColour(MiMOLookAndFeel::fountainInk);
+            g.setFont(juce::Font(13.5f, juce::Font::bold));
+            g.drawText(m.name, static_cast<int>(cardRect.getX() + 26), static_cast<int>(cardRect.getY() + 7),
+                       static_cast<int>(cardRect.getWidth() - 90), 18, juce::Justification::centredLeft, true);
+            g.setColour(MiMOLookAndFeel::inkMuted);
+            g.setFont(juce::Font(9.5f, juce::Font::plain));
+            g.drawText(ThemeManager::getFamilyBadge(m.family) + juce::String::fromUTF8(showExpert ? " \xe2\x80\xa2 ESPERTO" : " \xe2\x80\xa2 BASE"),
+                       static_cast<int>(cardRect.getX() + 26), static_cast<int>(cardRect.getY() + 23),
+                       static_cast<int>(cardRect.getWidth() - 90), 13, juce::Justification::centredLeft, true);
 
-            using K = mimo::data::ControlWidgetKind;
-            if (w.control == K::Knob)
-                MiMOLookAndFeel::drawCrayonKnob(g, wb, normVal, famCol, lbl, valStr, 9600 + static_cast<int>(wi));
-            else if (w.control == K::VuMeter)
+            for (size_t i = 0; i < m.inputs.size(); ++i)
             {
-                g.setColour(MiMOLookAndFeel::paperBg);
-                g.fillRoundedRectangle(wb, 3.0f);
-                g.setColour(MiMOLookAndFeel::familyMix.withAlpha(0.75f));
-                g.fillRoundedRectangle(wb.withWidth(wb.getWidth() * 0.45f), 3.0f);
+                const float py = cardRect.getY() + 48.0f + static_cast<float>(i) * 24.0f;
+                MiMOLookAndFeel::drawPinJack(g, { cardRect.getX(), py }, 5.5f, m.inputs[i].shapeType, famCol);
+                g.setColour(MiMOLookAndFeel::fountainInk.withAlpha(0.78f));
+                g.setFont(juce::Font(7.8f, juce::Font::bold));
+                g.drawText(m.inputs[i].label.isNotEmpty() ? m.inputs[i].label : m.inputs[i].kind.toUpperCase(),
+                           static_cast<int>(cardRect.getX() + 8), static_cast<int>(py - 7.0f), 36, 14, juce::Justification::centredLeft, true);
             }
-            else if (w.control == K::GroupBox)
+            for (size_t i = 0; i < m.outputs.size(); ++i)
             {
-                g.setColour(famCol.withAlpha(0.16f));
-                g.fillRoundedRectangle(wb, 5.0f);
-                g.setColour(famCol.withAlpha(0.70f));
-                g.drawRoundedRectangle(wb, 5.0f, 1.2f);
-            }
-            else
-            {
-                MiMOLookAndFeel::drawSketchBox(g, wb, 9650 + static_cast<int>(wi), famCol, 0.25f, juce::Colours::transparentBlack, 1.2f, false, MiMOLookAndFeel::paperBg);
-                g.setColour(MiMOLookAndFeel::fountainInk);
-                g.setFont(juce::Font(9.5f, juce::Font::bold));
-                g.drawText(lbl, wb.toNearestInt(), juce::Justification::centred, true);
+                const float py = cardRect.getY() + 48.0f + static_cast<float>(i) * 24.0f;
+                MiMOLookAndFeel::drawPinJack(g, { cardRect.getRight(), py }, 5.5f, m.outputs[i].shapeType, famCol);
+                g.setColour(MiMOLookAndFeel::fountainInk.withAlpha(0.78f));
+                g.setFont(juce::Font(7.8f, juce::Font::bold));
+                g.drawText(m.outputs[i].label.isNotEmpty() ? m.outputs[i].label : m.outputs[i].kind.toUpperCase(),
+                           static_cast<int>(cardRect.getRight() - 44), static_cast<int>(py - 7.0f), 36, 14, juce::Justification::centredRight, true);
             }
 
-            if (ps && ps->modulatable && w.control != K::VuMeter)
-                MiMOLookAndFeel::drawPinJack(g, { wb.getCentreX(), wb.getBottom() + 4.0f }, 4.5f, PinShapeType::ModulationTri, MiMOLookAndFeel::familyInput);
-
-            if (static_cast<int>(wi) == st.swapHintWidgetIdx)
+            for (size_t wi = 0; wi < m.layout.widgets.size(); ++wi)
             {
-                g.setColour(MiMOLookAndFeel::familyTempo);
-                g.drawRoundedRectangle(wb.expanded(2.0f), 4.0f, 1.8f);
-                g.setFont(juce::Font(8.0f, juce::Font::bold));
-                g.drawText("Swap", static_cast<int>(wb.getX()), static_cast<int>(wb.getY() - 11.0f), static_cast<int>(wb.getWidth()), 11, juce::Justification::centred);
-            }
+                const auto& w = m.layout.widgets[wi];
+                const auto* ps = w.paramKey.isNotEmpty() ? m.findParameter(w.paramKey) : nullptr;
+                if (!showExpert && ps != nullptr && ps->tier == mimo::data::ParamTier::Expert)
+                    continue;
 
-            if (static_cast<int>(wi) == st.selectedWidgetIdx)
-            {
-                g.setColour(MiMOLookAndFeel::focusRing);
-                g.drawRoundedRectangle(wb.expanded(2.0f), 4.0f, 2.0f);
-                if (w.control != K::VuMeter)
-                    g.fillRect(getResizeHandleRect(wb));
+                const auto wb = getWidgetRectOnStage(comp, cardRect, w);
+                const juce::String lbl = w.label.isNotEmpty() ? w.label : (ps ? ps->label : w.id);
+                const float normVal = (ps && ps->maxVal > ps->minVal) ? ((ps->defaultVal - ps->minVal) / (ps->maxVal - ps->minVal)) : 0.5f;
+                const juce::String valStr = ps ? (juce::String(ps->defaultVal, ps->defaultVal >= 10.0f ? 0 : 1) + " " + ps->unit) : "";
+
+                using K = mimo::data::ControlWidgetKind;
+                if (w.control == K::Knob)
+                    MiMOLookAndFeel::drawCrayonKnob(g, wb, normVal, famCol, lbl, valStr, 9600 + static_cast<int>(wi));
+                else if (w.control == K::VuMeter)
+                {
+                    g.setColour(MiMOLookAndFeel::paperBg);
+                    g.fillRoundedRectangle(wb, 3.0f);
+                    g.setColour(MiMOLookAndFeel::familyMix.withAlpha(0.75f));
+                    g.fillRoundedRectangle(wb.withWidth(wb.getWidth() * 0.45f), 3.0f);
+                }
+                else if (w.control == K::GroupBox)
+                {
+                    g.setColour(famCol.withAlpha(0.16f));
+                    g.fillRoundedRectangle(wb, 5.0f);
+                    g.setColour(famCol.withAlpha(0.70f));
+                    g.drawRoundedRectangle(wb, 5.0f, 1.2f);
+                }
+                else
+                {
+                    MiMOLookAndFeel::drawSketchBox(g, wb, 9650 + static_cast<int>(wi), famCol, 0.25f, juce::Colours::transparentBlack, 1.2f, false, MiMOLookAndFeel::paperBg);
+                    g.setColour(MiMOLookAndFeel::fountainInk);
+                    g.setFont(juce::Font(9.5f, juce::Font::bold));
+                    g.drawText(lbl, wb.toNearestInt(), juce::Justification::centred, true);
+                }
+
+                if (ps && ps->modulatable && w.control != K::VuMeter)
+                    MiMOLookAndFeel::drawPinJack(g, { wb.getCentreX(), wb.getBottom() + 4.0f }, 4.5f, PinShapeType::ModulationTri, MiMOLookAndFeel::familyInput);
+
+                if (static_cast<int>(wi) == st.swapHintWidgetIdx)
+                {
+                    g.setColour(MiMOLookAndFeel::familyTempo);
+                    g.drawRoundedRectangle(wb.expanded(2.0f), 4.0f, 1.8f);
+                    g.setFont(juce::Font(8.0f, juce::Font::bold));
+                    g.drawText("Swap", static_cast<int>(wb.getX()), static_cast<int>(wb.getY() - 11.0f), static_cast<int>(wb.getWidth()), 11, juce::Justification::centred);
+                }
+
+                if (static_cast<int>(wi) == st.selectedWidgetIdx)
+                {
+                    g.setColour(MiMOLookAndFeel::focusRing);
+                    g.drawRoundedRectangle(wb.expanded(2.0f), 4.0f, 2.0f);
+                    if (w.control != K::VuMeter)
+                        g.fillRect(getResizeHandleRect(wb));
+                }
             }
         }
 

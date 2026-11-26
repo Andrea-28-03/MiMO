@@ -617,6 +617,8 @@ private:
     }
     std::vector<KnobHit> collectCanvasKnobs() const
     {
+        if (designState.renderPreviewNodeOverride && designState.hasPreviewNode)
+            return CanvasGeometry::collectCanvasKnobs(std::vector<CanvasNode>{ designState.previewNode });
         return CanvasGeometry::collectCanvasKnobs(nodes);
     }
 

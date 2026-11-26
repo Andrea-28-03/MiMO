@@ -29,6 +29,7 @@ public:
     static std::vector<DesignModuleListEntry> buildModuleList(const MainComponent& comp);
     static mimo::data::MimoModManifest loadOrSynthesizeManifest(const MainComponent& comp, const juce::String& modId);
     static mimo::data::MimoModManifest createTemplateManifest(mimo::ModuleFamily family);
+    static void syncStudioPreviewNode(MainComponent& comp);
 
     static juce::Point<float> computeCanvasCardSize(const mimo::data::MimoModManifest& m, bool showExpert);
     static void clampAndSnapWidget(mimo::data::MimoModManifest& m, mimo::data::MimoLayoutWidget& w, bool showExpert, int gridStep = 16);

@@ -2,6 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "../Data/MimoModSchema.h"
+#include "CanvasGraph.h"
 
 namespace mimo
 {
@@ -93,6 +94,13 @@ struct DesignWorkbenchState
     juce::String feedbackText;
     bool feedbackIsError = false;
     double feedbackExpireSec = 0.0;
+
+    // Nodo di anteprima Studio 1:1 sincronizzato con currentManifest
+    CanvasNode previewNode;
+    bool hasPreviewNode = false;
+    bool renderPreviewNodeOverride = false;
+    juce::String previewNodeSourceId;
+    bool previewNodeExpert = false;
 };
 
 class DesignWorkbenchView

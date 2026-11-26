@@ -1,6 +1,7 @@
 #include "DesignWorkbenchSidebar.h"
 #include "DesignWorkbenchView.h"
 #include "DesignWorkbenchLogic.h"
+#include "../Audio/Modules/Plugins/PluginHostManager.h"
 #include "MainComponent.h"
 #include "PresetCatalog.h"
 #include "MiMOLookAndFeel.h"
@@ -72,17 +73,37 @@ std::vector<SectionDef> buildSidebarSections(const MainComponent& comp)
     };
 
     const auto& hwCat = PresetCatalog::getHardwareCatalog();
-    const auto& instCat = DesignWorkbenchView::getInstrumentCatalog(comp);
-    const auto& fxCat = DesignWorkbenchView::getEffectCatalog(comp);
+    auto instCat = DesignWorkbenchView::getInstrumentCatalog(comp);
+    auto fxCat = DesignWorkbenchView::getEffectCatalog(comp);
     const auto& utilCat = DesignWorkbenchView::getUtilityCatalog(comp);
+    for (const auto& d : mimo::dsp::PluginHostManager::instance().getKnownPlugins())
+    {
+        CatalogItem vst {
+            "vst3-" + d.identifier,
+            d.isInstrument ? "STRUMENTI" : "EFFETTI",
+            d.name,
+            "VST3",
+            d.vendor.isNotEmpty() ? d.vendor : "Plugin VST3 Locale",
+            d.isInstrument ? MiMOLookAndFeel::crayonPeach : MiMOLookAndFeel::crayonCyan,
+            !d.isInstrument,
+            true,
+            {}
+        };
+        vst.vst3PluginId = d.identifier;
+        vst.vst3PluginPath = d.fileOrIdentifier;
+        if (d.isInstrument)
+            instCat.push_back(std::move(vst));
+        else
+            fxCat.push_back(std::move(vst));
+    }
     trackIds(hwCat);
     trackIds(instCat);
     trackIds(fxCat);
     trackIds(utilCat);
 
     secs.push_back({ "HARDWARE & INPUT",  MiMOLookAndFeel::familyInput,      hwCat });
-    secs.push_back({ "STRUMENTI SONORI",  MiMOLookAndFeel::familyInstrument, instCat });
-    secs.push_back({ "EFFETTI & FILTRI",  MiMOLookAndFeel::familyEffect,     fxCat });
+    secs.push_back({ "STRUMENTI SONORI",  MiMOLookAndFeel::familyInstrument, std::move(instCat) });
+    secs.push_back({ "EFFETTI & FILTRI",  MiMOLookAndFeel::familyEffect,     std::move(fxCat) });
     secs.push_back({ "BUDDY & UTILITY",   MiMOLookAndFeel::familyTempo,      utilCat });
 
     std::vector<CatalogItem> customItems;
