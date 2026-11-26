@@ -1261,6 +1261,43 @@ juce::String CanvasGeometry::findAudioCableNear(const std::vector<CanvasCable>& 
 }
 
 // =============================================================================
+// Helper interno per idratare nodi pilota .mimomod (V4.2.4)
+// =============================================================================
+namespace
+{
+bool applyMimoModIfRegistered(CanvasNode& node, const juce::String& catalogId)
+{
+    const auto opt = mimo::data::MimoModRegistry::instance().findById(catalogId);
+    if (!opt.has_value())
+        return false;
+
+    const auto& manifest = *opt;
+    node.mimoModId = manifest.id;
+    node.showExpertParams = false;
+    node.label = manifest.name;
+    if (manifest.summary.isNotEmpty())
+        node.subtitle = manifest.summary;
+    node.crayonColour = MiMOLookAndFeel::familyColour(manifest.family);
+    node.directParams.clear();
+    for (const auto& ps : manifest.parameters)
+    {
+        KnobParam kp;
+        kp.key = ps.key;
+        kp.label = ps.label;
+        kp.minVal = ps.minVal;
+        kp.maxVal = ps.maxVal;
+        kp.value = ps.defaultVal;
+        kp.defaultVal = ps.defaultVal;
+        kp.unit = ps.unit;
+        kp.isExposed = true;
+        node.directParams.push_back(std::move(kp));
+    }
+    node.size = AutoModuleRenderer::computeCardSize(manifest, false);
+    return true;
+}
+} // namespace
+
+// =============================================================================
 // CanvasGraphHelper
 // =============================================================================
 CanvasNode CanvasGraphHelper::createFxNodeFromCatalog(const CatalogItem& fx, juce::Point<float> worldPos, int uniqueSeed, bool isVertical)
@@ -1306,6 +1343,7 @@ CanvasNode CanvasGraphHelper::createFxNodeFromCatalog(const CatalogItem& fx, juc
         const int numKnobs = std::max(1, static_cast<int>(node.directParams.size()));
         const float dynW = std::max(isVertical ? 245.0f : 265.0f, 24.0f + static_cast<float>(numKnobs) * 62.0f);
         node.size = { dynW, 195.0f };
+        applyMimoModIfRegistered(node, fx.id);
     }
     node.isBypassed = false;
     node.peakLevel = 0.0f;
@@ -1891,6 +1929,8 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
             { "decay",  "Decay",     0.05f, 3.0f, 0.65f, 0.65f, " s",  true }
         };
     }
+
+    applyMimoModIfRegistered(node, item.id);
 
     if (node.innerBlocks.empty())
     {

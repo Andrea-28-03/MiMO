@@ -549,7 +549,7 @@
   - Affiancare `AutoModuleRenderer` ai renderer esistenti in `CanvasNodeRenderer` senza rompere i moduli legacy.
 - [x] **V4.2.3. Snellimento Modulare di `AudioEngine.h` e `CanvasNodeRenderer.cpp` (< 1.000 righe)** `[@STANDARDS @AUDIO @HUB]`
   - Estrarre `Source/Audio/NodeProcessorFactory.h / .cpp` da `AudioEngine.h` e suddividere i renderer legacy secondo la regola Anti-Monolite (`11_CODEBASE_STRUCTURE_STANDARDS.md`).
-- [ ] **V4.2.4. Migrazione Pilota su `.mimomod` (1 Strumento, 1 Effetto, 1 Buddy)** `[@AUDIO @HUB @DATA]`
+- [x] **V4.2.4. Migrazione Pilota su `.mimomod` (1 Strumento, 1 Effetto, 1 Buddy)** `[@AUDIO @HUB @DATA]`
   - Validare parità sonora/grafica, modulazioni CV, Undo/Redo, salvataggio patch e compilazione `Release`.
 
 ---

@@ -1,0 +1,12 @@
+{
+  "width_units": 3,
+  "height_units": 2,
+  "grid_step_px": 8,
+  "widgets": [
+    { "id": "k_rate", "param": "rate", "control": "knob", "label": "Velocita", "x": 24, "y": 48, "w": 64, "h": 72 },
+    { "id": "d_wave", "param": "wave", "control": "dropdown", "label": "Forma", "x": 96, "y": 56, "w": 88, "h": 48 },
+    { "id": "k_depth", "param": "depth", "control": "knob", "label": "Ampiezza", "x": 192, "y": 48, "w": 64, "h": 72 },
+    { "id": "w_lfo", "param": "rate", "control": "waveform", "label": "Onda", "x": 24, "y": 128, "w": 232, "h": 32 },
+    { "id": "w_vu", "param": "", "control": "vu_meter", "label": "CV", "x": 16, "y": 176, "w": 280, "h": 8 }
+  ]
+}

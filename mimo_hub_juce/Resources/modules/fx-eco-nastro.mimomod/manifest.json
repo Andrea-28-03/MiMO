@@ -1,0 +1,81 @@
+{
+  "schema_version": "4.0",
+  "id": "fx-eco-nastro",
+  "name": "Tape Echo & Ping-Pong Delay",
+  "family": "effect",
+  "engine": "native_cpp",
+  "entry": "StereoTapeDelay",
+  "summary": "Vintage Analogue Tape Delay with Tone & Sync",
+  "ports": {
+    "inputs": [
+      { "id": "audio:in", "kind": "audio", "label": "IN" },
+      { "id": "sync:bpm", "kind": "sync", "label": "BPM" }
+    ],
+    "outputs": [
+      { "id": "audio:out", "kind": "audio", "label": "OUT" }
+    ]
+  },
+  "parameters": [
+    {
+      "key": "vol",
+      "label": "Volume",
+      "tier": "basic",
+      "control": "knob",
+      "min": 0.0,
+      "max": 150.0,
+      "default": 100.0,
+      "unit": " %",
+      "curve": "linear",
+      "modulatable": true
+    },
+    {
+      "key": "mix",
+      "label": "Mix",
+      "tier": "basic",
+      "control": "knob",
+      "min": 0.0,
+      "max": 100.0,
+      "default": 35.0,
+      "unit": " %",
+      "curve": "linear",
+      "modulatable": true
+    },
+    {
+      "key": "time",
+      "label": "Tempo",
+      "tier": "basic",
+      "control": "knob",
+      "min": 20.0,
+      "max": 1200.0,
+      "default": 380.0,
+      "unit": " ms",
+      "curve": "linear",
+      "modulatable": true
+    },
+    {
+      "key": "fb",
+      "label": "Feedback",
+      "tier": "basic",
+      "control": "knob",
+      "min": 0.0,
+      "max": 95.0,
+      "default": 45.0,
+      "unit": " %",
+      "curve": "linear",
+      "modulatable": true
+    },
+    {
+      "key": "tone",
+      "label": "Tape Damping",
+      "tier": "expert",
+      "control": "slider",
+      "min": 300.0,
+      "max": 15300.0,
+      "default": 4800.0,
+      "unit": " Hz",
+      "curve": "exp",
+      "modulatable": true
+    }
+  ],
+  "rockpi_macros": ["mix", "time", "fb", "tone", "vol"]
+}

@@ -1,0 +1,58 @@
+{
+  "schema_version": "4.0",
+  "id": "mod-lfo-poly",
+  "name": "LFO Multi-Onda",
+  "family": "tempo",
+  "engine": "native_cpp",
+  "entry": "MultiWaveLFONode",
+  "summary": "Oscillatore CV & Impulsi Trigger",
+  "ports": {
+    "inputs": [
+      { "id": "sync:bpm", "kind": "sync", "label": "BPM" }
+    ],
+    "outputs": [
+      { "id": "mod:out", "kind": "mod", "label": "CV" },
+      { "id": "trigger:out", "kind": "trigger", "label": "TRIG" }
+    ]
+  },
+  "parameters": [
+    {
+      "key": "rate",
+      "label": "Velocita",
+      "tier": "basic",
+      "control": "knob",
+      "min": 0.05,
+      "max": 20.0,
+      "default": 0.7,
+      "unit": " Hz",
+      "curve": "exp",
+      "modulatable": true
+    },
+    {
+      "key": "wave",
+      "label": "Forma",
+      "tier": "basic",
+      "control": "dropdown",
+      "min": 0.0,
+      "max": 3.0,
+      "default": 0.0,
+      "unit": "",
+      "curve": "stepped",
+      "modulatable": false,
+      "options": ["Sine", "Tri", "Saw", "S&H"]
+    },
+    {
+      "key": "depth",
+      "label": "Ampiezza",
+      "tier": "basic",
+      "control": "knob",
+      "min": 0.0,
+      "max": 100.0,
+      "default": 80.0,
+      "unit": " %",
+      "curve": "linear",
+      "modulatable": true
+    }
+  ],
+  "rockpi_macros": ["rate", "wave", "depth"]
+}

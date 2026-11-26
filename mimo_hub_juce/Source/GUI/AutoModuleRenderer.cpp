@@ -204,6 +204,8 @@ void drawDrumPadWidget(juce::Graphics& g, const juce::Rectangle<float>& r, int s
 juce::Point<float> AutoModuleRenderer::computeCardSize(const mimo::data::MimoModManifest& manifest, bool showExpert)
 {
     const float baseW = std::max(264.0f, static_cast<float>(manifest.layout.widthUnits) * 112.0f);
+    const float padX = manifest.inputs.empty() ? 0.0f : 16.0f;
+    const float rightPad = manifest.outputs.empty() ? 24.0f : 48.0f;
     float maxY = 148.0f;
     float maxX = baseW;
 
@@ -213,7 +215,7 @@ juce::Point<float> AutoModuleRenderer::computeCardSize(const mimo::data::MimoMod
             continue;
         if (w.control == mimo::data::ControlWidgetKind::VuMeter)
             continue;
-        maxX = std::max(maxX, static_cast<float>(w.x + w.w + 24));
+        maxX = std::max(maxX, static_cast<float>(w.x + w.w) + padX + rightPad);
         maxY = std::max(maxY, static_cast<float>(w.y + w.h + 24));
     }
 

@@ -1,0 +1,13 @@
+{
+  "width_units": 3,
+  "height_units": 2,
+  "grid_step_px": 8,
+  "widgets": [
+    { "id": "k_vol", "param": "vol", "control": "knob", "label": "Volume", "x": 24, "y": 48, "w": 64, "h": 72 },
+    { "id": "k_mix", "param": "mix", "control": "knob", "label": "Mix", "x": 96, "y": 48, "w": 64, "h": 72 },
+    { "id": "k_time", "param": "time", "control": "knob", "label": "Tempo", "x": 168, "y": 48, "w": 64, "h": 72 },
+    { "id": "k_fb", "param": "fb", "control": "knob", "label": "Feedback", "x": 240, "y": 48, "w": 64, "h": 72 },
+    { "id": "s_tone", "param": "tone", "control": "slider", "label": "Tape Damping", "x": 24, "y": 128, "w": 280, "h": 40 },
+    { "id": "w_vu", "param": "", "control": "vu_meter", "label": "Signal", "x": 16, "y": 184, "w": 320, "h": 8 }
+  ]
+}
