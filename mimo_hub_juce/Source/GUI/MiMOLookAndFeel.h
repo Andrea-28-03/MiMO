@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "ThemeManager.h"
 #include <vector>
 
 namespace mimo
@@ -13,16 +14,24 @@ public:
     ~MiMOLookAndFeel() override = default;
 
     // =========================================================================
-    // Tavolozza Ufficiale "Sketchbook & Crayon Naif" (Dinamica Giorno / Notte)
+    // Tavolozza Ufficiale "Sketchbook & Crayon Naif" (Theme Engine Fase A)
     // =========================================================================
     static bool isDarkMode;
     static void setDarkMode(bool dark);
+    static void applyActiveTheme();
 
     static juce::Colour paperBg;      // Sfondo carta
     static juce::Colour paperCard;    // Cartoncino contenitori
     static juce::Colour polaroidWhite;// Cornice Polaroid
     static juce::Colour fountainInk;  // Inchiostro testo e bordi
     static juce::Colour inkMuted;     // Inchiostro secondario
+    static juce::Colour borderSubtle; // Bordo discreto
+    static juce::Colour alarmRed;     // Riservato esclusivamente ad allarmi / clipping
+    static juce::Colour focusRing;    // Anello focus tastiera (:focus-visible)
+
+    // Metriche semantiche da theme.json
+    static float cardCornerRadius;
+    static float cardStrokeWidth;
 
     // Pastelli a Cera (Crayon Naif)
     static juce::Colour crayonCherry; // Rosso ciliegia
@@ -32,6 +41,15 @@ public:
     static juce::Colour crayonLilac;  // Lilla
     static juce::Colour crayonPeach;  // Pesca
     static juce::Colour crayonMint;   // Menta
+
+    // 6 Famiglie Funzionali Ortogonali V4
+    static juce::Colour familyInput;
+    static juce::Colour familyInstrument;
+    static juce::Colour familyEffect;
+    static juce::Colour familyTempo;
+    static juce::Colour familyMix;
+    static juce::Colour familyVisual;
+    static juce::Colour familyColour(ModuleFamily fam) noexcept;
 
     // =========================================================================
     // Primitive di Disegno "Sketchbook & Crayon Naif" (Ottimizzate ad Alte Prestazioni)
@@ -61,14 +79,7 @@ public:
     static void drawCrayonHighlight(juce::Graphics& g, juce::Rectangle<float> bounds,
                                     juce::Colour colour, int seed);
 
-    enum class PinShapeType
-    {
-        AudioCircle,      // Cerchio: Flusso segnale audio stereo (e link inst:*)
-        TriggerDiamond,   // Rombo: Impulso percussivo / trigger colpo
-        ModulationTri,    // Triangolo: Control Voltage per manopole / parametri
-        SyncSquare,       // Quadrato: Sincronizzazione Tempo / BPM / Steps / Chord
-        MidiPentagon      // Pentagono: Eventi Note MIDI (Note On/Off, Velocity, Accordi)
-    };
+    using PinShapeType = mimo::PinShapeType;
 
     static void drawPinJack(juce::Graphics& g, juce::Point<float> pos, float radius,
                             PinShapeType shapeType, juce::Colour colour,

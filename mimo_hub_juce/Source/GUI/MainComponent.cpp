@@ -1023,7 +1023,8 @@ void MainComponent::saveSettings()
         << "visionFastRes=" << juce::String(visionFastRes ? 1 : 0) << "\n"
         << "eyeHandFilter=" << juce::String(eyeHandFilter) << "\n"
         << "eyeInvertSides=" << juce::String(eyeInvertSides ? 1 : 0) << "\n"
-        << "eyePinchSensitivity=" << juce::String(eyePinchSensitivity, 2) << "\n";
+        << "eyePinchSensitivity=" << juce::String(eyePinchSensitivity, 2) << "\n"
+        << "themeName=" << ThemeManager::instance().getActiveThemeId() << "\n";
     f.replaceWithText(txt);
 }
 
@@ -1075,6 +1076,15 @@ void MainComponent::loadSettings()
                 const float ps = l.fromFirstOccurrenceOf("eyePinchSensitivity=", false, false).getFloatValue();
                 if (ps >= 0.60f && ps <= 1.60f)
                     eyePinchSensitivity = ps;
+            }
+            else if (l.startsWithIgnoreCase("themeName="))
+            {
+                const juce::String tn = l.fromFirstOccurrenceOf("themeName=", false, false).trim();
+                if (tn.isNotEmpty())
+                {
+                    ThemeManager::instance().loadThemeByIdOrName(tn);
+                    MiMOLookAndFeel::applyActiveTheme();
+                }
             }
         }
     }

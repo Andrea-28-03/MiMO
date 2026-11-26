@@ -1,0 +1,63 @@
+{
+  "schema_version": "4.0",
+  "id": "default_sketchbook",
+  "name": "Sketchbook & Studio (Default)",
+  "author": "MiMO Studio",
+  "license": "MIT",
+  "metrics": {
+    "cardCornerRadius": 6.0,
+    "strokeWidth": 1.8,
+    "gridStepPx": 8,
+    "baseFontSize": 13.0
+  },
+  "light": {
+    "paperBg": "#F3ECDC",
+    "paperCard": "#F9F4E8",
+    "polaroidWhite": "#FCFAF2",
+    "fountainInk": "#1F1A17",
+    "inkMuted": "#6E6359",
+    "borderSubtle": "#D8CFC0",
+    "alarmRed": "#DC2626",
+    "focusRing": "#1D4ED8",
+    "crayonCherry": "#E76F6F",
+    "crayonOchre": "#E9B949",
+    "crayonSage": "#8FB996",
+    "crayonCyan": "#5FB7D4",
+    "crayonLilac": "#B39DDB",
+    "crayonPeach": "#F4A261",
+    "crayonMint": "#9FD8C4",
+    "families": {
+      "input": "#0EA5E9",
+      "instrument": "#E05A47",
+      "effect": "#8B5CF6",
+      "tempo": "#D99B26",
+      "mix": "#2E9E6B",
+      "visual": "#EC4899"
+    }
+  },
+  "dark": {
+    "paperBg": "#16181D",
+    "paperCard": "#222631",
+    "polaroidWhite": "#2D323E",
+    "fountainInk": "#EDF1F7",
+    "inkMuted": "#9AA6B8",
+    "borderSubtle": "#323949",
+    "alarmRed": "#EF4444",
+    "focusRing": "#93C5FD",
+    "crayonCherry": "#FF7575",
+    "crayonOchre": "#F5CB58",
+    "crayonSage": "#7DE493",
+    "crayonCyan": "#68BBF8",
+    "crayonLilac": "#CCA8F9",
+    "crayonPeach": "#FF9F64",
+    "crayonMint": "#60D892",
+    "families": {
+      "input": "#38BDF8",
+      "instrument": "#F27464",
+      "effect": "#A78BFA",
+      "tempo": "#F4B942",
+      "mix": "#4ADE80",
+      "visual": "#F472B6"
+    }
+  }
+}

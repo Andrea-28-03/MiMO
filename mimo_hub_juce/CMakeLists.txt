@@ -99,6 +99,8 @@ target_sources(MiMOHub PRIVATE
     Source/Audio/Modules/Utilities/SongMixerNode.h
     Source/GUI/MiMOLookAndFeel.h
     Source/GUI/MiMOLookAndFeel.cpp
+    Source/GUI/ThemeManager.h
+    Source/GUI/ThemeManager.cpp
     Source/GUI/CanvasGraph.h
     Source/GUI/CanvasGraph.cpp
     Source/GUI/CanvasRenderer.h

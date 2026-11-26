@@ -519,7 +519,7 @@
 ### 🎨 FASE V4.1: Theme Engine (Fase A), 6 Colori Funzionali & Library Manager
 *Obiettivo: Dare un significato funzionale immediato ai colori (Light/Dark), centralizzare il tema in JSON e dotare MiMO di un gestore cartelle ordinato senza toccare i moduli audio esistenti.*
 
-- [ ] **V4.1.1. Theme Engine Fase A (`theme.json` + Token Semantici)** `[@HUB @DATA @STANDARDS]`
+- [x] **V4.1.1. Theme Engine Fase A (`theme.json` + Token Semantici)** `[@HUB @DATA @STANDARDS]`
   - Creare `Source/GUI/ThemeManager.h / .cpp` e il preset base `Resources/themes/default_sketchbook.json`.
   - Spostare colori, raggi, spessori e font di `MiMOLookAndFeel` su token letti da `theme.json` (con fallback identico allo stile attuale).
   - Applicare guard-rail automatici: 6 tinte famiglia obbligatoriamente distinguibili, calcolo contrasto testo `>= 4.5:1` su qualsiasi sfondo e forme dei pin (`▲ ● ◆ ■ ⬟ ⬡`) inviolabili.

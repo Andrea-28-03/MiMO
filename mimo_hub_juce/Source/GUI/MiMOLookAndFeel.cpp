@@ -6,12 +6,18 @@ namespace mimo
 
 bool MiMOLookAndFeel::isDarkMode = true;
 
-// Palette Notte "Blueprint / Charcoal Studio" (Predefinita di sistema)
+// Palette Notte "Blueprint / Charcoal Studio" (Predefinita di sistema / ThemeManager)
 juce::Colour MiMOLookAndFeel::paperBg       = juce::Colour(0xff16181d);
 juce::Colour MiMOLookAndFeel::paperCard     = juce::Colour(0xff222631);
 juce::Colour MiMOLookAndFeel::polaroidWhite = juce::Colour(0xff2d323e);
 juce::Colour MiMOLookAndFeel::fountainInk   = juce::Colour(0xffedf1f7);
 juce::Colour MiMOLookAndFeel::inkMuted      = juce::Colour(0xff9aa6b8);
+juce::Colour MiMOLookAndFeel::borderSubtle  = juce::Colour(0xff323949);
+juce::Colour MiMOLookAndFeel::alarmRed      = juce::Colour(0xffdc2626);
+juce::Colour MiMOLookAndFeel::focusRing     = juce::Colour(0xff93c5fd);
+
+float MiMOLookAndFeel::cardCornerRadius     = 6.0f;
+float MiMOLookAndFeel::cardStrokeWidth      = 1.8f;
 
 juce::Colour MiMOLookAndFeel::crayonCherry  = juce::Colour(0xffff7575);
 juce::Colour MiMOLookAndFeel::crayonOchre   = juce::Colour(0xfff5cb58);
@@ -21,43 +27,65 @@ juce::Colour MiMOLookAndFeel::crayonLilac   = juce::Colour(0xffcca8f9);
 juce::Colour MiMOLookAndFeel::crayonPeach   = juce::Colour(0xffff9f64);
 juce::Colour MiMOLookAndFeel::crayonMint    = juce::Colour(0xff60d892);
 
+juce::Colour MiMOLookAndFeel::familyInput      = juce::Colour(0xff38bdf8);
+juce::Colour MiMOLookAndFeel::familyInstrument = juce::Colour(0xfff27464);
+juce::Colour MiMOLookAndFeel::familyEffect     = juce::Colour(0xffa78bfa);
+juce::Colour MiMOLookAndFeel::familyTempo      = juce::Colour(0xfff4b942);
+juce::Colour MiMOLookAndFeel::familyMix        = juce::Colour(0xff4ade80);
+juce::Colour MiMOLookAndFeel::familyVisual     = juce::Colour(0xfff472b6);
+
+juce::Colour MiMOLookAndFeel::familyColour(ModuleFamily fam) noexcept
+{
+    switch (fam)
+    {
+        case ModuleFamily::InputSensor: return familyInput;
+        case ModuleFamily::Instrument:  return familyInstrument;
+        case ModuleFamily::Effect:      return familyEffect;
+        case ModuleFamily::TempoBuddy:  return familyTempo;
+        case ModuleFamily::MixOutput:   return familyMix;
+        case ModuleFamily::VisualLight: return familyVisual;
+        default:                        return familyInput;
+    }
+}
+
+void MiMOLookAndFeel::applyActiveTheme()
+{
+    setDarkMode(isDarkMode);
+}
+
 void MiMOLookAndFeel::setDarkMode(bool dark)
 {
     isDarkMode = dark;
-    if (dark)
-    {
-        // Palette Notte "Blueprint / Charcoal Studio"
-        paperBg       = juce::Colour(0xff16181d);
-        paperCard     = juce::Colour(0xff222631);
-        polaroidWhite = juce::Colour(0xff2d323e);
-        fountainInk   = juce::Colour(0xffedf1f7);
-        inkMuted      = juce::Colour(0xff9aa6b8);
+    auto& tm = ThemeManager::instance();
+    const auto& pal = tm.getActivePalette(dark);
+    const auto& met = tm.getMetrics();
 
-        crayonCherry  = juce::Colour(0xffff7575);
-        crayonOchre   = juce::Colour(0xfff5cb58);
-        crayonSage    = juce::Colour(0xff7de493);
-        crayonCyan    = juce::Colour(0xff68bbf8);
-        crayonLilac   = juce::Colour(0xffcca8f9);
-        crayonPeach   = juce::Colour(0xffff9f64);
-        crayonMint    = juce::Colour(0xff60d892);
-    }
-    else
-    {
-        // Palette Giorno "Sketchbook / Cotton Paper"
-        paperBg       = juce::Colour(0xfff3ecdc);
-        paperCard     = juce::Colour(0xfff9f4e8);
-        polaroidWhite = juce::Colour(0xfffcfaf2);
-        fountainInk   = juce::Colour(0xff1f1a17);
-        inkMuted      = juce::Colour(0xff6e6359);
+    paperBg       = pal.paperBg;
+    paperCard     = pal.paperCard;
+    polaroidWhite = pal.polaroidWhite;
+    fountainInk   = pal.fountainInk;
+    inkMuted      = pal.inkMuted;
+    borderSubtle  = pal.borderSubtle;
+    alarmRed      = pal.alarmRed;
+    focusRing     = pal.focusRing;
 
-        crayonCherry  = juce::Colour(0xffe76f6f);
-        crayonOchre   = juce::Colour(0xffe9b949);
-        crayonSage    = juce::Colour(0xff8fb996);
-        crayonCyan    = juce::Colour(0xff5fb7d4);
-        crayonLilac   = juce::Colour(0xffb39ddb);
-        crayonPeach   = juce::Colour(0xfff4a261);
-        crayonMint    = juce::Colour(0xff9fd8c4);
-    }
+    cardCornerRadius = met.cardCornerRadius;
+    cardStrokeWidth  = met.strokeWidth;
+
+    crayonCherry  = pal.crayonCherry;
+    crayonOchre   = pal.crayonOchre;
+    crayonSage    = pal.crayonSage;
+    crayonCyan    = pal.crayonCyan;
+    crayonLilac   = pal.crayonLilac;
+    crayonPeach   = pal.crayonPeach;
+    crayonMint    = pal.crayonMint;
+
+    familyInput      = pal.familyInput;
+    familyInstrument = pal.familyInstrument;
+    familyEffect     = pal.familyEffect;
+    familyTempo      = pal.familyTempo;
+    familyMix        = pal.familyMix;
+    familyVisual     = pal.familyVisual;
 }
 
 MiMOLookAndFeel::MiMOLookAndFeel()
@@ -90,7 +118,7 @@ juce::Path MiMOLookAndFeel::createSketchRect(juce::Rectangle<float> bounds, int 
 {
     juce::ignoreUnused(seed, amp);
     juce::Path p;
-    p.addRoundedRectangle(bounds.reduced(1.0f), 6.0f);
+    p.addRoundedRectangle(bounds.reduced(1.0f), cardCornerRadius);
     return p;
 }
 
@@ -138,7 +166,7 @@ void MiMOLookAndFeel::drawSketchBox(juce::Graphics& g, juce::Rectangle<float> bo
                                     bool dashed, juce::Colour basePaper)
 {
     juce::ignoreUnused(seed);
-    const float cornerRadius = 6.0f;
+    const float cornerRadius = cardCornerRadius;
     const auto r = bounds.reduced(1.0f);
 
     // Alone esterno per evidenziazione / selezione
@@ -449,6 +477,46 @@ void MiMOLookAndFeel::drawPinJack(juce::Graphics& g, juce::Point<float> pos, flo
         // Bordo stilografico scuro o evidenziato
         g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : fountainInk));
         g.strokePath(pent, juce::PathStrokeType(isSelected ? 2.2f : 1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    else if (shapeType == PinShapeType::VisualHexagon)
+    {
+        // -------------------------------------------------------------
+        // FORMA: ESAGONO (VIDEO / ISF SHADER / DMX / WLED)
+        // -------------------------------------------------------------
+        if (isFiringPulse)
+            r *= 1.30f;
+
+        auto makeHexagon = [&](float rad)
+        {
+            juce::Path p;
+            for (int k = 0; k < 6; ++k)
+            {
+                const float angle = static_cast<float>(k) * (juce::MathConstants<float>::twoPi / 6.0f);
+                const float px = pos.x + rad * std::cos(angle);
+                const float py = pos.y + rad * std::sin(angle);
+                if (k == 0) p.startNewSubPath(px, py);
+                else        p.lineTo(px, py);
+            }
+            p.closeSubPath();
+            return p;
+        };
+
+        const juce::Path hex = makeHexagon(r * 1.12f);
+
+        if (isFiringPulse)
+        {
+            g.setColour(colour.withAlpha(0.60f));
+            g.strokePath(hex, juce::PathStrokeType(5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+
+        g.setColour(isDarkMode ? juce::Colour(0xFF1E2126) : juce::Colour(0xFFECE7DE));
+        g.fillPath(hex);
+
+        g.setColour(colour);
+        g.fillPath(makeHexagon(r * 0.60f));
+
+        g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : fountainInk));
+        g.strokePath(hex, juce::PathStrokeType(isSelected ? 2.2f : 1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
     else
     {
