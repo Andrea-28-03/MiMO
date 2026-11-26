@@ -45,6 +45,12 @@ target_sources(MiMOHub PRIVATE
     Source/Main.cpp
     Source/Audio/AudioDSP.h
     Source/Audio/AudioEngine.h
+    Source/Audio/AudioEngine.cpp
+    Source/Audio/AudioEngineBridges.cpp
+    Source/Audio/AudioEngineTriggers.cpp
+    Source/Audio/AudioEngineCallback.cpp
+    Source/Audio/NodeProcessorFactory.h
+    Source/Audio/NodeProcessorFactory.cpp
     Source/Audio/DSPUtils.h
     Source/Audio/NodeAudioProcessor.h
     Source/Audio/Modules/Instruments/AnalogDrumVoice.h
@@ -106,6 +112,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/CanvasRenderer.h
     Source/GUI/CanvasRenderer.cpp
     Source/GUI/CanvasNodeRenderer.cpp
+    Source/GUI/CanvasHardwareRenderer.cpp
+    Source/GUI/CanvasInstrumentRenderer.cpp
     Source/GUI/AutoModuleRenderer.h
     Source/GUI/AutoModuleRenderer.cpp
     Source/GUI/CanvasNodeRenderer_Advanced.h

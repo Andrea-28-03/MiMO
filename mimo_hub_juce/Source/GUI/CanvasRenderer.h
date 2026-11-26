@@ -23,7 +23,8 @@ public:
 
     static bool handleNestedModalMouseDown(MainComponent& comp, const juce::Point<float>& pt);
 
-    // Rendering specializzato dei nodi (CanvasNodeRenderer.cpp)
+    // Rendering specializzato dei nodi (CanvasNodeRenderer / HardwareRenderer / InstrumentRenderer)
+    static void drawMuteLed(juce::Graphics& g, float cx, float cy, bool isBypassed, int seed);
     static void paintCanvasNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node);
     static void paintRockPiNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node, const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow);
     static void paintHardwareNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node, const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow);

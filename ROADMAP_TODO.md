@@ -547,7 +547,7 @@
 - [x] **V4.2.2. Kit Mattoncini UI & Auto-Renderer Data-Driven** `[@HUB @STANDARDS]`
   - Creare `Source/GUI/AutoModuleRenderer.h / .cpp` con i mattoncini standard accessibili: `Manopola` (reset doppio-click + valore numerico + pin `▲`), `Slider`, `Toggle/Switch`, `Tendina`, `LCD numerico`, `Waveform`, `Pad`, `VU-Meter`, `Gruppo` e interruttore *Base / Esperto* (*Progressive Disclosure*).
   - Affiancare `AutoModuleRenderer` ai renderer esistenti in `CanvasNodeRenderer` senza rompere i moduli legacy.
-- [ ] **V4.2.3. Snellimento Modulare di `AudioEngine.h` e `CanvasNodeRenderer.cpp` (< 1.000 righe)** `[@STANDARDS @AUDIO @HUB]`
+- [x] **V4.2.3. Snellimento Modulare di `AudioEngine.h` e `CanvasNodeRenderer.cpp` (< 1.000 righe)** `[@STANDARDS @AUDIO @HUB]`
   - Estrarre `Source/Audio/NodeProcessorFactory.h / .cpp` da `AudioEngine.h` e suddividere i renderer legacy secondo la regola Anti-Monolite (`11_CODEBASE_STRUCTURE_STANDARDS.md`).
 - [ ] **V4.2.4. Migrazione Pilota su `.mimomod` (1 Strumento, 1 Effetto, 1 Buddy)** `[@AUDIO @HUB @DATA]`
   - Validare parità sonora/grafica, modulazioni CV, Undo/Redo, salvataggio patch e compilazione `Release`.

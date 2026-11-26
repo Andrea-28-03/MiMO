@@ -1,0 +1,818 @@
+#include "AudioEngine.h"
+
+namespace mimo::audio
+{
+
+void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
+{
+    if (device != nullptr)
+    {
+        currentSampleRate = device->getCurrentSampleRate();
+        resetDSP(currentSampleRate);
+    }
+}
+
+void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* /*inputChannelData*/,
+                                                   int /*numInputChannels*/,
+                                                   float* const* outputChannelData,
+                                                   int numOutputChannels,
+                                                   int numSamples,
+                                                   const juce::AudioIODeviceCallbackContext& /*context*/)
+{
+    if (outputChannelData == nullptr || numOutputChannels <= 0 || numSamples <= 0) return;
+
+    float* outL = outputChannelData[0];
+    float* outR = (numOutputChannels > 1) ? outputChannelData[1] : nullptr;
+    if (outL != nullptr) juce::FloatVectorOperations::clear(outL, numSamples);
+    if (outR != nullptr) juce::FloatVectorOperations::clear(outR, numSamples);
+
+    const int safeSamples = std::min(numSamples, 2048);
+    std::vector<TriggerEvent> triggersToProcess;
+    {
+        const std::lock_guard<std::mutex> lock(triggerMutex);
+        triggersToProcess.swap(pendingTriggers);
+    }
+
+    const std::lock_guard<std::mutex> lock(graphMutex);
+    for (const auto& ev : triggersToProcess)
+    {
+        for (auto& node : graphNodes)
+        {
+            if (node->id == ev.targetNodeId && node->processor != nullptr)
+            {
+                if (ev.midiNote >= 0)
+                {
+                    if (ev.isNoteOff) node->processor->releaseMidiNote(ev.midiNote);
+                    else              node->processor->triggerMidiNote(ev.midiNote, ev.velocity);
+                }
+                else
+                {
+                    node->processor->trigger(ev.subVoice, ev.velocity);
+                }
+                break;
+            }
+        }
+    }
+
+    // 2. Rendering degli Strumenti
+    for (auto& node : graphNodes)
+    {
+        if (node->isInstrument && node->processor != nullptr)
+        {
+            juce::FloatVectorOperations::clear(node->bufferL.data(), safeSamples);
+            juce::FloatVectorOperations::clear(node->bufferR.data(), safeSamples);
+            node->processor->processNode(node->bufferL.data(), node->bufferR.data(), safeSamples, false);
+            node->realtimePeak.store(node->processor->getPeakLevel());
+        }
+    }
+
+    // 2b. Pass 1: Clock Master & Song Director prima dei sequencer per sincronismo sample-accurate sullo stesso blocco
+    for (auto& node : graphNodes)
+    {
+        if (!node->isUtility || node->processor == nullptr)
+            continue;
+
+        if (auto* clkM = dynamic_cast<dsp::ClockedMasterNode*>(node->processor.get()))
+        {
+            juce::FloatVectorOperations::clear(node->bufferL.data(), safeSamples);
+            juce::FloatVectorOperations::clear(node->bufferR.data(), safeSamples);
+            node->processor->processNode(node->bufferL.data(), node->bufferR.data(), safeSamples, true);
+
+            if (clkM->pullBpmSyncDirty())
+                propagateBpmSyncLocked(node->id, clkM->getBpm());
+            if (clkM->pullResetPulse())
+                dispatchTriggerPin(node->id, "trigger:reset", 99, 0.95f);
+            for (int ch = 0; ch < 3; ++ch)
+            {
+                if (clkM->pullPulseDiv(ch))
+                {
+                    dispatchTriggerPin(node->id, "trigger:div" + juce::String(ch + 1), 0, 0.90f);
+                    if (ch == 0)
+                        dispatchTriggerPin(node->id, "trigger:out", 0, 0.90f);
+                }
+            }
+        }
+        else if (auto* phr = dynamic_cast<dsp::PhraseDirectorNode*>(node->processor.get()))
+        {
+            juce::FloatVectorOperations::clear(node->bufferL.data(), safeSamples);
+            juce::FloatVectorOperations::clear(node->bufferR.data(), safeSamples);
+            node->processor->processNode(node->bufferL.data(), node->bufferR.data(), safeSamples, true);
+
+            int pRoot = 0, pType = 0;
+            if (phr->pullChordSync(pRoot, pType))
+                propagateChordSyncLocked(node->id, pRoot, pType);
+            if (phr->pullBarTrigger())
+                dispatchTriggerPin(node->id, "trigger:bar", 0, 0.90f);
+            if (phr->pullSectionTrigger())
+                dispatchTriggerPin(node->id, "trigger:section", 0, 0.95f);
+        }
+    }
+
+    // 2c-pre. Rendering dei rimanenti Nodi di Utilità, Armonia & Modulatori CV
+    for (auto& node : graphNodes)
+    {
+        if (node->isUtility && node->processor != nullptr)
+        {
+            if (dynamic_cast<dsp::ClockedMasterNode*>(node->processor.get()) != nullptr ||
+                dynamic_cast<dsp::PhraseDirectorNode*>(node->processor.get()) != nullptr)
+                continue;
+
+            juce::FloatVectorOperations::clear(node->bufferL.data(), safeSamples);
+            juce::FloatVectorOperations::clear(node->bufferR.data(), safeSamples);
+
+            for (const auto& r : activeRoutes)
+            {
+                if (r.targetNodeId == node->id && isAudioCableRoute(r))
+                {
+                    for (auto& src : graphNodes)
+                    {
+                        if (src->id == r.sourceNodeId)
+                        {
+                            juce::FloatVectorOperations::add(node->bufferL.data(), getRouteBufferL(*src, r.sourcePinId), safeSamples);
+                            juce::FloatVectorOperations::add(node->bufferR.data(), getRouteBufferR(*src, r.sourcePinId), safeSamples);
+                        }
+                    }
+                }
+            }
+
+            node->processor->processNode(node->bufferL.data(), node->bufferR.data(), safeSamples, true);
+            node->realtimePeak.store(node->processor->getPeakLevel());
+
+            if (auto* harm = dynamic_cast<dsp::HarmonicDirectorNode*>(node->processor.get()))
+            {
+                int hRoot = 0, hType = 0;
+                if (harm->pullChordSync(hRoot, hType))
+                    propagateChordSyncLocked(node->id, hRoot, hType);
+
+                int outNotes[4] {};
+                int outCount = 0;
+                if (harm->pullMidiEmit(outNotes, outCount))
+                    sendMidiNotesToTargets(*node, outNotes, outCount, 0.88f);
+                else if (harm->pullMidiRelease() && node->lastSentMidiCount > 0)
+                    releasePreviousMidiNotes(*node);
+
+                if (harm->pullTriggerOut())
+                    dispatchTriggerPin(node->id, "trigger:out", 0, 0.88f, harm->getModulationValue("mod:out"));
+            }
+            else if (auto* lfo = dynamic_cast<dsp::MultiWaveLFONode*>(node->processor.get()))
+            {
+                if (lfo->pullCycleTrigger())
+                    dispatchTriggerPin(node->id, "trigger:out", 0, 0.90f);
+            }
+            else if (auto* seq = dynamic_cast<dsp::StepSequencerNode*>(node->processor.get()))
+            {
+                if (seq->pullStepTrigger())
+                {
+                    const int midiNote = seq->getCurrentMidiNote();
+                    const float pitchCv = seq->getModulationValue("mod:out");
+                    sendMidiNotesToTargets(*node, &midiNote, 1, 0.90f);
+                    dispatchTriggerPin(node->id, "trigger:out", 0, 0.90f, pitchCv);
+                }
+                else if (!seq->isGateActive() && node->lastSentMidiCount > 0)
+                {
+                    releasePreviousMidiNotes(*node);
+                }
+            }
+            else if (auto* arp = dynamic_cast<dsp::ArpeggiatorNode*>(node->processor.get()))
+            {
+                if (arp->pullArpTrigger())
+                {
+                    const int midiNote = arp->getCurrentMidiNote();
+                    const float pitchCv = arp->getModulationValue("mod:out");
+                    sendMidiNotesToTargets(*node, &midiNote, 1, 0.88f);
+                    dispatchTriggerPin(node->id, "trigger:out", 0, 0.88f, pitchCv);
+                }
+            }
+            else if (auto* chd = dynamic_cast<dsp::ChordGeneratorNode*>(node->processor.get()))
+            {
+                if (chd->pullChordTrigger())
+                {
+                    int chordNotes[4] {};
+                    chd->getChordMidiNotes(chordNotes);
+                    const float pitchCv = chd->getModulationValue("mod:out");
+                    sendMidiNotesToTargets(*node, chordNotes, 4, 0.85f);
+                    dispatchTriggerPin(node->id, "trigger:out", 0, 0.85f, pitchCv);
+                }
+            }
+            else if (auto* scl = dynamic_cast<dsp::ScaleLock*>(node->processor.get()))
+            {
+                int qNote = -1;
+                float qVel = 0.85f;
+                if (scl->pullQuantizedMidiNote(qNote, qVel))
+                    sendMidiNotesToTargets(*node, &qNote, 1, qVel);
+            }
+            else if (auto* clk = dynamic_cast<dsp::MasterClockNode*>(node->processor.get()))
+            {
+                if (clk->pullPulse1x())
+                {
+                    dispatchTriggerPin(node->id, "clock:1x", 0, 0.90f);
+                    dispatchTriggerPin(node->id, "trigger:1x", 0, 0.90f);
+                }
+                if (clk->pullPulse2x())
+                {
+                    dispatchTriggerPin(node->id, "clock:2x", 0, 0.90f);
+                    dispatchTriggerPin(node->id, "trigger:2x", 0, 0.90f);
+                }
+                if (clk->pullPulse4x())
+                {
+                    dispatchTriggerPin(node->id, "clock:4x", 0, 0.90f);
+                    dispatchTriggerPin(node->id, "trigger:4x", 0, 0.90f);
+                }
+            }
+            else if (auto* bpmNode = dynamic_cast<dsp::BuddyBpmNode*>(node->processor.get()))
+            {
+                if (bpmNode->pullBpmSyncDirty())
+                    propagateBpmSyncLocked(node->id, bpmNode->getBpm());
+                if (bpmNode->pullBeatTrigger())
+                    dispatchTriggerPin(node->id, "trigger:clock", 0, 0.90f);
+            }
+            else if (auto* cs = dynamic_cast<dsp::CircleSequencerNode*>(node->processor.get()))
+            {
+                for (int r = 0; r < 4; ++r)
+                {
+                    if (cs->pullRingTrigger(r))
+                    {
+                        const juce::String rPin = "trigger:ring" + juce::String(r + 1);
+                        dispatchTriggerPin(node->id, rPin, 0, 0.90f);
+                    }
+                }
+            }
+            else if (auto* ds = dynamic_cast<dsp::DrumGridSequencerNode*>(node->processor.get()))
+            {
+                static const char* trkPins[] = { "trigger:kick", "trigger:snare", "trigger:clap", "trigger:hat" };
+                static const int trkVoices[] = { 0, 1, 4, 2 };
+                for (int t = 0; t < 4; ++t)
+                {
+                    if (ds->pullTrackTrigger(t))
+                        dispatchTriggerPin(node->id, trkPins[t], trkVoices[t], 0.92f);
+                }
+            }
+            else if (auto* pr = dynamic_cast<dsp::PianoRollNode*>(node->processor.get()))
+            {
+                if (pr->pullTrigger())
+                {
+                    const int midiNote = pr->getCurrentMidiNote();
+                    const float pitchCv = pr->getCurrentPitchCv();
+                    sendMidiNotesToTargets(*node, &midiNote, 1, 0.90f);
+                    dispatchTriggerPin(node->id, "trigger:out", 0, 0.90f, pitchCv);
+                }
+                else if (!pr->isGateActive() && node->lastSentMidiCount > 0)
+                {
+                    releasePreviousMidiNotes(*node);
+                }
+            }
+            else if (auto* grids = dynamic_cast<dsp::GridsDrummerNode*>(node->processor.get()))
+            {
+                if (grids->pullKickTrigger())  dispatchTriggerPin(node->id, "trigger:bd", 0, 0.95f);
+                if (grids->pullSnareTrigger()) dispatchTriggerPin(node->id, "trigger:sd", 1, 0.92f);
+                if (grids->pullHatTrigger())   dispatchTriggerPin(node->id, "trigger:hh", 2, 0.85f);
+            }
+            else if (auto* marbles = dynamic_cast<dsp::MarblesMelodyNode*>(node->processor.get()))
+            {
+                if (marbles->pullNoteTrigger())
+                {
+                    const int midiNote = marbles->getCurrentMidiNote();
+                    const float pitchCv = marbles->getPitchCV();
+                    sendMidiNotesToTargets(*node, &midiNote, 1, 0.90f);
+                    dispatchTriggerPin(node->id, "trigger:out", 0, 0.90f, pitchCv);
+                }
+                else if (!marbles->isGateActive() && node->lastSentMidiCount > 0)
+                {
+                    releasePreviousMidiNotes(*node);
+                }
+            }
+            else if (auto* stochas = dynamic_cast<dsp::StochasSequencerNode*>(node->processor.get()))
+            {
+                if (stochas->pullNoteTrigger())
+                {
+                    const int midiNote = stochas->getCurrentMidiNote();
+                    const float pitchCv = stochas->getPitchCV();
+                    sendMidiNotesToTargets(*node, &midiNote, 1, 0.90f);
+                    dispatchTriggerPin(node->id, "trigger:out", 0, 0.90f, pitchCv);
+                }
+                else if (!stochas->isGateActive() && node->lastSentMidiCount > 0)
+                {
+                    releasePreviousMidiNotes(*node);
+                }
+            }
+            else if (auto* parsi = dynamic_cast<dsp::ParsimoniousChordNode*>(node->processor.get()))
+            {
+                if (parsi->pullChordTrigger())
+                {
+                    int chordNotes[4] {};
+                    parsi->getChordMidiNotes(chordNotes);
+                    sendMidiNotesToTargets(*node, chordNotes, 4, 0.85f);
+                    dispatchTriggerPin(node->id, "trigger:out", 0, 0.85f);
+                }
+            }
+            else if (auto* lua = dynamic_cast<dsp::LuaScriptNode*>(node->processor.get()))
+            {
+                juce::FloatVectorOperations::clear(node->bufferL.data(), safeSamples);
+                juce::FloatVectorOperations::clear(node->bufferR.data(), safeSamples);
+                node->processor->processNode(node->bufferL.data(), node->bufferR.data(), safeSamples, false);
+
+                int trigCh = 1;
+                float trigVel = 0.0f;
+                while (lua->pullPendingTrigger(trigCh, trigVel))
+                {
+                    const float cv0 = lua->getModulationValue("mod:out");
+                    dispatchTriggerPin(node->id, "trigger:out", trigCh - 1, trigVel, cv0);
+                    if (trigCh >= 2)
+                        dispatchTriggerPin(node->id, "trigger:accent", trigCh - 1, trigVel, cv0);
+                }
+
+                int mNote = 60;
+                float mVel = 0.0f;
+                bool mIsOn = true;
+                while (lua->pullPendingMidiEvent(mNote, mVel, mIsOn))
+                    dispatchSingleMidiEventToTargets(*node, mNote, mVel, mIsOn);
+            }
+        }
+    }
+
+    // 2c. Raggruppamento Audio per Moduli Hardware / Tracce Canzone & Effetti di Singolo Strumento
+    std::vector<juce::String> perInstFxIds;
+    for (auto& hw : graphNodes)
+    {
+        if (!hw->isHardware) continue;
+        juce::FloatVectorOperations::clear(hw->bufferL.data(), safeSamples);
+        juce::FloatVectorOperations::clear(hw->bufferR.data(), safeSamples);
+        if (hw->isBypassed.load()) continue;
+
+        if (hw->id == "hw-mic" || hw->id == "mic")
+        {
+            int wr = micRingWriteIndex.load(std::memory_order_acquire);
+            int rd = micRingReadIndex.load(std::memory_order_relaxed);
+            int available = wr - rd;
+            if (available > micRingBufferSize) rd = wr - micRingBufferSize;
+            const int count = std::min(safeSamples, std::max(0, wr - rd));
+            for (int i = 0; i < count; ++i)
+            {
+                const float s = micRingBuffer[static_cast<size_t>(rd % micRingBufferSize)];
+                hw->bufferL[static_cast<size_t>(i)] = s;
+                hw->bufferR[static_cast<size_t>(i)] = s;
+                rd++;
+            }
+            micRingReadIndex.store(rd, std::memory_order_release);
+        }
+
+        if (auto* trkSeq = dynamic_cast<dsp::StepSequencerNode*>(hw->processor.get()))
+        {
+            trkSeq->processBlock(nullptr, nullptr, safeSamples);
+            if (trkSeq->pullStepTrigger())
+            {
+                const float pitchCv = trkSeq->getModulationValue("mod:out");
+                dispatchTriggerPin(hw->id, "trigger:out", 0, 0.88f, pitchCv);
+                for (auto& inst : graphNodes)
+                {
+                    if (!inst->isInstrument || inst->processor == nullptr) continue;
+                    for (const auto& r : activeRoutes)
+                    {
+                        if ((r.sourceNodeId == hw->id && r.targetNodeId == inst->id && r.targetPinId == "inst:in") ||
+                            (r.sourceNodeId == inst->id && r.targetNodeId == hw->id && r.sourcePinId == "inst:out"))
+                        {
+                            inst->processor->setParameter("pitch", pitchCv);
+                            inst->processor->trigger(0, 0.88f);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        for (auto& inst : graphNodes)
+        {
+            if (!inst->isInstrument) continue;
+            bool isDirect = false;
+            for (const auto& r : activeRoutes)
+            {
+                if ((r.sourceNodeId == hw->id && r.targetNodeId == inst->id && (r.targetPinId == "inst:in" || r.sourcePinId == "inst:out" || r.sourcePinId == "inst:dx" || r.sourcePinId == "inst:sx")) ||
+                    (r.sourceNodeId == inst->id && r.targetNodeId == hw->id && r.sourcePinId == "inst:out"))
+                {
+                    isDirect = true;
+                    break;
+                }
+            }
+
+            if (isDirect)
+            {
+                juce::FloatVectorOperations::add(hw->bufferL.data(), inst->bufferL.data(), safeSamples);
+                juce::FloatVectorOperations::add(hw->bufferR.data(), inst->bufferR.data(), safeSamples);
+                continue;
+            }
+
+            for (auto& fx : graphNodes)
+            {
+                if (!fx->isEffect || fx->processor == nullptr) continue;
+                bool toHw = false, toInst = false;
+                for (const auto& r : activeRoutes)
+                {
+                    if (!isAudioCableRoute(r)) continue;
+                    if ((r.sourceNodeId == hw->id && r.targetNodeId == fx->id) ||
+                        (r.sourceNodeId == fx->id && r.targetNodeId == hw->id)) toHw = true;
+                    if ((r.sourceNodeId == fx->id && r.targetNodeId == inst->id) ||
+                        (r.sourceNodeId == inst->id && r.targetNodeId == fx->id)) toInst = true;
+                }
+                if (toHw && toInst)
+                {
+                    perInstFxIds.push_back(fx->id);
+                    juce::FloatVectorOperations::clear(fx->bufferL.data(), safeSamples);
+                    juce::FloatVectorOperations::clear(fx->bufferR.data(), safeSamples);
+                    juce::FloatVectorOperations::add(fx->bufferL.data(), inst->bufferL.data(), safeSamples);
+                    juce::FloatVectorOperations::add(fx->bufferR.data(), inst->bufferR.data(), safeSamples);
+                    fx->processor->processNode(fx->bufferL.data(), fx->bufferR.data(), safeSamples, true);
+                    fx->realtimePeak.store(fx->processor->getPeakLevel());
+                    juce::FloatVectorOperations::add(hw->bufferL.data(), fx->bufferL.data(), safeSamples);
+                    juce::FloatVectorOperations::add(hw->bufferR.data(), fx->bufferR.data(), safeSamples);
+                    break;
+                }
+            }
+        }
+
+        if (hw->id.startsWithIgnoreCase("node-submaster"))
+        {
+            for (const auto& r : activeRoutes)
+            {
+                if (r.targetNodeId == hw->id && isAudioCableRoute(r))
+                {
+                    for (auto& src : graphNodes)
+                    {
+                        if (src->id == r.sourceNodeId && !src->isInstrument)
+                        {
+                            juce::FloatVectorOperations::add(hw->bufferL.data(), getRouteBufferL(*src, r.sourcePinId), safeSamples);
+                            juce::FloatVectorOperations::add(hw->bufferR.data(), getRouteBufferR(*src, r.sourcePinId), safeSamples);
+                        }
+                    }
+                }
+            }
+            if (hw->processor != nullptr)
+            {
+                hw->processor->processNode(hw->bufferL.data(), hw->bufferR.data(), safeSamples, true);
+                hw->realtimePeak.store(hw->processor->getPeakLevel());
+            }
+        }
+        else if (hw->id == "hw-drum" && hw->processor != nullptr)
+        {
+            bool hasInstInAttached = false;
+            bool hasPiezoRawRoute = false;
+            for (const auto& r : activeRoutes)
+            {
+                if (r.sourceNodeId == "hw-drum" && r.sourcePinId.startsWith("audio:piezo_raw_"))
+                    hasPiezoRawRoute = true;
+                if (r.sourceNodeId == "hw-drum" && r.targetPinId == "inst:in")
+                    hasInstInAttached = true;
+                else if (r.targetNodeId == "hw-drum" && r.sourcePinId == "inst:out")
+                    hasInstInAttached = true;
+            }
+            for (int k = 0; k < 5; ++k)
+            {
+                if (!hw->subBuffersL[static_cast<size_t>(k)].empty())
+                    juce::FloatVectorOperations::clear(hw->subBuffersL[static_cast<size_t>(k)].data(), safeSamples);
+                if (!hw->subBuffersR[static_cast<size_t>(k)].empty())
+                    juce::FloatVectorOperations::clear(hw->subBuffersR[static_cast<size_t>(k)].data(), safeSamples);
+            }
+            if (!hasInstInAttached || hasPiezoRawRoute)
+            {
+                if (auto* drum = dynamic_cast<dsp::AnalogDrumKit*>(hw->processor.get()))
+                {
+                    float* piezoOuts[5] = {
+                        hw->subBuffersL[0].empty() ? nullptr : hw->subBuffersL[0].data(),
+                        hw->subBuffersL[1].empty() ? nullptr : hw->subBuffersL[1].data(),
+                        hw->subBuffersL[2].empty() ? nullptr : hw->subBuffersL[2].data(),
+                        hw->subBuffersL[3].empty() ? nullptr : hw->subBuffersL[3].data(),
+                        hw->subBuffersL[4].empty() ? nullptr : hw->subBuffersL[4].data()
+                    };
+                    const float peakOut = drum->renderNextBlockWithSplit(
+                        hasInstInAttached ? nullptr : hw->bufferL.data(),
+                        hasInstInAttached ? nullptr : hw->bufferR.data(),
+                        piezoOuts,
+                        safeSamples,
+                        hw->outputGain.load());
+                    for (int k = 0; k < 5; ++k)
+                    {
+                        if (!hw->subBuffersL[static_cast<size_t>(k)].empty() && !hw->subBuffersR[static_cast<size_t>(k)].empty())
+                            juce::FloatVectorOperations::copy(hw->subBuffersR[static_cast<size_t>(k)].data(),
+                                                              hw->subBuffersL[static_cast<size_t>(k)].data(),
+                                                              safeSamples);
+                    }
+                    if (!hasInstInAttached)
+                        hw->realtimePeak.store(std::max(peakOut, hw->realtimePeak.load() * 0.88f));
+                }
+                else if (!hasInstInAttached)
+                {
+                    hw->processor->processNode(hw->bufferL.data(), hw->bufferR.data(), safeSamples, false);
+                    hw->realtimePeak.store(hw->processor->getPeakLevel());
+                }
+            }
+        }
+        else if (hw->id.startsWithIgnoreCase("hw-midi-keyboard") && hw->processor != nullptr)
+        {
+            bool hasAudioOut = false;
+            for (const auto& r : activeRoutes)
+            {
+                if (r.sourceNodeId == hw->id && r.sourcePinId == "audio:out")
+                {
+                    hasAudioOut = true;
+                    break;
+                }
+            }
+            if (hasAudioOut)
+            {
+                hw->processor->processNode(hw->bufferL.data(), hw->bufferR.data(), safeSamples, false);
+                hw->realtimePeak.store(hw->processor->getPeakLevel());
+            }
+        }
+    }
+
+    // 2d. Routing Audio Selettivo per Blocco su Phrase-Seq Song Director
+    for (auto& node : graphNodes)
+    {
+        if (auto* phr = dynamic_cast<dsp::PhraseDirectorNode*>(node->processor.get()))
+        {
+            juce::FloatVectorOperations::clear(node->bufferL.data(), safeSamples);
+            juce::FloatVectorOperations::clear(node->bufferR.data(), safeSamples);
+            const juce::String activePin = "audio:blk" + juce::String(phr->getCurrentBlock());
+            for (const auto& r : activeRoutes)
+            {
+                if (r.targetNodeId == node->id && r.targetPinId == activePin && isAudioCableRoute(r))
+                {
+                    for (auto& src : graphNodes)
+                    {
+                        if (src->id == r.sourceNodeId)
+                        {
+                            juce::FloatVectorOperations::add(node->bufferL.data(), getRouteBufferL(*src, r.sourcePinId), safeSamples);
+                            juce::FloatVectorOperations::add(node->bufferR.data(), getRouteBufferR(*src, r.sourcePinId), safeSamples);
+                        }
+                    }
+                }
+            }
+            const float pkL = juce::FloatVectorOperations::findMaximum(node->bufferL.data(), safeSamples);
+            const float pkR = juce::FloatVectorOperations::findMaximum(node->bufferR.data(), safeSamples);
+            node->realtimePeak.store(std::max(std::abs(pkL), std::abs(pkR)));
+        }
+    }
+
+    // 3. Elaborazione della Catena di Effetti a valle (topologica single-pass)
+    constexpr size_t kMaxFxTrack = 512;
+    bool fxProcessed[kMaxFxTrack] = {};
+    for (size_t i = 0; i < graphNodes.size() && i < kMaxFxTrack; ++i)
+    {
+        const auto& nId = graphNodes[i]->id;
+        if (std::find(perInstFxIds.begin(), perInstFxIds.end(), nId) != perInstFxIds.end())
+            fxProcessed[i] = true;
+    }
+
+    auto isMixerNode = [](const GraphNode* n) -> bool {
+        return n != nullptr && dynamic_cast<dsp::SongPartMixerProcessor*>(n->processor.get()) != nullptr;
+    };
+
+    auto runEffectTopoPhase = [&](bool allowRockPi, bool allowMixer, bool forceCycles) {
+        const size_t nCount = graphNodes.size();
+        for (size_t iter = 0; iter < nCount; ++iter)
+        {
+            bool anyProcessed = false;
+            for (size_t i = 0; i < nCount; ++i)
+            {
+                auto& node = graphNodes[i];
+                if (!node->isEffect || node->processor == nullptr)
+                    continue;
+                if (i < kMaxFxTrack && fxProcessed[i])
+                    continue;
+
+                bool ready = true;
+                for (const auto& r : activeRoutes)
+                {
+                    if (r.targetNodeId == node->id && isAudioCableRoute(r))
+                    {
+                        for (size_t sIdx = 0; sIdx < nCount; ++sIdx)
+                        {
+                            const auto* src = graphNodes[sIdx].get();
+                            if (src->id == r.sourceNodeId)
+                            {
+                                if (!allowRockPi && src->id == "rockpi") { ready = false; break; }
+                                if (!allowMixer && isMixerNode(src)) { ready = false; break; }
+                                if (!forceCycles && src->isEffect && (sIdx >= kMaxFxTrack || !fxProcessed[sIdx]))
+                                {
+                                    ready = false;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (!ready) break;
+                }
+
+                if (!ready)
+                    continue;
+
+                juce::FloatVectorOperations::clear(node->bufferL.data(), safeSamples);
+                juce::FloatVectorOperations::clear(node->bufferR.data(), safeSamples);
+
+                for (const auto& r : activeRoutes)
+                {
+                    if (r.targetNodeId == node->id && isAudioCableRoute(r))
+                    {
+                        for (auto& src : graphNodes)
+                        {
+                            if (src->id == r.sourceNodeId)
+                            {
+                                juce::FloatVectorOperations::add(node->bufferL.data(), getRouteBufferL(*src, r.sourcePinId), safeSamples);
+                                juce::FloatVectorOperations::add(node->bufferR.data(), getRouteBufferR(*src, r.sourcePinId), safeSamples);
+                            }
+                        }
+                    }
+                }
+
+                node->processor->processNode(node->bufferL.data(), node->bufferR.data(), safeSamples, true);
+                node->realtimePeak.store(node->processor->getPeakLevel());
+                if (i < kMaxFxTrack) fxProcessed[i] = true;
+                anyProcessed = true;
+            }
+            if (!anyProcessed)
+                break;
+        }
+    };
+
+    runEffectTopoPhase(false, false, false);
+
+    // 3a. Somma degli ingressi audio verso MiMO Core ('rockpi')
+    for (auto& node : graphNodes)
+    {
+        if (node->id == "rockpi")
+        {
+            juce::FloatVectorOperations::clear(node->bufferL.data(), safeSamples);
+            juce::FloatVectorOperations::clear(node->bufferR.data(), safeSamples);
+            for (const auto& r : activeRoutes)
+            {
+                if (isAudioCableRoute(r) && r.targetNodeId == "rockpi")
+                {
+                    for (auto& src : graphNodes)
+                    {
+                        if (src->id == r.sourceNodeId)
+                        {
+                            juce::FloatVectorOperations::add(node->bufferL.data(), getRouteBufferL(*src, r.sourcePinId), safeSamples);
+                            juce::FloatVectorOperations::add(node->bufferR.data(), getRouteBufferR(*src, r.sourcePinId), safeSamples);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    runEffectTopoPhase(true, false, false);
+
+    // 3b. Elaborazione dei Mixer Multi-Traccia (SongPartMixerProcessor - P.8)
+    for (auto& node : graphNodes)
+    {
+        if (auto* mixer = dynamic_cast<dsp::SongPartMixerProcessor*>(node->processor.get()))
+        {
+            mixer->clearChannelInputs(safeSamples);
+            const int numAutoMimo = static_cast<int>(node->mixerAutoMimoSourceIds.size());
+            for (const auto& r : activeRoutes)
+            {
+                if (r.targetNodeId == node->id && isAudioCableRoute(r))
+                {
+                    if (r.targetPinId == "audio:mimo" || (r.sourceNodeId == "rockpi" && !r.targetPinId.startsWith("audio:ch")))
+                    {
+                        if (r.sourceNodeId == "rockpi")
+                        {
+                            for (int mIdx = 0; mIdx < numAutoMimo; ++mIdx)
+                            {
+                                const auto& mimoSrcId = node->mixerAutoMimoSourceIds[static_cast<size_t>(mIdx)];
+                                for (auto& src : graphNodes)
+                                {
+                                    if (src->id == mimoSrcId)
+                                        mixer->addChannelInput(mIdx, src->bufferL.data(), src->bufferR.data(), safeSamples);
+                                }
+                            }
+                        }
+                        else
+                        {
+                            for (auto& src : graphNodes)
+                            {
+                                if (src->id == r.sourceNodeId)
+                                    mixer->addChannelInput(0, getRouteBufferL(*src, r.sourcePinId), getRouteBufferR(*src, r.sourcePinId), safeSamples);
+                            }
+                        }
+                    }
+                    else if (r.targetPinId.startsWith("audio:ch"))
+                    {
+                        const int openIdx = juce::jmax(0, r.targetPinId.substring(8).getIntValue() - 1);
+                        const int chIdx = numAutoMimo + openIdx;
+                        for (auto& src : graphNodes)
+                        {
+                            if (src->id == r.sourceNodeId)
+                                mixer->addChannelInput(chIdx, getRouteBufferL(*src, r.sourcePinId), getRouteBufferR(*src, r.sourcePinId), safeSamples);
+                        }
+                    }
+                }
+            }
+            mixer->processBlock(node->bufferL.data(), node->bufferR.data(), safeSamples);
+            node->realtimePeak.store(mixer->getPeakLevel());
+        }
+    }
+
+    runEffectTopoPhase(true, true, false);
+    runEffectTopoPhase(true, true, true);
+
+    // 4. Somma al Master Bus (P.1)
+    bool hasMasterNode = false;
+    for (const auto& node : graphNodes)
+    {
+        if (node->id == "master" || node->id == "master-out")
+        {
+            hasMasterNode = true;
+            break;
+        }
+    }
+
+    if (hasMasterNode)
+    {
+        for (const auto& r : activeRoutes)
+        {
+            if (isAudioCableRoute(r) && (r.targetNodeId == "master" || r.targetNodeId == "master-out"))
+            {
+                for (auto& src : graphNodes)
+                {
+                    if (src->id == r.sourceNodeId)
+                    {
+                        if (outL != nullptr) juce::FloatVectorOperations::add(outL, getRouteBufferL(*src, r.sourcePinId), safeSamples);
+                        if (outR != nullptr) juce::FloatVectorOperations::add(outR, getRouteBufferR(*src, r.sourcePinId), safeSamples);
+                    }
+                }
+            }
+        }
+    }
+    else
+    {
+        auto hasOutgoingAudio = [&](const juce::String& srcId) -> bool {
+            for (const auto& r : activeRoutes)
+                if (isAudioCableRoute(r) && r.sourceNodeId == srcId)
+                    return true;
+            return false;
+        };
+
+        auto isReachableFromMixer = [&](const juce::String& targetId) -> bool {
+            for (const auto& r : activeRoutes)
+                if (isAudioCableRoute(r) && r.targetNodeId == targetId)
+                    for (const auto& m : graphNodes)
+                        if (m->id == r.sourceNodeId && isMixerNode(m.get()))
+                            return true;
+            return false;
+        };
+
+        for (auto& node : graphNodes)
+        {
+            if (isMixerNode(node.get()))
+            {
+                if (!hasOutgoingAudio(node->id))
+                {
+                    if (outL != nullptr) juce::FloatVectorOperations::add(outL, node->bufferL.data(), safeSamples);
+                    if (outR != nullptr) juce::FloatVectorOperations::add(outR, node->bufferR.data(), safeSamples);
+                }
+            }
+            else if (node->isEffect && !hasOutgoingAudio(node->id))
+            {
+                bool postMixer = isReachableFromMixer(node->id);
+                if (!postMixer)
+                {
+                    for (const auto& r : activeRoutes)
+                    {
+                        if (isAudioCableRoute(r) && r.targetNodeId == node->id && isReachableFromMixer(r.sourceNodeId))
+                        {
+                            postMixer = true;
+                            break;
+                        }
+                    }
+                }
+                if (postMixer)
+                {
+                    if (outL != nullptr) juce::FloatVectorOperations::add(outL, node->bufferL.data(), safeSamples);
+                    if (outR != nullptr) juce::FloatVectorOperations::add(outR, node->bufferR.data(), safeSamples);
+                }
+            }
+        }
+    }
+
+    // 5. Guadagno Master & Soft Limiter Anti-Clipping Tanh (Udo Zölzer)
+    const float mg = masterGain.load();
+    float peak = 0.0f;
+
+    for (int i = 0; i < safeSamples; ++i)
+    {
+        if (outL != nullptr)
+        {
+            outL[i] = dsp::softClipTanh(outL[i] * mg);
+            peak = std::max(peak, std::abs(outL[i]));
+        }
+        if (outR != nullptr)
+        {
+            outR[i] = dsp::softClipTanh(outR[i] * mg);
+            peak = std::max(peak, std::abs(outR[i]));
+        }
+    }
+
+    masterPeak.store(peak);
+}
+
+} // namespace mimo::audio
