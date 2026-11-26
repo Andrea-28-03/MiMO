@@ -559,7 +559,7 @@
 
 - [x] **V4.3.1. 4ª Tab `🛠 DESIGN` & Toggle *Modalità Creatore* nelle Impostazioni** `[@HUB @LOGIC]`
   - Aggiungere `ActiveTab::Design` e `Source/GUI/DesignWorkbenchView.h / .cpp` (attiva in sviluppo; nascosta di default per utenti finali e attivabile da *Impostazioni → Modalità Creatore*).
-- [ ] **V4.3.2. Workbench a 3 Colonne, Griglia `8px` (`1U–4U`) & Anteprima Multi-Vista** `[@HUB @STANDARDS]`
+- [x] **V4.3.2. Workbench a 3 Colonne, Griglia `8px` (`1U–4U`) & Anteprima Multi-Vista** `[@HUB @STANDARDS]`
   - **Sinistra:** apertura di qualsiasi modulo esistente (con spiegazione di ogni controllo), creazione nuovo modulo da template di famiglia e tavolozza mattoncini.
   - **Centro:** banco a griglia rigida `8px` con testata fissa obbligatoria (LED Bypass + Titolo + Badge Famiglia), spaziature minime protette (`>= 32px` desktop / `>= 44px` live), switch anteprima *Studio Base / Espansa / Rock Pi 3.5" (480×320)* e tasto `▶ Prova Suono Live`.
 - [ ] **V4.3.3. Inspector, Spiegazioni Funzionali & Automazioni Intelligenti** `[@HUB @LOGIC @DATA]`

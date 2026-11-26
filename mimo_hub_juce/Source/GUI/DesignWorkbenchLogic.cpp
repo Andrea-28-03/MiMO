@@ -1,0 +1,537 @@
+#include "DesignWorkbenchLogic.h"
+#include "MainComponent.h"
+#include "PresetCatalog.h"
+#include "AutoModuleRenderer.h"
+#include "ThemeManager.h"
+#include <algorithm>
+#include <cmath>
+
+namespace mimo
+{
+
+namespace
+{
+mimo::ModuleFamily classifyCatalogItem(const CatalogItem& it) noexcept
+{
+    if (it.id.startsWith("hw-") || it.id == "integrated-mic")
+        return mimo::ModuleFamily::InputSensor;
+    if (it.isEffect || it.id.startsWith("fx-"))
+        return mimo::ModuleFamily::Effect;
+    if (it.id.contains("mixer") || it.id.startsWith("track-") || it.id.contains("looper") || it.id.contains("submaster"))
+        return mimo::ModuleFamily::MixOutput;
+    if (CanvasGraphHelper::isUtilityNodeId(it.id))
+        return mimo::ModuleFamily::TempoBuddy;
+    return mimo::ModuleFamily::Instrument;
+}
+
+void buildCanonicalPortsForFamily(mimo::ModuleFamily fam, bool keepRhythmic,
+                                  std::vector<mimo::data::MimoPortSpec>& inputs,
+                                  std::vector<mimo::data::MimoPortSpec>& outputs)
+{
+    inputs.clear();
+    outputs.clear();
+    switch (fam)
+    {
+        case mimo::ModuleFamily::InputSensor:
+            outputs.push_back({ "mod:out", "mod", "CV Out", true, mimo::PinShapeType::ModulationTri });
+            break;
+        case mimo::ModuleFamily::Instrument:
+            inputs.push_back({ "midi:in", "midi", "MIDI", false, mimo::PinShapeType::MidiPentagon });
+            inputs.push_back({ "trigger:in", "trigger", "TRIG", false, mimo::PinShapeType::TriggerDiamond });
+            outputs.push_back({ "audio:out", "audio", "OUT", true, mimo::PinShapeType::AudioCircle });
+            break;
+        case mimo::ModuleFamily::Effect:
+            inputs.push_back({ "audio:in", "audio", "IN", false, mimo::PinShapeType::AudioCircle });
+            outputs.push_back({ "audio:out", "audio", "OUT", true, mimo::PinShapeType::AudioCircle });
+            break;
+        case mimo::ModuleFamily::TempoBuddy:
+            inputs.push_back({ "sync:bpm", "sync", "BPM", false, mimo::PinShapeType::SyncSquare });
+            outputs.push_back({ "sync:bpm", "sync", "SYNC", true, mimo::PinShapeType::SyncSquare });
+            outputs.push_back({ "trigger:out", "trigger", "TRIG", true, mimo::PinShapeType::TriggerDiamond });
+            break;
+        case mimo::ModuleFamily::MixOutput:
+            inputs.push_back({ "audio:in", "audio", "IN", false, mimo::PinShapeType::AudioCircle });
+            outputs.push_back({ "audio:out", "audio", "OUT", true, mimo::PinShapeType::AudioCircle });
+            break;
+        case mimo::ModuleFamily::VisualLight:
+            inputs.push_back({ "mod:in", "mod", "MOD", false, mimo::PinShapeType::ModulationTri });
+            outputs.push_back({ "visual:out", "visual", "VIS", true, mimo::PinShapeType::VisualHexagon });
+            break;
+    }
+
+    if (keepRhythmic && fam != mimo::ModuleFamily::TempoBuddy)
+        inputs.push_back({ "sync:bpm", "sync", "BPM", false, mimo::PinShapeType::SyncSquare });
+}
+
+bool widgetsOverlap(const mimo::data::MimoLayoutWidget& a, const mimo::data::MimoLayoutWidget& b) noexcept
+{
+    const juce::Rectangle<int> ra(a.x, a.y, a.w, a.h);
+    const juce::Rectangle<int> rb(b.x, b.y, b.w, b.h);
+    return ra.expanded(4).intersects(rb);
+}
+
+juce::String makeDefaultWidgetLabel(mimo::data::ControlWidgetKind k, int num)
+{
+    using K = mimo::data::ControlWidgetKind;
+    switch (k)
+    {
+        case K::Knob:       return "Param " + juce::String(num);
+        case K::Slider:     return "Fader " + juce::String(num);
+        case K::Toggle:     return "Switch " + juce::String(num);
+        case K::Dropdown:   return "Modo " + juce::String(num);
+        case K::LcdNumeric: return "Val " + juce::String(num);
+        case K::Waveform:   return "Onda";
+        case K::DrumPad:    return "Pad " + juce::String(num);
+        case K::VuMeter:    return "Livello";
+        case K::GroupBox:   return "Gruppo " + juce::String(num);
+        default:            return "Ctrl " + juce::String(num);
+    }
+}
+
+juce::String makeDefaultWidgetKeyPrefix(mimo::data::ControlWidgetKind k)
+{
+    using K = mimo::data::ControlWidgetKind;
+    switch (k)
+    {
+        case K::Knob:       return "knob";
+        case K::Slider:     return "slider";
+        case K::Toggle:     return "switch";
+        case K::Dropdown:   return "mode";
+        case K::LcdNumeric: return "steps";
+        case K::DrumPad:    return "pad";
+        default:            return "ctrl";
+    }
+}
+} // namespace
+
+std::vector<DesignModuleListEntry> DesignWorkbenchLogic::buildModuleList(const MainComponent& comp)
+{
+    std::vector<DesignModuleListEntry> list;
+    juce::StringArray seen;
+
+    for (const auto& m : mimo::data::MimoModRegistry::instance().getAllManifests())
+    {
+        seen.add(m.id);
+        list.push_back({ m.id, m.name, m.family, true, ".mimomod v" + m.schemaVersion });
+    }
+
+    auto appendCatalog = [&](const std::vector<CatalogItem>& cat)
+    {
+        for (const auto& it : cat)
+        {
+            if (seen.contains(it.id))
+                continue;
+            seen.add(it.id);
+            list.push_back({ it.id, it.name, classifyCatalogItem(it), false, it.subCategory.isNotEmpty() ? it.subCategory : it.category });
+        }
+    };
+
+    appendCatalog(PresetCatalog::getHardwareCatalog());
+    appendCatalog(comp.instrumentCatalog);
+    appendCatalog(comp.effectCatalog);
+    appendCatalog(comp.utilityCatalog);
+    return list;
+}
+
+mimo::data::MimoModManifest DesignWorkbenchLogic::loadOrSynthesizeManifest(const MainComponent& comp, const juce::String& modId)
+{
+    if (const auto existing = mimo::data::MimoModRegistry::instance().findById(modId); existing.has_value())
+        return *existing;
+
+    const CatalogItem* foundItem = nullptr;
+    auto findIn = [&](const std::vector<CatalogItem>& cat)
+    {
+        for (const auto& it : cat)
+        {
+            if (it.id == modId)
+            {
+                foundItem = &it;
+                return true;
+            }
+        }
+        return false;
+    };
+
+    if (!findIn(PresetCatalog::getHardwareCatalog()))
+        if (!findIn(comp.instrumentCatalog))
+            if (!findIn(comp.effectCatalog))
+                findIn(comp.utilityCatalog);
+
+    if (foundItem == nullptr)
+        return createTemplateManifest(mimo::ModuleFamily::Instrument);
+
+    mimo::data::MimoModManifest m;
+    m.schemaVersion = "4.0";
+    m.id = foundItem->id;
+    m.name = foundItem->name;
+    m.family = classifyCatalogItem(*foundItem);
+    m.engine = mimo::data::MimoEngineKind::NativeCpp;
+    m.summary = foundItem->hint.isNotEmpty() ? foundItem->hint : foundItem->category;
+
+    buildCanonicalPortsForFamily(m.family, false, m.inputs, m.outputs);
+
+    CanvasNode tmpNode = foundItem->isEffect
+        ? CanvasGraphHelper::createFxNodeFromCatalog(*foundItem, { 0.0f, 0.0f }, 1)
+        : CanvasGraphHelper::createInstrumentNodeFromCatalog(*foundItem, { 0.0f, 0.0f }, 1);
+
+    for (const auto& kp : tmpNode.directParams)
+    {
+        mimo::data::MimoParamSpec ps;
+        ps.key = kp.key;
+        ps.label = kp.label;
+        ps.tier = mimo::data::ParamTier::Basic;
+        ps.control = (kp.key == "mix") ? mimo::data::ControlWidgetKind::Slider : mimo::data::ControlWidgetKind::Knob;
+        ps.minVal = kp.minVal;
+        ps.maxVal = kp.maxVal;
+        ps.defaultVal = kp.defaultVal;
+        ps.unit = kp.unit;
+        ps.modulatable = kp.isExposed;
+        ps.description = juce::String::fromUTF8("Controllo ") + kp.label + " del modulo " + m.name + ".";
+        m.parameters.push_back(std::move(ps));
+    }
+
+    if (m.parameters.empty() && !tmpNode.innerBlocks.empty())
+    {
+        for (const auto& kp : tmpNode.innerBlocks.front().params)
+        {
+            mimo::data::MimoParamSpec ps;
+            ps.key = kp.key;
+            ps.label = kp.label;
+            ps.tier = mimo::data::ParamTier::Basic;
+            ps.control = mimo::data::ControlWidgetKind::Knob;
+            ps.minVal = kp.minVal;
+            ps.maxVal = kp.maxVal;
+            ps.defaultVal = kp.defaultVal;
+            ps.unit = kp.unit;
+            ps.modulatable = true;
+            ps.description = juce::String::fromUTF8("Parametro ") + kp.label + ".";
+            m.parameters.push_back(std::move(ps));
+        }
+    }
+
+    mimo::data::MimoModParser::autoGenerateLayout(m);
+    m.isValid = true;
+    mimo::data::MimoModParser::validateAndSanitize(m);
+    return m;
+}
+
+mimo::data::MimoModManifest DesignWorkbenchLogic::createTemplateManifest(mimo::ModuleFamily family)
+{
+    mimo::data::MimoModManifest m;
+    m.schemaVersion = "4.0";
+    m.family = family;
+    m.isValid = true;
+
+    const juce::String tag = ThemeManager::familyToString(family);
+    const int stamp = static_cast<int>(juce::Time::currentTimeMillis() % 1000);
+    m.id = "mod." + tag + ".custom-" + juce::String(stamp);
+
+    switch (family)
+    {
+        case mimo::ModuleFamily::InputSensor:
+            m.name = "Nuovo Sensore CV";
+            m.engine = mimo::data::MimoEngineKind::LuaScript;
+            m.entry = "engine.lua";
+            m.summary = "Trasforma ingressi fisici o controller in modulazione continua.";
+            break;
+        case mimo::ModuleFamily::Instrument:
+            m.name = "Nuovo Strumento";
+            m.engine = mimo::data::MimoEngineKind::CmajorDsp;
+            m.entry = "engine.cmajor";
+            m.summary = "Sintetizzatore polifonico controllato da note e trigger.";
+            break;
+        case mimo::ModuleFamily::Effect:
+            m.name = "Nuovo Effetto Audio";
+            m.engine = mimo::data::MimoEngineKind::CmajorDsp;
+            m.entry = "engine.cmajor";
+            m.summary = "Processore audio stereo con mix Dry/Wet modulabile.";
+            break;
+        case mimo::ModuleFamily::TempoBuddy:
+            m.name = "Nuovo Buddy Ritmico";
+            m.engine = mimo::data::MimoEngineKind::LuaScript;
+            m.entry = "engine.lua";
+            m.summary = "Generatore ritmico e melodico sincronizzato al Master BPM.";
+            break;
+        case mimo::ModuleFamily::MixOutput:
+            m.name = "Nuovo Modulo Mix";
+            m.engine = mimo::data::MimoEngineKind::NativeCpp;
+            m.summary = "Canale di somma e controllo dinamico verso Master Out.";
+            break;
+        case mimo::ModuleFamily::VisualLight:
+            m.name = "Nuovo Shader Visual";
+            m.engine = mimo::data::MimoEngineKind::IsfGlslShader;
+            m.entry = "shader.fs";
+            m.summary = "Effetto visuale ISF/GLSL reattivo al suono ed ai sensori.";
+            break;
+    }
+
+    buildCanonicalPortsForFamily(family, false, m.inputs, m.outputs);
+
+    if (family == mimo::ModuleFamily::Effect || family == mimo::ModuleFamily::MixOutput)
+    {
+        m.parameters.push_back({ "mix", "Mix Dry/Wet", mimo::data::ParamTier::Basic, mimo::data::ControlWidgetKind::Slider,
+                                 0.0f, 100.0f, 50.0f, "%", mimo::data::ParamCurve::Linear, true,
+                                 "Bilanciamento tra segnale originale ed elaborato.", {} });
+    }
+    m.parameters.push_back({ "tone", "Timbro", mimo::data::ParamTier::Basic, mimo::data::ControlWidgetKind::Knob,
+                             0.0f, 100.0f, 60.0f, "%", mimo::data::ParamCurve::Linear, true,
+                             "Carattere timbrico principale del modulo.", {} });
+    m.parameters.push_back({ "level", "Livello", mimo::data::ParamTier::Basic, mimo::data::ControlWidgetKind::Knob,
+                             0.0f, 150.0f, 100.0f, "%", mimo::data::ParamCurve::Linear, true,
+                             "Volume di uscita del modulo.", {} });
+
+    mimo::data::MimoModParser::autoGenerateLayout(m);
+    mimo::data::MimoModParser::validateAndSanitize(m);
+    return m;
+}
+
+juce::Point<float> DesignWorkbenchLogic::computeCanvasCardSize(const mimo::data::MimoModManifest& m, bool showExpert)
+{
+    return AutoModuleRenderer::computeCardSize(m, showExpert);
+}
+
+void DesignWorkbenchLogic::clampAndSnapWidget(const mimo::data::MimoModManifest& m, mimo::data::MimoLayoutWidget& w, bool showExpert)
+{
+    using K = mimo::data::ControlWidgetKind;
+    int minW = 32;
+    int minH = 32;
+    if (w.control == K::DrumPad)
+    {
+        minW = 48;
+        minH = 48;
+    }
+    else if (w.control == K::VuMeter)
+    {
+        minW = 32;
+        minH = 8;
+    }
+    else if (w.control == K::GroupBox)
+    {
+        minW = 48;
+        minH = 48;
+    }
+    else if (w.control == K::Knob)
+    {
+        minW = 48;
+        minH = 64;
+    }
+    else if (w.control == K::Slider)
+    {
+        minW = 40;
+        minH = 40;
+    }
+
+    w.w = std::max(minW, mimo::data::MimoModParser::snapToGrid8(w.w));
+    w.h = std::max(minH, mimo::data::MimoModParser::snapToGrid8(w.h));
+
+    const auto cardSize = computeCanvasCardSize(m, showExpert);
+    const int padX = m.inputs.empty() ? 0 : 16;
+    const int rightPad = m.outputs.empty() ? 16 : 48;
+    const int maxLocalX = std::max(8, mimo::data::MimoModParser::snapToGrid8(static_cast<int>(cardSize.x) - padX - rightPad - w.w));
+    const int maxLocalY = std::max(40, mimo::data::MimoModParser::snapToGrid8(static_cast<int>(cardSize.y) - 24 - w.h));
+
+    w.x = juce::jlimit(8, maxLocalX, mimo::data::MimoModParser::snapToGrid8(w.x));
+    w.y = juce::jlimit(40, maxLocalY, mimo::data::MimoModParser::snapToGrid8(w.y));
+}
+
+bool DesignWorkbenchLogic::isRhythmic(const mimo::data::MimoModManifest& m) noexcept
+{
+    for (const auto& p : m.inputs)
+        if (p.id == "sync:bpm" || p.kind == "sync")
+            return true;
+    return false;
+}
+
+void DesignWorkbenchLogic::setRhythmicAutomation(mimo::data::MimoModManifest& m, bool rhythmic)
+{
+    auto& ins = m.inputs;
+    ins.erase(std::remove_if(ins.begin(), ins.end(), [](const mimo::data::MimoPortSpec& p) {
+        return p.id == "sync:bpm" || p.kind == "sync";
+    }), ins.end());
+
+    if (rhythmic)
+        ins.push_back({ "sync:bpm", "sync", "BPM", false, mimo::PinShapeType::SyncSquare });
+}
+
+void DesignWorkbenchLogic::applyFamilyAutomation(mimo::data::MimoModManifest& m, mimo::ModuleFamily newFamily)
+{
+    const bool keepRhythmic = isRhythmic(m);
+    m.family = newFamily;
+    buildCanonicalPortsForFamily(newFamily, keepRhythmic, m.inputs, m.outputs);
+
+    if (newFamily == mimo::ModuleFamily::Effect && m.findParameter("mix") == nullptr)
+    {
+        addWidgetWithAutomation(m, mimo::data::ControlWidgetKind::Slider);
+        if (!m.parameters.empty() && !m.layout.widgets.empty())
+        {
+            const juce::String oldKey = m.parameters.back().key;
+            m.rockpiMacros.removeString(oldKey);
+            auto& ps = m.parameters.back();
+            ps.key = "mix";
+            ps.label = "Mix Dry/Wet";
+            ps.defaultVal = 45.0f;
+            ps.description = "Bilanciamento tra segnale originale ed effetto.";
+            m.layout.widgets.back().id = "w_mix";
+            m.layout.widgets.back().paramKey = "mix";
+            m.layout.widgets.back().label = "Mix Dry/Wet";
+            if (m.rockpiMacros.size() < 8)
+                m.rockpiMacros.addIfNotAlreadyThere("mix");
+        }
+    }
+
+    mimo::data::MimoModParser::validateAndSanitize(m);
+}
+
+int DesignWorkbenchLogic::addWidgetWithAutomation(mimo::data::MimoModManifest& m, mimo::data::ControlWidgetKind kind)
+{
+    using K = mimo::data::ControlWidgetKind;
+    int idx = 1;
+    const juce::String prefix = makeDefaultWidgetKeyPrefix(kind);
+    juce::String key;
+    if (kind != K::Waveform && kind != K::VuMeter && kind != K::GroupBox)
+    {
+        while (m.findParameter(prefix + "_" + juce::String(idx)) != nullptr)
+            idx++;
+        key = prefix + "_" + juce::String(idx);
+    }
+    else
+    {
+        idx = static_cast<int>(m.layout.widgets.size()) + 1;
+    }
+
+    const juce::String label = makeDefaultWidgetLabel(kind, idx);
+    if (key.isNotEmpty())
+    {
+        mimo::data::MimoParamSpec ps;
+        ps.key = key;
+        ps.label = label;
+        ps.tier = mimo::data::ParamTier::Basic;
+        ps.control = kind;
+        ps.minVal = 0.0f;
+        ps.maxVal = (kind == K::Toggle) ? 1.0f : (kind == K::Dropdown ? 3.0f : 100.0f);
+        ps.defaultVal = (kind == K::Toggle || kind == K::Dropdown) ? 0.0f : 50.0f;
+        ps.unit = (kind == K::Toggle || kind == K::Dropdown) ? "" : "%";
+        ps.curve = (kind == K::Toggle || kind == K::Dropdown || kind == K::LcdNumeric)
+            ? mimo::data::ParamCurve::Stepped
+            : mimo::data::ParamCurve::Linear;
+        ps.modulatable = (kind == K::Knob || kind == K::Slider);
+        ps.description = juce::String::fromUTF8("Controllo ") + label + " configurabile nel workbench.";
+        if (kind == K::Dropdown)
+            ps.options = { "Modo A", "Modo B", "Modo C", "Modo D" };
+        m.parameters.push_back(std::move(ps));
+
+        if (m.rockpiMacros.size() < 8)
+            m.rockpiMacros.addIfNotAlreadyThere(key);
+    }
+
+    mimo::data::MimoLayoutWidget w;
+    w.id = "w_" + (key.isNotEmpty() ? key : (prefix + "_" + juce::String(idx)));
+    w.paramKey = key;
+    w.control = kind;
+    w.label = label;
+    w.w = (kind == K::VuMeter) ? 192 : (kind == K::Waveform ? 160 : (kind == K::DrumPad ? 56 : (kind == K::Knob ? 64 : 72)));
+    w.h = (kind == K::VuMeter) ? 8 : (kind == K::Waveform ? 56 : (kind == K::DrumPad ? 56 : ((kind == K::Toggle || kind == K::Dropdown || kind == K::LcdNumeric) ? 40 : 80)));
+
+    bool placed = false;
+    for (int testY = 48; testY <= 360 && !placed; testY += 8)
+    {
+        for (int testX = 16; testX <= 320 && !placed; testX += 8)
+        {
+            if (testX + w.w > m.layout.widthUnits * 112 - 24)
+                continue;
+            w.x = testX;
+            w.y = testY;
+            bool hit = false;
+            for (const auto& ex : m.layout.widgets)
+            {
+                if (ex.control == K::GroupBox || ex.control == K::VuMeter)
+                    continue;
+                if (widgetsOverlap(w, ex))
+                {
+                    hit = true;
+                    break;
+                }
+            }
+            if (!hit)
+                placed = true;
+        }
+    }
+
+    if (!placed)
+    {
+        m.layout.heightUnits = std::min(4, m.layout.heightUnits + 1);
+        w.x = 16;
+        w.y = 48;
+    }
+
+    clampAndSnapWidget(m, w, true);
+    m.layout.widgets.push_back(std::move(w));
+    return static_cast<int>(m.layout.widgets.size()) - 1;
+}
+
+void DesignWorkbenchLogic::syncParamTierAutomation(mimo::data::MimoModManifest& m, const juce::String& key, mimo::data::ParamTier newTier)
+{
+    for (auto& p : m.parameters)
+    {
+        if (p.key == key)
+        {
+            p.tier = newTier;
+            if (newTier == mimo::data::ParamTier::Basic && m.rockpiMacros.size() < 8)
+                m.rockpiMacros.addIfNotAlreadyThere(key);
+            break;
+        }
+    }
+}
+
+void DesignWorkbenchLogic::removeWidgetAndCleanup(mimo::data::MimoModManifest& m, int widgetIdx)
+{
+    if (widgetIdx < 0 || widgetIdx >= static_cast<int>(m.layout.widgets.size()))
+        return;
+
+    const juce::String key = m.layout.widgets[static_cast<size_t>(widgetIdx)].paramKey;
+    m.layout.widgets.erase(m.layout.widgets.begin() + widgetIdx);
+
+    if (key.isNotEmpty())
+    {
+        const bool stillUsed = std::any_of(m.layout.widgets.begin(), m.layout.widgets.end(),
+                                           [&](const auto& w) { return w.paramKey == key; });
+        if (!stillUsed)
+        {
+            m.parameters.erase(std::remove_if(m.parameters.begin(), m.parameters.end(),
+                                              [&](const auto& p) { return p.key == key; }),
+                               m.parameters.end());
+            m.rockpiMacros.removeString(key);
+        }
+    }
+}
+
+void DesignWorkbenchLogic::triggerLiveAudition(MainComponent& comp, const mimo::data::MimoModManifest& m, juce::String& outMsg, bool& outIsError)
+{
+    for (const auto& n : comp.nodes)
+    {
+        if (n.type == NodeType::InstrumentNode && !n.isBypassed && (n.mimoModId == m.id || n.id.startsWith(m.id)))
+        {
+            comp.audioEngine.triggerInstrument(n.id, 0, 0.88f);
+            outMsg = "Prova suono live inviata al modulo '" + n.label + "' in STUDIO.";
+            outIsError = false;
+            return;
+        }
+    }
+
+    for (const auto& n : comp.nodes)
+    {
+        if (n.type == NodeType::InstrumentNode && !n.isBypassed)
+        {
+            comp.audioEngine.triggerInstrument(n.id, 0, 0.85f);
+            outMsg = "Nota test suonata su '" + n.label + "' (collega un modulo in STUDIO per ascolto dedicato).";
+            outIsError = false;
+            return;
+        }
+    }
+
+    comp.audioEngine.triggerSoundById(0, 0.80f);
+    outMsg = "Segnale di test inviato al motore audio (aggiungi uno strumento in STUDIO per test timbrico completo).";
+    outIsError = false;
+}
+
+} // namespace mimo

@@ -143,6 +143,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/CommunityView.cpp
     Source/GUI/DesignWorkbenchView.h
     Source/GUI/DesignWorkbenchView.cpp
+    Source/GUI/DesignWorkbenchLogic.h
+    Source/GUI/DesignWorkbenchLogic.cpp
     Source/GUI/PresetCatalog.h
     Source/GUI/PresetCatalog.cpp
     Source/GUI/CanvasUndoManager.h

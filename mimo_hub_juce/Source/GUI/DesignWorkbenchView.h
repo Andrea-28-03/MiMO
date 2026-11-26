@@ -64,6 +64,9 @@ struct DesignWorkbenchState
 class DesignWorkbenchView
 {
 public:
+    static DesignWorkbenchState& getState(MainComponent& comp) noexcept;
+    static const DesignWorkbenchState& getState(const MainComponent& comp) noexcept;
+
     static void paint(juce::Graphics& g, MainComponent& comp);
     static bool handleMouseDown(MainComponent& comp, const juce::Point<float>& pt, const juce::MouseEvent& e);
     static bool handleMouseMove(MainComponent& comp, const juce::Point<float>& pt);
