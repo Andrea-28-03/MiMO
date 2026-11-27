@@ -5,6 +5,7 @@
 #include "LibraryDeckUi.h"
 #include "PluginBridgeUi.h"
 #include "ScriptNodeUi.h"
+#include "VisualModuleUi.h"
 #include "PluginEditorWindow.h"
 #include "ShortcutsModal.h"
 #include "ColorLegendModal.h"
@@ -454,7 +455,17 @@ void MainComponent::timerCallback()
         latestEyeState.palmZ,
         latestEyeState.fist);
 
+    VisualModuleUi::syncStageProjectorFromGraph(*this);
+
     bool needsRepaint = false;
+    for (const auto& n : nodes)
+    {
+        if (CanvasGraphHelper::isVisualNodeId(n.id))
+        {
+            needsRepaint = true;
+            break;
+        }
+    }
     if (hasNewExternalMidiNote.exchange(false))
     {
         const int mNote = juce::jlimit(0, 127, lastMidiNoteReceived.load());

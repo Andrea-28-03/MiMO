@@ -94,12 +94,29 @@ public:
     }
     ~ContentView() override { stopTimer(); }
 
-    void setPreset(int idx, float intens, float spd, float hueS, bool mir) noexcept
+    void setPipelineSpec(const VisualPipelineSpec& spec)
     {
-        presetIdx = idx; intensity = intens; speed = spd; hueShift = hueS; mirror = mir;
+        pipelineSpec = spec;
     }
 
-    void setWebcamImage(const juce::Image& img) { webcamImg = img; }
+    void setPreset(int idx, float intens, float spd, float hueS, bool mir) noexcept
+    {
+        pipelineSpec.hasInputConnection = true;
+        pipelineSpec.sourceKind = VisualSourceKind::GeneratorOnly;
+        pipelineSpec.stages.clear();
+        pipelineSpec.stages.push_back({ idx, intens, spd, hueS, mir, false });
+    }
+
+    void setWebcamImage(const juce::Image& img)
+    {
+        if (img.isValid())
+        {
+            pipelineSpec.hasInputConnection = true;
+            pipelineSpec.sourceKind = VisualSourceKind::CameraFeed;
+            pipelineSpec.sourceImage = img;
+        }
+    }
+
     void setHook(std::function<void(const juce::Image&)> cb) { externalHook = std::move(cb); }
 
     void paint(juce::Graphics& g) override
@@ -108,20 +125,13 @@ public:
         g.fillAll(juce::Colours::black);
 
         const auto frame = VisualLightEngine::instance().getLatestFrame();
-        if (webcamImg.isValid())
-        {
-            g.setOpacity(0.35f);
-            g.drawImageWithin(webcamImg, 0, 0, getWidth(), getHeight(), juce::RectanglePlacement::fillDestination);
-            g.setOpacity(1.0f);
-        }
-
-        IsfShaderParser::renderPreview(g, bounds, frame, presetIdx, intensity, speed, hueShift, mirror);
+        VisualEffectProcessor::renderPipeline(g, bounds, pipelineSpec, frame, true);
 
         if (externalHook)
         {
             juce::Image snapshot(juce::Image::RGB, std::max(1, getWidth() / 4), std::max(1, getHeight() / 4), true);
             juce::Graphics sg(snapshot);
-            IsfShaderParser::renderPreview(sg, snapshot.getBounds().toFloat(), frame, presetIdx, intensity, speed, hueShift, mirror);
+            VisualEffectProcessor::renderPipeline(sg, snapshot.getBounds().toFloat(), pipelineSpec, frame, false);
             externalHook(snapshot);
         }
     }
@@ -129,12 +139,7 @@ public:
 private:
     void timerCallback() override { repaint(); }
 
-    int presetIdx = 0;
-    float intensity = 0.85f;
-    float speed = 1.0f;
-    float hueShift = 0.0f;
-    bool mirror = false;
-    juce::Image webcamImg;
+    VisualPipelineSpec pipelineSpec;
     std::function<void(const juce::Image&)> externalHook;
 };
 
@@ -176,6 +181,12 @@ void StageProjectorWindow::toggleFullscreenMode()
     setFullScreen(!isFullScreen());
 }
 
+void StageProjectorWindow::setPipelineSpec(const VisualPipelineSpec& spec)
+{
+    if (contentView != nullptr)
+        contentView->setPipelineSpec(spec);
+}
+
 void StageProjectorWindow::setActivePreset(int presetIdx, float intensity, float speed, float hueShift, bool mirror)
 {
     if (contentView != nullptr)
@@ -212,6 +223,7 @@ void StageOutputRouter::openOrFocusProjector()
 {
     if (projectorWindow == nullptr)
         projectorWindow = std::make_unique<StageProjectorWindow>();
+    projectorWindow->setPipelineSpec(latestPipelineSpec);
     projectorWindow->setVisible(true);
     projectorWindow->toFront(true);
 }
@@ -233,13 +245,23 @@ bool StageOutputRouter::isProjectorOpen() const noexcept
     return projectorWindow != nullptr && projectorWindow->isVisible();
 }
 
+void StageOutputRouter::updateProjectorPipeline(const VisualPipelineSpec& spec)
+{
+    latestPipelineSpec = spec;
+    if (projectorWindow != nullptr)
+        projectorWindow->setPipelineSpec(spec);
+}
+
 void StageOutputRouter::updateProjectorParams(int presetIdx, float intensity, float speed, float hueShift, bool mirror,
                                               const juce::Image& webcamImg)
 {
-    if (projectorWindow == nullptr)
-        return;
-    projectorWindow->setActivePreset(presetIdx, intensity, speed, hueShift, mirror);
-    projectorWindow->setWebcamFallbackImage(webcamImg);
+    VisualPipelineSpec spec;
+    spec.hasInputConnection = true;
+    spec.sourceKind = webcamImg.isValid() ? VisualSourceKind::CameraFeed : VisualSourceKind::GeneratorOnly;
+    spec.sourceImage = webcamImg;
+    spec.sourceMirror = mirror;
+    spec.stages.push_back({ presetIdx, intensity, speed, hueShift, mirror, false });
+    updateProjectorPipeline(spec);
 }
 
 void StageOutputRouter::configureWled(bool enabled, const juce::String& targetIp, float brightness)

@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_core/juce_core.h>
 #include "VisualLightEngine.h"
+#include "VisualEffectProcessor.h"
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -51,6 +52,7 @@ public:
     bool keyPressed(const juce::KeyPress& key) override;
 
     void toggleFullscreenMode();
+    void setPipelineSpec(const VisualPipelineSpec& spec);
     void setActivePreset(int presetIdx, float intensity, float speed, float hueShift, bool mirror);
     void setWebcamFallbackImage(const juce::Image& img);
     void setExternalFrameHook(std::function<void(const juce::Image&)> hook);
@@ -73,6 +75,7 @@ public:
     void closeProjector();
     bool isProjectorOpen() const noexcept;
 
+    void updateProjectorPipeline(const VisualPipelineSpec& spec);
     void updateProjectorParams(int presetIdx, float intensity, float speed, float hueShift, bool mirror,
                                const juce::Image& webcamImg);
 
@@ -85,6 +88,7 @@ private:
     void onVisualFrame(const VisualOutputFrame& frame);
 
     std::unique_ptr<StageProjectorWindow> projectorWindow;
+    VisualPipelineSpec latestPipelineSpec;
     WledUdpSender wledSender;
     ArtNetDmxSender artNetSender;
 

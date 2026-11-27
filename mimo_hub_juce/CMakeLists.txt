@@ -71,6 +71,8 @@ target_sources(MiMOHub PRIVATE
     Source/Audio/Modules/Plugins/CmajorJitRuntime.cpp
     Source/Visual/VisualLightEngine.h
     Source/Visual/VisualLightEngine.cpp
+    Source/Visual/VisualEffectProcessor.h
+    Source/Visual/VisualEffectProcessor.cpp
     Source/Visual/IsfShaderParser.h
     Source/Visual/IsfShaderParser.cpp
     Source/Visual/StageOutputs.h

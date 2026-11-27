@@ -2,6 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "CanvasGraph.h"
+#include "../Visual/VisualEffectProcessor.h"
 
 namespace mimo
 {
@@ -38,6 +39,14 @@ public:
     static bool handleMouseDownIfHandled(MainComponent& comp,
                                          CanvasNode& node,
                                          const juce::Point<float>& worldPt);
+
+    static void syncStageProjectorFromGraph(MainComponent& comp);
+
+private:
+    static juce::Image getWebcamSnapshot(const MainComponent& comp);
+    static mimo::visual::VisualPipelineSpec resolveUpstreamPipeline(const MainComponent& comp,
+                                                                    const juce::String& targetNodeId,
+                                                                    bool includeSelfIfShader);
 };
 
 } // namespace mimo
