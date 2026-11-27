@@ -12,6 +12,7 @@
 #include "../Data/LibraryManager.h"
 #include "../Audio/SampleBufferCache.h"
 #include "../Visual/VisualLightEngine.h"
+#include "../Visual/StageOutputs.h"
 #include "../Audio/Modules/Instruments/MiMOSoundBank.h"
 #include "../Audio/Modules/Plugins/PluginHostManager.h"
 #include <BinaryData.h>
@@ -170,6 +171,7 @@ MainComponent::~MainComponent()
     stopTimer();
     PluginEditorWindowManager::instance().closeAllEditors();
     ScriptNodeUi::closeAllEditors();
+    mimo::visual::StageOutputRouter::instance().shutdownAll();
     mimo::visual::VisualLightEngine::shutdown();
     disconnectMidiInputDevice();
     audioEngine.stopAudio();

@@ -6,6 +6,7 @@
 #include "../Data/LibraryManager.h"
 #include "../Visual/VisualLightEngine.h"
 #include "../Visual/IsfShaderParser.h"
+#include "../Visual/StageOutputs.h"
 
 namespace mimo
 {
@@ -52,9 +53,13 @@ float findParamVal(const CanvasNode& node, const juce::String& key, float fallba
 bool VisualModuleUi::isCameraInId(const juce::String& id) noexcept   { return id.startsWithIgnoreCase("vis-camera-in"); }
 bool VisualModuleUi::isFolderDeckId(const juce::String& id) noexcept { return id.startsWithIgnoreCase("vis-folder-deck"); }
 bool VisualModuleUi::isIsfShaderId(const juce::String& id) noexcept  { return id.startsWithIgnoreCase("vis-isf-shader"); }
+bool VisualModuleUi::isStageOutId(const juce::String& id) noexcept   { return id.startsWithIgnoreCase("vis-stage-out"); }
+bool VisualModuleUi::isWledOutId(const juce::String& id) noexcept    { return id.startsWithIgnoreCase("vis-wled-out"); }
+bool VisualModuleUi::isArtNetOutId(const juce::String& id) noexcept  { return id.startsWithIgnoreCase("vis-artnet-out"); }
 bool VisualModuleUi::isHandledId(const juce::String& id) noexcept
 {
-    return isCameraInId(id) || isFolderDeckId(id) || isIsfShaderId(id);
+    return isCameraInId(id) || isFolderDeckId(id) || isIsfShaderId(id)
+        || isStageOutId(id) || isWledOutId(id) || isArtNetOutId(id);
 }
 
 juce::StringArray VisualModuleUi::getFilteredVisualPaths(const CanvasNode& node)
@@ -191,6 +196,102 @@ void VisualModuleUi::paintIfHandled(juce::Graphics& g,
             findParamVal(node, "hue_shift", 0.0f),
             node.visualMirror);
     }
+    else if (isStageOutId(node.id))
+    {
+        const bool isOpen = mimo::visual::StageOutputRouter::instance().isProjectorOpen();
+        mimo::visual::StageOutputRouter::instance().updateProjectorParams(
+            node.visualPresetIdx, 0.85f, 1.0f, 0.0f, node.visualMirror, comp.latestWebcamImage);
+
+        g.setColour(MiMOLookAndFeel::inkMuted);
+        g.setFont(juce::Font(10.0f, juce::Font::plain));
+        g.drawText(isOpen ? "Proiettore Attivo (F11 Fullscreen)" : "Finestra Palco (Spout/Syphon Ready)",
+                   static_cast<int>(box.getX() + 26), static_cast<int>(box.getY() + 23),
+                   static_cast<int>(box.getWidth() - 62), 14, juce::Justification::centredLeft, true);
+
+        const juce::Rectangle<float> openBtn(box.getX() + 14.0f, box.getY() + 44.0f, 134.0f, 22.0f);
+        const juce::Rectangle<float> fsBtn(openBtn.getRight() + 6.0f, box.getY() + 44.0f, 132.0f, 22.0f);
+        const juce::Rectangle<float> miniBox(box.getX() + 14.0f, box.getY() + 72.0f, box.getWidth() - 28.0f, 140.0f);
+
+        MiMOLookAndFeel::drawSketchBox(g, openBtn, seed + 30, isOpen ? visCol : MiMOLookAndFeel::paperBg, isOpen ? 0.55f : 0.72f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(9.5f, juce::Font::bold));
+        g.drawText(isOpen ? "Chiudi Finestra" : "Apri Proiettore", openBtn.toNearestInt(), juce::Justification::centred);
+
+        MiMOLookAndFeel::drawSketchBox(g, fsBtn, seed + 31, visCol, 0.30f);
+        g.drawText("Fullscreen F11", fsBtn.toNearestInt(), juce::Justification::centred);
+
+        mimo::visual::IsfShaderParser::renderPreview(g, miniBox, frame, node.visualPresetIdx, 0.85f, 1.0f, 0.0f, node.visualMirror);
+    }
+    else if (isWledOutId(node.id))
+    {
+        mimo::visual::StageOutputRouter::instance().configureWled(
+            node.visualOutputEnabled, node.visualTargetIp, findParamVal(node, "brightness", 0.85f));
+
+        g.setColour(MiMOLookAndFeel::inkMuted);
+        g.setFont(juce::Font(10.0f, juce::Font::plain));
+        g.drawText("UDP :21324  IP: " + node.visualTargetIp,
+                   static_cast<int>(box.getX() + 26), static_cast<int>(box.getY() + 23),
+                   static_cast<int>(box.getWidth() - 62), 14, juce::Justification::centredLeft, true);
+
+        const juce::Rectangle<float> txBtn(box.getX() + 14.0f, box.getY() + 44.0f, 110.0f, 22.0f);
+        const juce::Rectangle<float> ipBtn(txBtn.getRight() + 6.0f, box.getY() + 44.0f, 156.0f, 22.0f);
+        const juce::Rectangle<float> ledStrip(box.getX() + 14.0f, box.getY() + 74.0f, box.getWidth() - 28.0f, 34.0f);
+
+        MiMOLookAndFeel::drawSketchBox(g, txBtn, seed + 40, node.visualOutputEnabled ? MiMOLookAndFeel::crayonMint : MiMOLookAndFeel::paperBg,
+                                       node.visualOutputEnabled ? 0.65f : 0.72f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(9.5f, juce::Font::bold));
+        g.drawText(node.visualOutputEnabled ? "TX WLED: ON" : "TX WLED: OFF", txBtn.toNearestInt(), juce::Justification::centred);
+
+        MiMOLookAndFeel::drawSketchBox(g, ipBtn, seed + 41, MiMOLookAndFeel::paperBg, 0.72f);
+        g.drawText("IP: " + node.visualTargetIp + " >", ipBtn.toNearestInt(), juce::Justification::centred, true);
+
+        g.setColour(juce::Colour(0xFF10131A));
+        g.fillRoundedRectangle(ledStrip, 5.0f);
+        for (int led = 0; led < 16; ++led)
+        {
+            const float lx = ledStrip.getX() + 6.0f + static_cast<float>(led) * ((ledStrip.getWidth() - 12.0f) / 16.0f);
+            const auto lc = juce::Colour::fromFloatRGBA(frame.r, frame.g, frame.b, node.visualOutputEnabled ? 0.95f : 0.35f);
+            g.setColour(lc);
+            g.fillEllipse(lx + 2.0f, ledStrip.getCentreY() - 5.0f, 10.0f, 10.0f);
+        }
+    }
+    else if (isArtNetOutId(node.id))
+    {
+        mimo::visual::StageOutputRouter::instance().configureArtNet(
+            node.visualOutputEnabled, node.visualTargetIp, node.visualUniverse, findParamVal(node, "dimmer", 0.90f));
+
+        g.setColour(MiMOLookAndFeel::inkMuted);
+        g.setFont(juce::Font(10.0f, juce::Font::plain));
+        g.drawText("Art-Net UDP :6454  Universo " + juce::String(node.visualUniverse),
+                   static_cast<int>(box.getX() + 26), static_cast<int>(box.getY() + 23),
+                   static_cast<int>(box.getWidth() - 62), 14, juce::Justification::centredLeft, true);
+
+        const juce::Rectangle<float> txBtn(box.getX() + 14.0f, box.getY() + 44.0f, 118.0f, 22.0f);
+        const juce::Rectangle<float> uniBtn(txBtn.getRight() + 6.0f, box.getY() + 44.0f, 148.0f, 22.0f);
+        const juce::Rectangle<float> dmxBars(box.getX() + 14.0f, box.getY() + 74.0f, box.getWidth() - 28.0f, 34.0f);
+
+        MiMOLookAndFeel::drawSketchBox(g, txBtn, seed + 50, node.visualOutputEnabled ? MiMOLookAndFeel::crayonMint : MiMOLookAndFeel::paperBg,
+                                       node.visualOutputEnabled ? 0.65f : 0.72f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(9.5f, juce::Font::bold));
+        g.drawText(node.visualOutputEnabled ? "DMX TX: ON" : "DMX TX: OFF", txBtn.toNearestInt(), juce::Justification::centred);
+
+        MiMOLookAndFeel::drawSketchBox(g, uniBtn, seed + 51, visCol, 0.30f);
+        g.drawText("Universo: " + juce::String(node.visualUniverse) + " >", uniBtn.toNearestInt(), juce::Justification::centred);
+
+        g.setColour(juce::Colour(0xFF10131A));
+        g.fillRoundedRectangle(dmxBars, 5.0f);
+        const float chVals[6] = { frame.brightness, frame.r, frame.g, frame.b, frame.strobe ? 1.0f : 0.0f, frame.energy };
+        const float bw = (dmxBars.getWidth() - 16.0f) / 6.0f;
+        for (int c = 0; c < 6; ++c)
+        {
+            const float bh = std::max(3.0f, chVals[c] * (dmxBars.getHeight() - 8.0f));
+            g.setColour(visCol.withAlpha(0.85f));
+            g.fillRoundedRectangle(dmxBars.getX() + 8.0f + static_cast<float>(c) * bw,
+                                   dmxBars.getBottom() - 4.0f - bh, bw - 4.0f, bh, 2.0f);
+        }
+    }
 
     for (const auto& kh : comp.collectCanvasKnobs())
     {
@@ -323,6 +424,75 @@ bool VisualModuleUi::handleMouseDownIfHandled(MainComponent& comp,
                     }
                 }
             });
+            return true;
+        }
+    }
+
+    if (isStageOutId(node.id))
+    {
+        const juce::Rectangle<float> openBtn(box.getX() + 14.0f, box.getY() + 44.0f, 134.0f, 22.0f);
+        const juce::Rectangle<float> fsBtn(openBtn.getRight() + 6.0f, box.getY() + 44.0f, 132.0f, 22.0f);
+        if (openBtn.contains(worldPt))
+        {
+            if (mimo::visual::StageOutputRouter::instance().isProjectorOpen())
+                mimo::visual::StageOutputRouter::instance().closeProjector();
+            else
+                mimo::visual::StageOutputRouter::instance().openOrFocusProjector();
+            comp.repaint();
+            return true;
+        }
+        if (fsBtn.contains(worldPt))
+        {
+            mimo::visual::StageOutputRouter::instance().toggleProjectorFullscreen();
+            comp.repaint();
+            return true;
+        }
+    }
+
+    if (isWledOutId(node.id))
+    {
+        const juce::Rectangle<float> txBtn(box.getX() + 14.0f, box.getY() + 44.0f, 110.0f, 22.0f);
+        const juce::Rectangle<float> ipBtn(txBtn.getRight() + 6.0f, box.getY() + 44.0f, 156.0f, 22.0f);
+        if (txBtn.contains(worldPt))
+        {
+            node.visualOutputEnabled = !node.visualOutputEnabled;
+            mimo::visual::StageOutputRouter::instance().configureWled(
+                node.visualOutputEnabled, node.visualTargetIp, findParamVal(node, "brightness", 0.85f));
+            comp.repaint();
+            return true;
+        }
+        if (ipBtn.contains(worldPt))
+        {
+            static const char* ips[] = { "192.168.4.1", "192.168.1.50", "192.168.1.100", "127.0.0.1" };
+            int nextIdx = 0;
+            for (int i = 0; i < 4; ++i)
+                if (node.visualTargetIp == ips[i]) { nextIdx = (i + 1) % 4; break; }
+            node.visualTargetIp = ips[nextIdx];
+            mimo::visual::StageOutputRouter::instance().configureWled(
+                node.visualOutputEnabled, node.visualTargetIp, findParamVal(node, "brightness", 0.85f));
+            comp.repaint();
+            return true;
+        }
+    }
+
+    if (isArtNetOutId(node.id))
+    {
+        const juce::Rectangle<float> txBtn(box.getX() + 14.0f, box.getY() + 44.0f, 118.0f, 22.0f);
+        const juce::Rectangle<float> uniBtn(txBtn.getRight() + 6.0f, box.getY() + 44.0f, 148.0f, 22.0f);
+        if (txBtn.contains(worldPt))
+        {
+            node.visualOutputEnabled = !node.visualOutputEnabled;
+            mimo::visual::StageOutputRouter::instance().configureArtNet(
+                node.visualOutputEnabled, node.visualTargetIp, node.visualUniverse, findParamVal(node, "dimmer", 0.90f));
+            comp.repaint();
+            return true;
+        }
+        if (uniBtn.contains(worldPt))
+        {
+            node.visualUniverse = (node.visualUniverse + 1) % 8;
+            mimo::visual::StageOutputRouter::instance().configureArtNet(
+                node.visualOutputEnabled, node.visualTargetIp, node.visualUniverse, findParamVal(node, "dimmer", 0.90f));
+            comp.repaint();
             return true;
         }
     }

@@ -73,6 +73,8 @@ target_sources(MiMOHub PRIVATE
     Source/Visual/VisualLightEngine.cpp
     Source/Visual/IsfShaderParser.h
     Source/Visual/IsfShaderParser.cpp
+    Source/Visual/StageOutputs.h
+    Source/Visual/StageOutputs.cpp
     Source/Audio/Modules/Instruments/CT200SoundBank.h
     Source/Audio/Modules/Instruments/CT200ToneProfiles.h
     Source/Audio/Modules/Instruments/CT200PolyVoice.h

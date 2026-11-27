@@ -367,6 +367,18 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         "vis-isf-shader", "Visual & Luci", "Shader ISF / GLSL", "ISF Shader",
         "Shader reattivi ISF (MIT) con generazione automatica manopole", MiMOLookAndFeel::familyVisual, false, false, {}
     });
+    utilityCatalog.push_back({
+        "vis-stage-out", "Visual & Luci", "Stage Projector Out", "Stage Video",
+        "Finestra secondaria fullscreen pulita (predisposta Spout/Syphon)", MiMOLookAndFeel::familyVisual, false, false, {}
+    });
+    utilityCatalog.push_back({
+        "vis-wled-out", "Visual & Luci", "WLED Wi-Fi LED", "WLED DRGB",
+        "Trasmissione UDP live a strisce LED WLED su Wi-Fi (porta 21324)", MiMOLookAndFeel::familyVisual, false, false, {}
+    });
+    utilityCatalog.push_back({
+        "vis-artnet-out", "Visual & Luci", "Art-Net / DMX Out", "Art-Net DMX",
+        "Invio pacchetti Art-Net DMX512 a fari e dimmer da palco (porta 6454)", MiMOLookAndFeel::familyVisual, false, false, {}
+    });
 
     effectCatalog.clear();
 

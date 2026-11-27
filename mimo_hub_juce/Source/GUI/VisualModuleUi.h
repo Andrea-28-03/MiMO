@@ -20,6 +20,9 @@ public:
     static bool isCameraInId(const juce::String& id) noexcept;
     static bool isFolderDeckId(const juce::String& id) noexcept;
     static bool isIsfShaderId(const juce::String& id) noexcept;
+    static bool isStageOutId(const juce::String& id) noexcept;
+    static bool isWledOutId(const juce::String& id) noexcept;
+    static bool isArtNetOutId(const juce::String& id) noexcept;
     static bool isHandledId(const juce::String& id) noexcept;
 
     static juce::StringArray getFilteredVisualPaths(const CanvasNode& node);

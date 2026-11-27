@@ -1525,6 +1525,52 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
         };
         return node;
     }
+    if (item.id.startsWithIgnoreCase("vis-stage-out"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name.isNotEmpty() ? item.name : "Stage Projector Out";
+        node.subtitle = "Visual & Luci";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 300.0f, 246.0f };
+        node.crayonColour = MiMOLookAndFeel::familyVisual;
+        node.hasInstrument = false;
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("vis-wled-out"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name.isNotEmpty() ? item.name : "WLED Wi-Fi LED";
+        node.subtitle = "Visual & Luci";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 300.0f, 246.0f };
+        node.crayonColour = MiMOLookAndFeel::familyVisual;
+        node.hasInstrument = false;
+        node.visualTargetIp = "192.168.4.1";
+        node.directParams = {
+            { "brightness", "Luminosita", 0.0f, 1.0f, 0.85f, 0.85f, "", true },
+            { "speed",      "Velocita",   0.1f, 4.0f, 1.00f, 1.00f, "x", true }
+        };
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("vis-artnet-out"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name.isNotEmpty() ? item.name : "Art-Net / DMX Out";
+        node.subtitle = "Visual & Luci";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 300.0f, 246.0f };
+        node.crayonColour = MiMOLookAndFeel::familyVisual;
+        node.hasInstrument = false;
+        node.visualTargetIp = "255.255.255.255";
+        node.directParams = {
+            { "dimmer", "Dimmer", 0.0f, 1.0f, 0.90f, 0.90f, "", true },
+            { "strobe", "Strobo", 0.0f, 1.0f, 0.00f, 0.00f, "", true }
+        };
+        return node;
+    }
     if (item.id.startsWithIgnoreCase("util-midi-player"))
     {
         node.type = NodeType::InstrumentNode;
