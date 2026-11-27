@@ -614,7 +614,7 @@ void CanvasNodeRenderer_Advanced::paintPianoRollNode(juce::Graphics& g, MainComp
 void CanvasNodeRenderer_Advanced::paintBuddyBpmNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                                    const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::TempoBuddy, node.crayonColour,
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::TempoBuddy, MiMOLookAndFeel::crayonOchre,
                                            node.isBypassed, isNodeSelected, glow);
 
     // 1. Header: Badge "BPM" + Beat LED + Titolo + Close [X]
@@ -776,7 +776,7 @@ void CanvasNodeRenderer_Advanced::paintBuddyBpmNode(juce::Graphics& g, MainCompo
 void CanvasNodeRenderer_Advanced::paintBuddyStepsNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                                      const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::TempoBuddy, node.crayonColour,
+    MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::TempoBuddy, MiMOLookAndFeel::crayonLilac,
                                            node.isBypassed, isNodeSelected, glow);
 
     // 1. Header: Badge "STEPS" + Step LED + Titolo + Close [X]
@@ -898,7 +898,7 @@ void CanvasNodeRenderer_Advanced::paintBuddyStepsNode(juce::Graphics& g, MainCom
 void CanvasNodeRenderer_Advanced::paintBuddyChordNode(juce::Graphics& g, MainComponent& comp, const CanvasNode& node,
                                                       const juce::Rectangle<float>& box, int seed, bool isNodeSelected, juce::Colour glow)
 {
-    const juce::Colour chordGreen = node.crayonColour.isTransparent() ? MiMOLookAndFeel::familyTempo : node.crayonColour;
+    const juce::Colour chordGreen(0xFF34A853);
     MiMOLookAndFeel::drawNeutralFamilyCard(g, box, seed, ModuleFamily::TempoBuddy, chordGreen,
                                            node.isBypassed, isNodeSelected, glow);
 
