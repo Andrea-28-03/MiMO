@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+#include <array>
 #include <atomic>
 #include <functional>
 #include <mutex>
@@ -65,11 +66,28 @@ public:
     void setOutputListener(int slotId, FrameListener cb);
     void clearOutputListener(int slotId);
 
+    void pushNodeTrigger(const juce::String& nodeId, float velocity = 1.0f) noexcept;
+    void pushNodeBpm(const juce::String& nodeId, float bpm) noexcept;
+    float peekNodePulse(const juce::String& nodeId) const noexcept;
+    float consumeNodePulse(const juce::String& nodeId, float decayStep = 0.08f) noexcept;
+    float getNodeBpm(const juce::String& nodeId, float fallbackBpm = 120.0f) const noexcept;
+
 private:
     VisualLightEngine();
     ~VisualLightEngine() override;
 
     void run() override;
+
+    struct NodePulseSlot
+    {
+        std::atomic<uint64_t> hash { 0 };
+        std::atomic<float> pulse { 0.0f };
+        std::atomic<float> bpm { 0.0f };
+    };
+    static constexpr int kMaxNodePulseSlots = 32;
+    std::array<NodePulseSlot, kMaxNodePulseSlots> nodePulseSlots;
+    NodePulseSlot* findOrAllocPulseSlot(const juce::String& nodeId) noexcept;
+    const NodePulseSlot* findPulseSlot(const juce::String& nodeId) const noexcept;
 
     std::atomic<float> telPeak { 0.0f };
     std::atomic<float> telBpm { 120.0f };

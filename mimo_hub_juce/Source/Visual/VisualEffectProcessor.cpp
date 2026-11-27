@@ -250,7 +250,71 @@ void applyEffectStage(juce::Image& workImg,
     const int fx = ((stage.presetIdx % 10) + 10) % 10;
     const float intens = juce::jlimit(0.0f, 1.0f, stage.intensity);
     const float t = frame.shaderTime * std::max(0.1f, stage.speed);
-    const float pulse = juce::jlimit(0.0f, 1.5f, frame.energy * 0.85f + frame.beatPulse * 0.75f);
+    const float beatBoost = std::max(frame.beatPulse, stage.triggerPulse);
+    const float pulse = juce::jlimit(0.0f, 1.5f, frame.energy * 0.85f + beatBoost * 0.85f);
+
+    if (stage.isPulseNode)
+    {
+        const float amt = juce::jlimit(0.0f, 1.0f, stage.triggerPulse * intens);
+        if (amt <= 0.008f)
+            return;
+
+        const int mode = ((stage.presetIdx % 4) + 4) % 4;
+        if (mode == 0) // Zoom Punch
+        {
+            juce::Image srcCopy = workImg.createCopy();
+            juce::Graphics g(workImg);
+            const float cx = static_cast<float>(w) * 0.5f;
+            const float cy = static_cast<float>(h) * 0.5f;
+            const float sc = 1.0f + 0.28f * amt;
+            g.drawImageTransformed(srcCopy,
+                                   juce::AffineTransform::translation(-cx, -cy).scaled(sc, sc).translated(cx, cy),
+                                   false);
+            g.setColour(juce::Colour(0xFFFF7A18).withAlpha(0.35f * amt));
+            g.drawRect(0, 0, w, h, 3);
+        }
+        else if (mode == 1) // Flash Bianco
+        {
+            juce::Graphics g(workImg);
+            g.setColour(juce::Colours::white.withAlpha(0.78f * amt));
+            g.fillAll();
+        }
+        else if (mode == 2) // Invert Strobe
+        {
+            juce::Image::BitmapData bd(workImg, juce::Image::BitmapData::readWrite);
+            for (int y = 0; y < h; ++y)
+            {
+                auto* row = reinterpret_cast<juce::PixelARGB*>(bd.getLinePointer(y));
+                for (int x = 0; x < w; ++x)
+                {
+                    const float r = juce::jmap(amt, static_cast<float>(row[x].getRed()), 255.0f - static_cast<float>(row[x].getRed()));
+                    const float gg = juce::jmap(amt, static_cast<float>(row[x].getGreen()), 255.0f - static_cast<float>(row[x].getGreen()));
+                    const float b = juce::jmap(amt, static_cast<float>(row[x].getBlue()), 255.0f - static_cast<float>(row[x].getBlue()));
+                    row[x].setARGB(255, clampByte(r), clampByte(gg), clampByte(b));
+                }
+            }
+        }
+        else // 3: Hue Shockwave
+        {
+            juce::Image::BitmapData bd(workImg, juce::Image::BitmapData::readWrite);
+            const float hShift = 0.45f * amt;
+            for (int y = 0; y < h; ++y)
+            {
+                auto* row = reinterpret_cast<juce::PixelARGB*>(bd.getLinePointer(y));
+                for (int x = 0; x < w; ++x)
+                {
+                    juce::Colour col(row[x].getRed(), row[x].getGreen(), row[x].getBlue());
+                    col = col.withRotatedHue(hShift);
+                    row[x].setARGB(255, col.getRed(), col.getGreen(), col.getBlue());
+                }
+            }
+            juce::Graphics g(workImg);
+            const float rad = (1.0f - stage.triggerPulse) * static_cast<float>(std::min(w, h)) * 0.58f;
+            g.setColour(juce::Colour(0xFFFF7A18).withAlpha(0.85f * amt));
+            g.drawEllipse(static_cast<float>(w) * 0.5f - rad, static_cast<float>(h) * 0.5f - rad, rad * 2.0f, rad * 2.0f, 3.0f);
+        }
+        return;
+    }
 
     if (fx == 6) // Mirror Tunnel Echo (vector + image feedback echo)
     {
@@ -561,6 +625,16 @@ juce::StringArray VisualEffectProcessor::getEffectNames()
     };
 }
 
+juce::StringArray VisualEffectProcessor::getPulseModeNames()
+{
+    return {
+        "Zoom Punch",
+        "Flash Bianco",
+        "Invert Strobe",
+        "Hue Shockwave"
+    };
+}
+
 juce::Image VisualEffectProcessor::renderToImage(const VisualPipelineSpec& spec,
                                                  const VisualOutputFrame& frame,
                                                  int maxWidth,
@@ -594,12 +668,12 @@ juce::Image VisualEffectProcessor::renderToImage(const VisualPipelineSpec& spec,
         {
             g.saveState();
             g.addTransform(juce::AffineTransform::scale(-1.0f, 1.0f).translated(static_cast<float>(workW), 0.0f));
-            g.drawImageWithin(spec.sourceImage, 0, 0, workW, workH, juce::RectanglePlacement::stretchToFit);
+            g.drawImageWithin(spec.sourceImage, 0, 0, workW, workH, juce::RectanglePlacement::centred);
             g.restoreState();
         }
         else
         {
-            g.drawImageWithin(spec.sourceImage, 0, 0, workW, workH, juce::RectanglePlacement::stretchToFit);
+            g.drawImageWithin(spec.sourceImage, 0, 0, workW, workH, juce::RectanglePlacement::centred);
         }
 
         for (const auto& st : spec.stages)

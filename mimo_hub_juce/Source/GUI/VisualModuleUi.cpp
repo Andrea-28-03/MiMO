@@ -5,6 +5,7 @@
 #include "MiMOLookAndFeel.h"
 #include "../Data/LibraryManager.h"
 #include "../Visual/VisualLightEngine.h"
+#include "../Visual/VisualCameraInput.h"
 #include "../Visual/VisualEffectProcessor.h"
 #include "../Visual/IsfShaderParser.h"
 #include "../Visual/StageOutputs.h"
@@ -95,15 +96,17 @@ const CanvasCable* findIncomingVisualCable(const std::vector<CanvasCable>& cable
     return nullptr;
 }
 
-mimo::visual::VisualEffectStage makeStageFromNode(const CanvasNode& node)
+mimo::visual::VisualEffectStage makeStageFromNode(const CanvasNode& node, bool isPulse)
 {
     mimo::visual::VisualEffectStage st;
     st.presetIdx = node.visualPresetIdx;
-    st.intensity = findParamVal(node, "intensity", 0.72f);
+    st.intensity = findParamVal(node, "intensity", isPulse ? 0.85f : 0.72f);
     st.speed = findParamVal(node, "speed", 1.0f);
     st.hueShift = findParamVal(node, "hue_shift", 0.0f);
     st.mirror = node.visualMirror;
     st.bypassed = node.isBypassed;
+    st.triggerPulse = node.visualPulseValue;
+    st.isPulseNode = isPulse;
     return st;
 }
 } // namespace
@@ -153,6 +156,7 @@ mimo::visual::VisualPipelineSpec VisualModuleUi::resolveUpstreamPipeline(const M
 
     spec.hasInputConnection = true;
     const auto effectNames = VisualEffectProcessor::getEffectNames();
+    const auto pulseNames = VisualEffectProcessor::getPulseModeNames();
     juce::StringArray labelParts;
 
     for (auto it = reverseChain.rbegin(); it != reverseChain.rend(); ++it)
@@ -161,13 +165,13 @@ mimo::visual::VisualPipelineSpec VisualModuleUi::resolveUpstreamPipeline(const M
         if (isCameraInId(n->id))
         {
             spec.sourceKind = VisualSourceKind::CameraFeed;
-            {
-                const juce::ScopedLock sl(comp.cameraLock);
-                spec.sourceImage = comp.latestWebcamImage;
-            }
+            const bool useDedicated = (n->visualCameraDeviceIdx >= 0
+                                       && n->visualCameraDeviceIdx != comp.cameraDeviceIndex.load());
+            spec.sourceImage = useDedicated ? VisualCameraInput::instance().getLatestFrame()
+                                            : getWebcamSnapshot(comp);
             spec.sourceMirror = n->visualMirror;
             spec.sourceBypassed = n->isBypassed;
-            labelParts.add("Camera");
+            labelParts.add(useDedicated ? "Camera 2" : "Camera");
         }
         else if (isFolderDeckId(n->id))
         {
@@ -185,10 +189,19 @@ mimo::visual::VisualPipelineSpec VisualModuleUi::resolveUpstreamPipeline(const M
         {
             if (spec.sourceKind == VisualSourceKind::None)
                 spec.sourceKind = VisualSourceKind::GeneratorOnly;
-            spec.stages.push_back(makeStageFromNode(*n));
+            spec.stages.push_back(makeStageFromNode(*n, false));
             const int pIdx = juce::jlimit(0, std::max(0, effectNames.size() - 1), n->visualPresetIdx);
             const juce::String fxName = effectNames.isEmpty() ? juce::String("FX") : effectNames[pIdx];
             labelParts.add(fxName);
+        }
+        else if (isBeatPulseId(n->id))
+        {
+            if (spec.sourceKind == VisualSourceKind::None)
+                spec.sourceKind = VisualSourceKind::GeneratorOnly;
+            spec.stages.push_back(makeStageFromNode(*n, true));
+            const int pIdx = juce::jlimit(0, std::max(0, pulseNames.size() - 1), n->visualPresetIdx);
+            const juce::String pName = pulseNames.isEmpty() ? juce::String("Pulse") : pulseNames[pIdx];
+            labelParts.add("Beat: " + pName);
         }
     }
 
@@ -199,12 +212,13 @@ mimo::visual::VisualPipelineSpec VisualModuleUi::resolveUpstreamPipeline(const M
 bool VisualModuleUi::isCameraInId(const juce::String& id) noexcept   { return id.startsWithIgnoreCase("vis-camera-in"); }
 bool VisualModuleUi::isFolderDeckId(const juce::String& id) noexcept { return id.startsWithIgnoreCase("vis-folder-deck"); }
 bool VisualModuleUi::isIsfShaderId(const juce::String& id) noexcept  { return id.startsWithIgnoreCase("vis-isf-shader"); }
+bool VisualModuleUi::isBeatPulseId(const juce::String& id) noexcept  { return id.startsWithIgnoreCase("vis-beat-pulse"); }
 bool VisualModuleUi::isStageOutId(const juce::String& id) noexcept   { return id.startsWithIgnoreCase("vis-stage-out"); }
 bool VisualModuleUi::isWledOutId(const juce::String& id) noexcept    { return id.startsWithIgnoreCase("vis-wled-out"); }
 bool VisualModuleUi::isArtNetOutId(const juce::String& id) noexcept  { return id.startsWithIgnoreCase("vis-artnet-out"); }
 bool VisualModuleUi::isHandledId(const juce::String& id) noexcept
 {
-    return isCameraInId(id) || isFolderDeckId(id) || isIsfShaderId(id)
+    return isCameraInId(id) || isFolderDeckId(id) || isIsfShaderId(id) || isBeatPulseId(id)
         || isStageOutId(id) || isWledOutId(id) || isArtNetOutId(id);
 }
 
@@ -221,6 +235,35 @@ juce::StringArray VisualModuleUi::getFilteredVisualPaths(const CanvasNode& node)
 
 void VisualModuleUi::syncStageProjectorFromGraph(MainComponent& comp)
 {
+    const double nowMs = juce::Time::getMillisecondCounterHiRes();
+    auto& engine = mimo::visual::VisualLightEngine::instance();
+
+    for (auto& n : comp.nodes)
+    {
+        if (isIsfShaderId(n.id))
+        {
+            n.visualPulseValue = engine.consumeNodePulse(n.id, 0.08f);
+        }
+        else if (isBeatPulseId(n.id))
+        {
+            const float decayStep = findParamVal(n, "decay", 0.08f);
+            float pulse = engine.consumeNodePulse(n.id, decayStep);
+
+            if (n.visualAutoBeat && !n.isBypassed)
+            {
+                const float syncedBpm = engine.getNodeBpm(n.id, findParamVal(n, "bpm", 120.0f));
+                const double intervalMs = 60000.0 / std::max(30.0, static_cast<double>(syncedBpm));
+                if (n.visualLastBeatMs <= 0.0 || (nowMs - n.visualLastBeatMs) >= intervalMs)
+                {
+                    n.visualLastBeatMs = nowMs;
+                    engine.pushNodeTrigger(n.id, 1.0f);
+                    pulse = 1.0f;
+                }
+            }
+            n.visualPulseValue = pulse;
+        }
+    }
+
     for (const auto& n : comp.nodes)
     {
         if (isStageOutId(n.id))
@@ -265,11 +308,22 @@ void VisualModuleUi::paintIfHandled(juce::Graphics& g,
 
     if (isCameraInId(node.id))
     {
-        const juce::Image camSnap = getWebcamSnapshot(comp);
+        const bool useDedicated = (node.visualCameraDeviceIdx >= 0
+                                   && node.visualCameraDeviceIdx != comp.cameraDeviceIndex.load());
+        const juce::Image camSnap = useDedicated
+            ? mimo::visual::VisualCameraInput::instance().getLatestFrame()
+            : getWebcamSnapshot(comp);
         const bool camLive = camSnap.isValid();
+        const bool camBusy = useDedicated ? mimo::visual::VisualCameraInput::instance().isActive() : comp.isCameraRecording;
+
+        const auto devNames = mimo::visual::VisualCameraInput::getAvailableCameraNames();
+        juce::String srcLabel = "Condivisa (MiMO Eye)";
+        if (node.visualCameraDeviceIdx >= 0 && node.visualCameraDeviceIdx < devNames.size())
+            srcLabel = devNames[node.visualCameraDeviceIdx];
+
         const juce::String camSub = camLive
-            ? ("LIVE (" + comp.getCameraDeviceLabel() + ")")
-            : (comp.isCameraRecording ? juce::String("Avvio videocamera...") : juce::String("Webcam spenta — premi Attiva Cam"));
+            ? ("LIVE: " + srcLabel)
+            : (camBusy ? juce::String("Avvio videocamera...") : juce::String("Webcam spenta — premi Attiva Cam"));
 
         g.setColour(MiMOLookAndFeel::inkMuted);
         g.setFont(juce::Font(10.0f, juce::Font::plain));
@@ -277,7 +331,17 @@ void VisualModuleUi::paintIfHandled(juce::Graphics& g,
                    static_cast<int>(box.getX() + 26), static_cast<int>(box.getY() + 23),
                    static_cast<int>(box.getWidth() - 62), 14, juce::Justification::centredLeft, true);
 
-        const juce::Rectangle<float> previewBox(box.getX() + 14.0f, box.getY() + 44.0f, box.getWidth() - 28.0f, 144.0f);
+        const juce::Rectangle<float> srcBtn(box.getX() + 14.0f, box.getY() + 44.0f, box.getWidth() - 28.0f, 20.0f);
+        const juce::Rectangle<float> previewBox(box.getX() + 14.0f, box.getY() + 68.0f, box.getWidth() - 28.0f, 122.0f);
+        const juce::Rectangle<float> camBtn(box.getX() + 14.0f, box.getY() + 196.0f, 132.0f, 24.0f);
+        const juce::Rectangle<float> mirBtn(camBtn.getRight() + 8.0f, box.getY() + 196.0f, 132.0f, 24.0f);
+
+        MiMOLookAndFeel::drawSketchBox(g, srcBtn, seed + 10, MiMOLookAndFeel::paperBg, 0.74f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(9.5f, juce::Font::bold));
+        g.drawText("Ingresso: " + srcLabel + "  v", srcBtn.reduced(6.0f, 0.0f).toNearestInt(),
+                   juce::Justification::centredLeft, true);
+
         mimo::visual::VisualPipelineSpec camSpec;
         camSpec.hasInputConnection = true;
         camSpec.sourceKind = mimo::visual::VisualSourceKind::CameraFeed;
@@ -289,15 +353,12 @@ void VisualModuleUi::paintIfHandled(juce::Graphics& g,
         g.setColour(visCol.withAlpha(0.8f));
         g.drawRoundedRectangle(previewBox, 6.0f, 1.2f);
 
-        const juce::Rectangle<float> camBtn(box.getX() + 14.0f, box.getY() + 196.0f, 132.0f, 24.0f);
-        const juce::Rectangle<float> mirBtn(camBtn.getRight() + 8.0f, box.getY() + 196.0f, 132.0f, 24.0f);
-
         MiMOLookAndFeel::drawSketchBox(g, camBtn, seed + 11,
-                                       camLive || comp.isCameraRecording ? MiMOLookAndFeel::crayonMint : visCol,
-                                       camLive || comp.isCameraRecording ? 0.55f : 0.35f);
+                                       camLive || camBusy ? MiMOLookAndFeel::crayonMint : visCol,
+                                       camLive || camBusy ? 0.55f : 0.35f);
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(9.5f, juce::Font::bold));
-        g.drawText(camLive || comp.isCameraRecording ? "Stop Cam" : "Attiva Cam",
+        g.drawText(camLive || camBusy ? "Stop Cam" : "Attiva Cam",
                    camBtn.toNearestInt(), juce::Justification::centred);
 
         MiMOLookAndFeel::drawSketchBox(g, mirBtn, seed + 12,
@@ -341,7 +402,7 @@ void VisualModuleUi::paintIfHandled(juce::Graphics& g,
         if (!deckSpec.sourceImage.isValid())
         {
             deckSpec.sourceKind = mimo::visual::VisualSourceKind::GeneratorOnly;
-            deckSpec.stages.push_back({ node.visualPresetIdx, 0.75f, findParamVal(node, "speed", 1.0f), 0.0f, node.visualMirror, false });
+            deckSpec.stages.push_back({ node.visualPresetIdx, 0.75f, findParamVal(node, "speed", 1.0f), 0.0f, node.visualMirror, false, 0.0f, false });
         }
         mimo::visual::VisualEffectProcessor::renderPipeline(g, thumbBox, deckSpec, frame, false);
     }
@@ -361,7 +422,12 @@ void VisualModuleUi::paintIfHandled(juce::Graphics& g,
         g.setColour(MiMOLookAndFeel::inkMuted);
         g.setFont(juce::Font(10.0f, juce::Font::plain));
         g.drawText(title, static_cast<int>(box.getX() + 26), static_cast<int>(box.getY() + 23),
-                   static_cast<int>(box.getWidth() - 62), 14, juce::Justification::centredLeft, true);
+                   static_cast<int>(box.getWidth() - 78), 14, juce::Justification::centredLeft, true);
+
+        // Beat / Trigger LED indicator
+        const float ledAlpha = juce::jlimit(0.18f, 1.0f, 0.18f + node.visualPulseValue * 0.82f);
+        g.setColour(juce::Colour(0xFFFF7A18).withAlpha(ledAlpha));
+        g.fillEllipse(box.getRight() - 40.0f, box.getY() + 12.0f, 9.0f, 9.0f);
 
         const juce::Rectangle<float> prevBtn(box.getX() + 14.0f, box.getY() + 44.0f, 20.0f, 20.0f);
         const float centerW = box.getWidth() - 28.0f - 20.0f - 20.0f - 48.0f - 9.0f;
@@ -385,6 +451,47 @@ void VisualModuleUi::paintIfHandled(juce::Graphics& g,
         mimo::visual::VisualEffectProcessor::renderPipeline(g, shaderBox, shaderSpec, frame, false);
         g.setColour(visCol.withAlpha(0.75f));
         g.drawRoundedRectangle(shaderBox, 5.0f, 1.0f);
+    }
+    else if (isBeatPulseId(node.id))
+    {
+        const auto modes = mimo::visual::VisualEffectProcessor::getPulseModeNames();
+        const int mIdx = juce::jlimit(0, std::max(0, modes.size() - 1), node.visualPresetIdx);
+        const juce::String modeLabel = modes.isEmpty() ? juce::String("Zoom Punch") : modes[mIdx];
+        const float syncedBpm = mimo::visual::VisualLightEngine::instance().getNodeBpm(node.id, findParamVal(node, "bpm", 120.0f));
+
+        g.setColour(MiMOLookAndFeel::inkMuted);
+        g.setFont(juce::Font(10.0f, juce::Font::plain));
+        g.drawText((node.visualAutoBeat ? ("Auto " + juce::String(juce::roundToInt(syncedBpm)) + " BPM") : juce::String("Solo Trigger IN"))
+                       + " — " + modeLabel,
+                   static_cast<int>(box.getX() + 26), static_cast<int>(box.getY() + 23),
+                   static_cast<int>(box.getWidth() - 78), 14, juce::Justification::centredLeft, true);
+
+        const float ledAlpha = juce::jlimit(0.18f, 1.0f, 0.18f + node.visualPulseValue * 0.82f);
+        g.setColour(juce::Colour(0xFFFF7A18).withAlpha(ledAlpha));
+        g.fillEllipse(box.getRight() - 40.0f, box.getY() + 12.0f, 9.0f, 9.0f);
+
+        const juce::Rectangle<float> modeBtn(box.getX() + 14.0f, box.getY() + 44.0f, 128.0f, 20.0f);
+        const juce::Rectangle<float> autoBtn(modeBtn.getRight() + 4.0f, box.getY() + 44.0f, 76.0f, 20.0f);
+        const juce::Rectangle<float> tapBtn(autoBtn.getRight() + 4.0f, box.getY() + 44.0f, 60.0f, 20.0f);
+        const juce::Rectangle<float> pulseBox(box.getX() + 14.0f, box.getY() + 69.0f, box.getWidth() - 28.0f, 64.0f);
+
+        MiMOLookAndFeel::drawSketchBox(g, modeBtn, seed + 61, visCol, 0.30f);
+        MiMOLookAndFeel::drawSketchBox(g, autoBtn, seed + 62,
+                                       node.visualAutoBeat ? MiMOLookAndFeel::crayonMint : MiMOLookAndFeel::paperBg,
+                                       node.visualAutoBeat ? 0.55f : 0.72f);
+        MiMOLookAndFeel::drawSketchBox(g, tapBtn, seed + 63, juce::Colour(0xFFFF7A18),
+                                       0.35f + node.visualPulseValue * 0.45f);
+
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(9.5f, juce::Font::bold));
+        g.drawText(modeLabel + " v", modeBtn.reduced(4.0f, 0.0f).toNearestInt(), juce::Justification::centred, true);
+        g.drawText(node.visualAutoBeat ? "Auto ON" : "Auto OFF", autoBtn.toNearestInt(), juce::Justification::centred);
+        g.drawText("PULSE!", tapBtn.toNearestInt(), juce::Justification::centred);
+
+        auto pulseSpec = resolveUpstreamPipeline(comp, node.id, true);
+        mimo::visual::VisualEffectProcessor::renderPipeline(g, pulseBox, pulseSpec, frame, false);
+        g.setColour(juce::Colour(0xFFFF7A18).withAlpha(0.45f + node.visualPulseValue * 0.50f));
+        g.drawRoundedRectangle(pulseBox, 5.0f, 1.2f);
     }
     else if (isStageOutId(node.id))
     {
@@ -515,15 +622,61 @@ bool VisualModuleUi::handleMouseDownIfHandled(MainComponent& comp,
     const juce::Rectangle<float> box(node.pos.x, node.pos.y, node.size.x, node.size.y);
     if (isCameraInId(node.id))
     {
+        const juce::Rectangle<float> srcBtn(box.getX() + 14.0f, box.getY() + 44.0f, box.getWidth() - 28.0f, 20.0f);
         const juce::Rectangle<float> camBtn(box.getX() + 14.0f, box.getY() + 196.0f, 132.0f, 24.0f);
         const juce::Rectangle<float> mirBtn(camBtn.getRight() + 8.0f, box.getY() + 196.0f, 132.0f, 24.0f);
+
+        if (srcBtn.contains(worldPt))
+        {
+            const auto devNames = mimo::visual::VisualCameraInput::getAvailableCameraNames();
+            juce::PopupMenu menu;
+            menu.addItem(100, "Condivisa con MiMO Eye (Default)", true, node.visualCameraDeviceIdx < 0);
+            for (int i = 0; i < devNames.size(); ++i)
+                menu.addItem(200 + i, devNames[i], true, node.visualCameraDeviceIdx == i);
+
+            const juce::String targetId = node.id;
+            const int eyeCamIdx = comp.cameraDeviceIndex.load();
+            menu.showMenuAsync(juce::PopupMenu::Options(), [&comp, targetId, eyeCamIdx](int choice)
+            {
+                if (choice == 0)
+                    return;
+                const int chosenIdx = (choice == 100) ? -1 : (choice - 200);
+                for (auto& n : comp.nodes)
+                {
+                    if (n.id == targetId)
+                    {
+                        n.visualCameraDeviceIdx = chosenIdx;
+                        if (chosenIdx >= 0 && chosenIdx != eyeCamIdx)
+                            mimo::visual::VisualCameraInput::instance().selectAndStart(chosenIdx);
+                        else
+                            mimo::visual::VisualCameraInput::instance().stop();
+                        comp.repaint();
+                        break;
+                    }
+                }
+            });
+            return true;
+        }
         if (camBtn.contains(worldPt))
         {
-            const bool active = comp.isCameraRecording || getWebcamSnapshot(comp).isValid();
-            if (active)
-                comp.stopRealCamera();
+            const bool useDedicated = (node.visualCameraDeviceIdx >= 0
+                                       && node.visualCameraDeviceIdx != comp.cameraDeviceIndex.load());
+            if (useDedicated)
+            {
+                auto& vci = mimo::visual::VisualCameraInput::instance();
+                if (vci.isActive())
+                    vci.stop();
+                else
+                    vci.selectAndStart(node.visualCameraDeviceIdx);
+            }
             else
-                comp.startRealCamera();
+            {
+                const bool active = comp.isCameraRecording || getWebcamSnapshot(comp).isValid();
+                if (active)
+                    comp.stopRealCamera();
+                else
+                    comp.startRealCamera();
+            }
             comp.repaint();
             return true;
         }
@@ -669,6 +822,47 @@ bool VisualModuleUi::handleMouseDownIfHandled(MainComponent& comp,
             });
             return true;
         }
+    }
+
+    if (isBeatPulseId(node.id))
+    {
+        const juce::Rectangle<float> modeBtn(box.getX() + 14.0f, box.getY() + 44.0f, 128.0f, 20.0f);
+        const juce::Rectangle<float> autoBtn(modeBtn.getRight() + 4.0f, box.getY() + 44.0f, 76.0f, 20.0f);
+        const juce::Rectangle<float> tapBtn(autoBtn.getRight() + 4.0f, box.getY() + 44.0f, 60.0f, 20.0f);
+
+        if (modeBtn.contains(worldPt))
+        {
+            const auto modes = mimo::visual::VisualEffectProcessor::getPulseModeNames();
+            juce::PopupMenu menu;
+            for (int i = 0; i < modes.size(); ++i)
+                menu.addItem(100 + i, modes[i], true, i == node.visualPresetIdx);
+            const juce::String targetId = node.id;
+            menu.showMenuAsync(juce::PopupMenu::Options(), [&comp, targetId, modes](int choice)
+            {
+                const int picked = choice - 100;
+                if (picked < 0 || picked >= modes.size())
+                    return;
+                for (auto& n : comp.nodes)
+                    if (n.id == targetId) { n.visualPresetIdx = picked; syncStageProjectorFromGraph(comp); comp.repaint(); break; }
+            });
+            return true;
+        }
+        if (autoBtn.contains(worldPt))
+        {
+            node.visualAutoBeat = !node.visualAutoBeat;
+            node.visualLastBeatMs = juce::Time::getMillisecondCounterHiRes();
+            comp.repaint();
+            return true;
+        }
+        if (tapBtn.contains(worldPt))
+        {
+            mimo::visual::VisualLightEngine::instance().pushNodeTrigger(node.id, 1.0f);
+            node.visualPulseValue = 1.0f;
+            syncStageProjectorFromGraph(comp);
+            comp.repaint();
+            return true;
+        }
+        return false;
     }
 
     if (isStageOutId(node.id))

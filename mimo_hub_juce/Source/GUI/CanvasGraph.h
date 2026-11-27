@@ -214,6 +214,10 @@ struct CanvasNode
     bool visualOutputEnabled = false;
     juce::String visualTargetIp = "192.168.4.1";
     int visualUniverse = 0;
+    int visualCameraDeviceIdx = -1;
+    bool visualAutoBeat = true;
+    float visualPulseValue = 0.0f;
+    double visualLastBeatMs = 0.0;
 
     // Moduli B (15.1): Persistenza Plugin Esterni VST3 ("Plugin Bridge")
     juce::String vst3PluginId;

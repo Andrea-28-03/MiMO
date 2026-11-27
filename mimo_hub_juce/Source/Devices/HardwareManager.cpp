@@ -46,7 +46,7 @@ void HardwareManager::processWebcamImage(MainComponent& comp, const juce::Image&
         }
         else
         {
-            mg.drawImageWithin(image, 0, 0, targetW, targetH, juce::RectanglePlacement::stretchToFit);
+            mg.drawImageWithin(image, 0, 0, targetW, targetH, juce::RectanglePlacement::centred);
         }
     }
 

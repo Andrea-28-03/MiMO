@@ -760,12 +760,24 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
                 const bool hasVisIn = !node.id.startsWithIgnoreCase("vis-camera-in") && !node.id.startsWithIgnoreCase("vis-folder-deck");
                 const bool hasVisOut = node.id.startsWithIgnoreCase("vis-camera-in")
                     || node.id.startsWithIgnoreCase("vis-folder-deck")
-                    || node.id.startsWithIgnoreCase("vis-isf-shader");
+                    || node.id.startsWithIgnoreCase("vis-isf-shader")
+                    || node.id.startsWithIgnoreCase("vis-beat-pulse");
+                const bool hasBeatSync = node.id.startsWithIgnoreCase("vis-isf-shader")
+                    || node.id.startsWithIgnoreCase("vis-beat-pulse");
                 if (hasVisIn)
                 {
                     pins.push_back({ node.id, "visual:in", false, false, MiMOLookAndFeel::familyVisual,
                                      { node.pos.x, node.pos.y + 62.0f }, { -1.0f, 0.0f },
                                      MiMOLookAndFeel::PinShapeType::VisualHexagon });
+                }
+                if (hasBeatSync)
+                {
+                    pins.push_back({ node.id, "trigger:in", false, false, juce::Colour(0xFFFF7A18),
+                                     { node.pos.x, node.pos.y + 102.0f }, { -1.0f, 0.0f },
+                                     MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                    pins.push_back({ node.id, "sync:bpm", false, false, MiMOLookAndFeel::crayonOchre,
+                                     { node.pos.x, node.pos.y + 142.0f }, { -1.0f, 0.0f },
+                                     MiMOLookAndFeel::PinShapeType::SyncSquare });
                 }
                 if (hasVisOut)
                 {
@@ -1522,6 +1534,24 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
             { "intensity", "Intensita", 0.0f, 1.0f, 0.72f, 0.72f, "", true },
             { "speed",     "Speed",     0.1f, 4.0f, 1.00f, 1.00f, "x", true },
             { "hue_shift", "Hue Shift", 0.0f, 1.0f, 0.00f, 0.00f, "", true }
+        };
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("vis-beat-pulse"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name.isNotEmpty() ? item.name : "Visual Beat Pulse";
+        node.subtitle = "Visual & Luci";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 300.0f, 246.0f };
+        node.crayonColour = MiMOLookAndFeel::familyVisual;
+        node.hasInstrument = false;
+        node.visualAutoBeat = true;
+        node.directParams = {
+            { "intensity", "Intensita", 0.0f, 1.0f, 0.85f, 0.85f, "", true },
+            { "decay",     "Decay",     0.02f, 0.25f, 0.08f, 0.08f, "", true },
+            { "bpm",       "BPM Auto",  40.0f, 200.0f, 120.0f, 120.0f, "BPM", true }
         };
         return node;
     }

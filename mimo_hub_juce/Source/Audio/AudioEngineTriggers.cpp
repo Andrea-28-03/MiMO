@@ -1,4 +1,5 @@
 #include "AudioEngine.h"
+#include "../Visual/VisualLightEngine.h"
 
 namespace mimo::audio
 {
@@ -284,6 +285,8 @@ void AudioEngine::propagateBpmSyncLocked(const juce::String& sourceNodeId, float
         {
             if (r.targetPinId == "sync:bpm" || r.targetPinId.startsWith("sync:bpm"))
             {
+                if (r.targetNodeId.startsWithIgnoreCase("vis-"))
+                    mimo::visual::VisualLightEngine::instance().pushNodeBpm(r.targetNodeId, newBpm);
                 for (auto& target : graphNodes)
                     if (target->id == r.targetNodeId && target->processor != nullptr)
                         target->processor->setBpm(newBpm);

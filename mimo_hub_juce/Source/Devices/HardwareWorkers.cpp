@@ -631,13 +631,13 @@ bool CameraWorker::openDevice()
             if (d == nullptr && !threadShouldExit())
                 d.reset(juce::CameraDevice::openDevice(idx, 160, 240, 1080, 1920, false));
         }
-        else // 0 = Auto Intera (FOV Max 4:3/16:9 + latenza minima)
+        else // 0 = Auto Intera (FOV Max 16:9 / 4:3 nativo prima di portrait)
         {
-            d.reset(juce::CameraDevice::openDevice(idx, 480, 360, 800, 600, false));
+            d.reset(juce::CameraDevice::openDevice(idx, 640, 360, 1280, 720, false));
+            if (d == nullptr && !threadShouldExit())
+                d.reset(juce::CameraDevice::openDevice(idx, 480, 360, 800, 600, false));
             if (d == nullptr && !threadShouldExit())
                 d.reset(juce::CameraDevice::openDevice(idx, 320, 480, 720, 1280, false));
-            if (d == nullptr && !threadShouldExit())
-                d.reset(juce::CameraDevice::openDevice(idx, 640, 360, 1280, 720, false));
         }
         if (d == nullptr && !threadShouldExit())
             d.reset(juce::CameraDevice::openDevice(idx, 160, 120, 1920, 1440, false));

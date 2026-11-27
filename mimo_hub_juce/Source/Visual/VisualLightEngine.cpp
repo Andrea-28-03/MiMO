@@ -162,4 +162,89 @@ void VisualLightEngine::run()
     }
 }
 
+namespace
+{
+inline uint64_t hashNodeId64(const juce::String& nodeId) noexcept
+{
+    uint64_t h = 14695981039346656037ULL;
+    const auto utf = nodeId.toRawUTF8();
+    for (const char* p = utf; *p != '\0'; ++p)
+    {
+        h ^= static_cast<uint8_t>(*p);
+        h *= 1099511628211ULL;
+    }
+    return h != 0 ? h : 1ULL;
+}
+} // namespace
+
+VisualLightEngine::NodePulseSlot* VisualLightEngine::findOrAllocPulseSlot(const juce::String& nodeId) noexcept
+{
+    const uint64_t target = hashNodeId64(nodeId);
+    for (auto& slot : nodePulseSlots)
+    {
+        uint64_t cur = slot.hash.load(std::memory_order_acquire);
+        if (cur == target)
+            return &slot;
+        if (cur == 0 && slot.hash.compare_exchange_strong(cur, target, std::memory_order_acq_rel))
+            return &slot;
+    }
+    return nullptr;
+}
+
+const VisualLightEngine::NodePulseSlot* VisualLightEngine::findPulseSlot(const juce::String& nodeId) const noexcept
+{
+    const uint64_t target = hashNodeId64(nodeId);
+    for (const auto& slot : nodePulseSlots)
+    {
+        const uint64_t cur = slot.hash.load(std::memory_order_acquire);
+        if (cur == target)
+            return &slot;
+        if (cur == 0)
+            break;
+    }
+    return nullptr;
+}
+
+void VisualLightEngine::pushNodeTrigger(const juce::String& nodeId, float velocity) noexcept
+{
+    if (auto* slot = findOrAllocPulseSlot(nodeId))
+        slot->pulse.store(juce::jlimit(0.1f, 1.0f, velocity), std::memory_order_release);
+}
+
+void VisualLightEngine::pushNodeBpm(const juce::String& nodeId, float bpm) noexcept
+{
+    if (auto* slot = findOrAllocPulseSlot(nodeId))
+        slot->bpm.store(juce::jlimit(30.0f, 300.0f, bpm), std::memory_order_release);
+}
+
+float VisualLightEngine::peekNodePulse(const juce::String& nodeId) const noexcept
+{
+    if (const auto* slot = findPulseSlot(nodeId))
+        return slot->pulse.load(std::memory_order_acquire);
+    return 0.0f;
+}
+
+float VisualLightEngine::consumeNodePulse(const juce::String& nodeId, float decayStep) noexcept
+{
+    if (auto* slot = findOrAllocPulseSlot(nodeId))
+    {
+        const float cur = slot->pulse.load(std::memory_order_acquire);
+        const float next = std::max(0.0f, cur - juce::jlimit(0.01f, 0.5f, decayStep));
+        slot->pulse.store(next, std::memory_order_release);
+        return cur;
+    }
+    return 0.0f;
+}
+
+float VisualLightEngine::getNodeBpm(const juce::String& nodeId, float fallbackBpm) const noexcept
+{
+    if (const auto* slot = findPulseSlot(nodeId))
+    {
+        const float b = slot->bpm.load(std::memory_order_acquire);
+        if (b >= 30.0f)
+            return b;
+    }
+    return fallbackBpm;
+}
+
 } // namespace mimo::visual

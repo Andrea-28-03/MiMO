@@ -1,4 +1,5 @@
 #include "AudioEngine.h"
+#include "../Visual/VisualLightEngine.h"
 
 namespace mimo::audio
 {
@@ -36,6 +37,11 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* /*inputCh
     const std::lock_guard<std::mutex> lock(graphMutex);
     for (const auto& ev : triggersToProcess)
     {
+        if (ev.targetNodeId.startsWithIgnoreCase("vis-") && !ev.isNoteOff)
+        {
+            mimo::visual::VisualLightEngine::instance().pushNodeTrigger(ev.targetNodeId, ev.velocity);
+            continue;
+        }
         for (auto& node : graphNodes)
         {
             if (node->id == ev.targetNodeId && node->processor != nullptr)

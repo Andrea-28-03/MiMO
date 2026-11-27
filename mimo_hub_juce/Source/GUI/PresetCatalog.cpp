@@ -368,6 +368,10 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         "Shader reattivi ISF (MIT) con generazione automatica manopole", MiMOLookAndFeel::familyVisual, false, false, {}
     });
     utilityCatalog.push_back({
+        "vis-beat-pulse", "Visual & Luci", "Visual Beat Pulse", "MiMO Visual",
+        "Impulsi video a tempo di battute (Trigger / Sync BPM / Zoom / Flash)", MiMOLookAndFeel::familyVisual, false, false, {}
+    });
+    utilityCatalog.push_back({
         "vis-stage-out", "Visual & Luci", "Stage Projector Out", "Stage Video",
         "Finestra secondaria fullscreen pulita (predisposta Spout/Syphon)", MiMOLookAndFeel::familyVisual, false, false, {}
     });

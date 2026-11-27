@@ -23,6 +23,8 @@ struct VisualEffectStage
     float hueShift = 0.0f;
     bool mirror = false;
     bool bypassed = false;
+    float triggerPulse = 0.0f;
+    bool isPulseNode = false;
 };
 
 struct VisualPipelineSpec
@@ -45,6 +47,7 @@ class VisualEffectProcessor
 {
 public:
     static juce::StringArray getEffectNames();
+    static juce::StringArray getPulseModeNames();
 
     static juce::Image renderToImage(const VisualPipelineSpec& spec,
                                      const VisualOutputFrame& frame,
