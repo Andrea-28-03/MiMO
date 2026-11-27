@@ -1,4 +1,5 @@
 #include "ThemeManager.h"
+#include "ThemeAssetPack.h"
 #include "CanvasGraph.h"
 #include <cmath>
 
@@ -203,6 +204,7 @@ std::vector<juce::File> ThemeManager::discoverThemeFiles() const
 
 bool ThemeManager::loadDefaultTheme()
 {
+    ThemeAssetPack::instance().clear();
     const auto files = discoverThemeFiles();
     for (const auto& f : files)
     {
@@ -245,6 +247,8 @@ bool ThemeManager::loadThemeFromFile(const juce::File& jsonFile)
     loadPaletteFromVar(parsed["light"], def.light);
     loadPaletteFromVar(parsed["dark"],  def.dark);
     validateAndSanitize(def);
+
+    ThemeAssetPack::instance().loadFromThemeJson(parsed, jsonFile.getParentDirectory());
 
     const std::lock_guard<std::mutex> lock(mutex);
     activeTheme = std::move(def);

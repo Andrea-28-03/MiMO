@@ -615,7 +615,7 @@
   - Seconda finestra fullscreen pulita per proiettore/TV (predisposta per Spout/Syphon) + invio dati luci verso strisce LED `WLED` (UDP/HTTP) e fari `Art-Net DMX`.
 - [x] **V4.6.4. Ponte Macro Unificato Rock Pi 3.5" (& Avviso Offline *MiMO Lite*)** `[@HARDWARE @COMMS @LOGIC]`
   - Mappatura automatica delle 4–8 `rockpi_macros` di qualsiasi `.mimomod` / VST3 / Sampler su display SPI 480×320 ed encoder fisici (con PC nascosto ai live), più avviso trasparente se una Scena offline richiede PC/VST3.
-- [ ] **V4.6.5. Theme Engine Fase B (Asset Pack Disegnati a Mano)** `[@HUB @DATA]`
+- [x] **V4.6.5. Theme Engine Fase B (Asset Pack Disegnati a Mano)** `[@HUB @DATA]`
   - Estendere `theme.json` con cartella `assets/` per manopole e icone **SVG vettoriali**, cornici/texture **9-Slice** in cache a 60 FPS e sticker personalizzabili sul canvas senza degrado allo zoom.
 
 ---

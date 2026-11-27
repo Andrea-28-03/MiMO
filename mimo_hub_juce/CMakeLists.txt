@@ -123,6 +123,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/MiMOLookAndFeel.cpp
     Source/GUI/ThemeManager.h
     Source/GUI/ThemeManager.cpp
+    Source/GUI/ThemeAssetPack.h
+    Source/GUI/ThemeAssetPack.cpp
     Source/GUI/CanvasGraph.h
     Source/GUI/CanvasGraph.cpp
     Source/GUI/CanvasRenderer.h

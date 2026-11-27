@@ -1,4 +1,5 @@
 #include "MiMOLookAndFeel.h"
+#include "ThemeAssetPack.h"
 #include <cmath>
 
 namespace mimo
@@ -257,6 +258,9 @@ void MiMOLookAndFeel::drawNeutralFamilyCard(juce::Graphics& g, juce::Rectangle<f
     const juce::Colour borderCol = isSelected ? sig : (isBypassed ? borderSubtle : fountainInk.withAlpha(0.78f));
     g.setColour(borderCol);
     g.drawRoundedRectangle(r, cr, isSelected ? 2.6f : cardStrokeWidth);
+
+    // Theme Engine Fase B: cornice 9-Slice opzionale in cache a 60 FPS
+    ThemeAssetPack::instance().drawNineSliceCardFrame(g, r);
 }
 
 void MiMOLookAndFeel::drawCrayonHighlight(juce::Graphics& g, juce::Rectangle<float> bounds,
@@ -703,24 +707,29 @@ void MiMOLookAndFeel::drawCrayonKnob(juce::Graphics& g, juce::Rectangle<float> b
         g.strokePath(activeArc, juce::PathStrokeType(6.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 
-    // 4. Disco interno
+    // 4. Disco interno / SVG vettoriale Fase B
     const float innerR = radius - 6.0f;
-    g.setColour(paperCard);
-    g.fillEllipse(centre.x - innerR, centre.y - innerR, innerR * 2.0f, innerR * 2.0f);
+    const juce::Rectangle<float> knobBounds(centre.x - innerR, centre.y - innerR, innerR * 2.0f, innerR * 2.0f);
+    if (!ThemeAssetPack::instance().hasVectorKnob()
+        || !ThemeAssetPack::instance().drawVectorKnobOverlay(g, knobBounds, curAngle))
+    {
+        g.setColour(paperCard);
+        g.fillEllipse(knobBounds);
 
-    g.setColour(fountainInk);
-    g.drawEllipse(centre.x - innerR, centre.y - innerR, innerR * 2.0f, innerR * 2.0f, 1.5f);
+        g.setColour(fountainInk);
+        g.drawEllipse(knobBounds, 1.5f);
 
-    // 5. Lancetta a inchiostro
-    const juce::Point<float> p1(
-        centre.x + std::sin(curAngle) * (innerR * 0.15f),
-        centre.y - std::cos(curAngle) * (innerR * 0.15f)
-    );
-    const juce::Point<float> p2(
-        centre.x + std::sin(curAngle) * (innerR - 2.0f),
-        centre.y - std::cos(curAngle) * (innerR - 2.0f)
-    );
-    g.drawLine(p1.x, p1.y, p2.x, p2.y, 2.0f);
+        // 5. Lancetta a inchiostro
+        const juce::Point<float> p1(
+            centre.x + std::sin(curAngle) * (innerR * 0.15f),
+            centre.y - std::cos(curAngle) * (innerR * 0.15f)
+        );
+        const juce::Point<float> p2(
+            centre.x + std::sin(curAngle) * (innerR - 2.0f),
+            centre.y - std::cos(curAngle) * (innerR - 2.0f)
+        );
+        g.drawLine(p1.x, p1.y, p2.x, p2.y, 2.0f);
+    }
 
     // 6. Testi
     const int textY = static_cast<int>(centre.y + radius + 3.0f);

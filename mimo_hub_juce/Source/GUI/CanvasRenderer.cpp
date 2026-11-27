@@ -2,6 +2,7 @@
 #include "MainComponent.h"
 #include "PresetCatalog.h"
 #include "MiMOLookAndFeel.h"
+#include "ThemeAssetPack.h"
 #include <algorithm>
 
 namespace mimo
@@ -14,7 +15,8 @@ void CanvasRenderer::paintStudioCanvas(juce::Graphics& g, MainComponent& comp)
 
     const auto allPins = comp.collectAllPins();
 
-    // 0. Disegna i Gruppi Visivi (Ctrl+G) sullo sfondo
+    // 0. Disegna gli Sticker & Asset grafici del Tema (Fase B) e i Gruppi Visivi (Ctrl+G) sullo sfondo
+    ThemeAssetPack::instance().paintCanvasStickers(g);
     paintGroups(g, comp);
 
     // 1. Disegna tutti i Cavi con evidenziazione selettiva
