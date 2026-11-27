@@ -16,6 +16,7 @@ struct CommunityViewState
 {
     mimo::data::CommunityMarketplace marketplace;
     mimo::data::CommunityFilterKind filter = mimo::data::CommunityFilterKind::All;
+    mimo::data::CommunityCategory7 category7 = mimo::data::CommunityCategory7::All;
     juce::String searchQuery;
     bool searchFocused = false;
     juce::String selectedItemId;

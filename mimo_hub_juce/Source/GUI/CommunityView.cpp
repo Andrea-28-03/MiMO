@@ -20,6 +20,7 @@ struct CommunityLayout
     juce::Rectangle<float> searchBox;
     juce::Rectangle<float> searchClearBtn;
     std::vector<juce::Rectangle<float>> filterChips;
+    juce::Rectangle<float> cat7Btn;
     juce::Rectangle<float> resetFiltersBtn;
 
     juce::Rectangle<float> bannerRect;
@@ -74,6 +75,7 @@ CommunityLayout computeLayout(MainComponent& comp, bool hasBanner)
         l.filterChips.push_back({ cx, row2Y + 2.0f, chipWidths[i], 24.0f });
         cx += chipWidths[i] + 6.0f;
     }
+    l.cat7Btn = { cx + 4.0f, row2Y + 2.0f, juce::jmin(132.0f, juce::jmax(88.0f, l.panel.getRight() - 96.0f - cx - 8.0f)), 24.0f };
 
     const float bodyTop = row2Y + 38.0f + (hasBanner ? 34.0f : 0.0f);
     if (hasBanner)
@@ -186,7 +188,8 @@ void CommunityView::paint(juce::Graphics& g, MainComponent& comp)
     const bool hasBanner = shouldShowBanner(st, bannerText, bannerIsError, bannerIsScanning);
 
     const auto l = computeLayout(comp, hasBanner);
-    const auto filtered = st.marketplace.getFilteredItems(st.filter, st.searchQuery);
+    const auto baseFiltered = st.marketplace.getFilteredItems(st.filter, st.searchQuery);
+    const auto filtered = mimo::data::CommunityMarketplace::filterByCategory7(baseFiltered, st.category7);
 
     // Ensure valid selection when list is non-empty
     bool selectedPresent = false;
@@ -291,6 +294,19 @@ void CommunityView::paint(juce::Graphics& g, MainComponent& comp)
     }
 
     // Result count
+    if (l.cat7Btn.getWidth() >= 70.0f)
+    {
+        const bool catActive = (st.category7 != mimo::data::CommunityCategory7::All);
+        MiMOLookAndFeel::drawSketchBox(g, l.cat7Btn, 8218,
+                                       catActive ? MiMOLookAndFeel::crayonOchre : MiMOLookAndFeel::paperBg,
+                                       catActive ? 0.65f : 0.45f,
+                                       juce::Colours::transparentBlack, catActive ? 1.6f : 1.1f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font("Segoe UI", 10.5f, catActive ? juce::Font::bold : juce::Font::plain));
+        g.drawText("Cat: " + mimo::data::CommunityMarketplace::getCategory7Label(st.category7),
+                   l.cat7Btn.reduced(4.0f, 0.0f).toNearestInt(), juce::Justification::centred, true);
+    }
+
     g.setColour(MiMOLookAndFeel::inkMuted);
     g.setFont(juce::Font("Segoe UI", 10.5f, juce::Font::plain));
     g.drawText(juce::String(static_cast<int>(filtered.size())) + " elementi",
@@ -621,7 +637,28 @@ bool CommunityView::handleMouseDown(MainComponent& comp, const juce::Point<float
         }
     }
 
-    const auto filtered = st.marketplace.getFilteredItems(st.filter, st.searchQuery);
+    if (l.cat7Btn.contains(pt))
+    {
+        juce::PopupMenu menu;
+        for (int c = 0; c <= 7; ++c)
+        {
+            const auto cat = static_cast<mimo::data::CommunityCategory7>(c);
+            menu.addItem(100 + c, mimo::data::CommunityMarketplace::getCategory7Label(cat), true, st.category7 == cat);
+        }
+        menu.showMenuAsync(juce::PopupMenu::Options(), [&comp](int res)
+        {
+            if (res >= 100 && res <= 107)
+            {
+                comp.communityState.category7 = static_cast<mimo::data::CommunityCategory7>(res - 100);
+                comp.communityState.listScrollY = 0.0f;
+                comp.repaint();
+            }
+        });
+        return true;
+    }
+
+    const auto baseFiltered = st.marketplace.getFilteredItems(st.filter, st.searchQuery);
+    const auto filtered = mimo::data::CommunityMarketplace::filterByCategory7(baseFiltered, st.category7);
     if (filtered.empty() && l.resetFiltersBtn.contains(pt))
     {
         st.filter = mimo::data::CommunityFilterKind::All;
@@ -719,7 +756,8 @@ bool CommunityView::handleMouseWheel(MainComponent& comp, const juce::Point<floa
     if (!l.listArea.contains(pt))
         return l.panel.contains(pt);
 
-    const auto filtered = st.marketplace.getFilteredItems(st.filter, st.searchQuery);
+    const auto baseFiltered = st.marketplace.getFilteredItems(st.filter, st.searchQuery);
+    const auto filtered = mimo::data::CommunityMarketplace::filterByCategory7(baseFiltered, st.category7);
     const float totalH = static_cast<float>(filtered.size()) * (kCardHeight + kCardGap) + 12.0f;
     const float maxScroll = juce::jmax(0.0f, totalH - l.listArea.getHeight());
     st.listScrollY = juce::jlimit(0.0f, maxScroll, st.listScrollY - deltaY * 42.0f);

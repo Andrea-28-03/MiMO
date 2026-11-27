@@ -594,9 +594,9 @@
 
 - [x] **V4.5.1. Flusso VST3/CLAP "Libreria Diretta → Guscio MiMO → Finestra Nativa → Tocca e Collega"** `[@AUDIO @HUB]`
   - Esporre i plugin scansionati per nome direttamente nelle categorie della libreria (eliminando la card vuota *"VST3 Bridge"*), con Guscio MiMO (4–8 Macro modulabili, bypass, VU-meter), apertura GUI originale a 1 click, auto-learn `+ Collega parametro` e predisposizione formato **CLAP**.
-- [ ] **V4.5.2. Tab `COMMUNITY` a 7 Categorie Simmetriche & `.mimopack` Self-Contained** `[@DATA @HUB]`
+- [x] **V4.5.2. Tab `COMMUNITY` a 7 Categorie Simmetriche & `.mimopack` Self-Contained** `[@DATA @HUB]`
   - Riorganizzare `CommunityView` / `CommunityMarketplace` nelle 7 categorie (Strumenti, Effetti, Tempo & Buddy, Sample & Kit, Visual & Luci, Patch & Scene, Temi & Skin), export/import `.mimopack` con sample impacchettati e **Degradazione Elegante** (sostituzione guidata se manca un VST3 commerciale).
-- [ ] **V4.5.3. API Gratuite Commercial-Safe & Auto-Smistamento Download** `[@COMMS @DATA @HUB]`
+- [x] **V4.5.3. API Gratuite Commercial-Safe & Auto-Smistamento Download** `[@COMMS @DATA @HUB]`
   - Integrare connettori **Freesound.org API (filtro CC0 + pre-ascolto)**, **Registro Open su GitHub (`index.json` + Releases)** e directory **OpenAIR (IR) / VST3-CLAP-SF2 open-source**.
   - Smistare automaticamente ogni file scaricato nella sottocartella corretta del `LibraryManager` in base a Tag e Categoria.
 - [ ] **V4.5.4. Prototipo Motore Audio JIT `Cmajor` per Plugin Utenti/AI** `[@AUDIO @DEVOPS]`

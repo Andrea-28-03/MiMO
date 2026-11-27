@@ -1,4 +1,5 @@
 #include "CommunityMarketplace.h"
+#include "MimoPackManager.h"
 #include <juce_events/juce_events.h>
 #include <map>
 
@@ -641,6 +642,16 @@ bool CommunityMarketplace::importLocalFile(const juce::File& file,
     const juce::File packsRoot = getCommunityPacksDirectory();
     juce::File dst;
 
+    if (ext == ".mimopack")
+    {
+        const auto imp = MimoPackManager::importSelfContainedPack(file);
+        outMessage = imp.message;
+        if (!imp.success)
+            return false;
+        outImportedId = "mimopack-" + file.getFileNameWithoutExtension();
+        reloadAll();
+        return true;
+    }
     if (ext == ".mimo")
     {
         ParsedMimoPack parsed;
@@ -887,6 +898,67 @@ void CommunityMarketplace::loadCacheMetadataLocked(juce::String& outCachedRemote
             outCachedRemoteJson = cachedJson;
         }
     }
+}
+
+juce::String CommunityMarketplace::getCategory7Label(CommunityCategory7 cat)
+{
+    switch (cat)
+    {
+        case CommunityCategory7::Instruments:  return "Strumenti";
+        case CommunityCategory7::Effects:      return "Effetti";
+        case CommunityCategory7::TempoBuddy:   return "Tempo & Buddy";
+        case CommunityCategory7::SamplesKits:  return "Sample & Kit";
+        case CommunityCategory7::VisualLights: return "Visual & Luci";
+        case CommunityCategory7::PatchScenes:  return "Patch & Scene";
+        case CommunityCategory7::ThemesSkins:  return "Temi & Skin";
+        case CommunityCategory7::All:
+        default:                               return "Tutte";
+    }
+}
+
+std::vector<CommunityItem> CommunityMarketplace::filterByCategory7(const std::vector<CommunityItem>& items,
+                                                                   CommunityCategory7 cat)
+{
+    if (cat == CommunityCategory7::All)
+        return items;
+
+    std::vector<CommunityItem> out;
+    for (const auto& it : items)
+    {
+        const juce::String blob = (it.type + " " + it.category + " " + it.name + " " + it.summary).toLowerCase();
+        bool match = false;
+        switch (cat)
+        {
+            case CommunityCategory7::Instruments:
+                match = it.isInstrument || blob.contains("synth") || blob.contains("piano") || blob.contains("sf2") || blob.contains("strument");
+                break;
+            case CommunityCategory7::Effects:
+                match = (!it.isInstrument && (it.type.contains("vst3") || blob.contains("reverb") || blob.contains("delay") || blob.contains("effett") || blob.contains("ir ")));
+                break;
+            case CommunityCategory7::TempoBuddy:
+                match = blob.contains("sequenc") || blob.contains("tempo") || blob.contains("buddy") || blob.contains("chord") || blob.contains("midi");
+                break;
+            case CommunityCategory7::SamplesKits:
+                match = blob.contains("sample") || blob.contains("drum") || blob.contains("kit") || blob.contains("freesound") || blob.contains("wav");
+                break;
+            case CommunityCategory7::VisualLights:
+                match = blob.contains("visual") || blob.contains("shader") || blob.contains("isf") || blob.contains("dmx") || blob.contains("wled") || blob.contains("luci");
+                break;
+            case CommunityCategory7::PatchScenes:
+                match = it.type == "mimo_pack" || blob.contains("patch") || blob.contains("scene") || blob.contains("mimopack");
+                break;
+            case CommunityCategory7::ThemesSkins:
+                match = blob.contains("tema") || blob.contains("theme") || blob.contains("skin");
+                break;
+            case CommunityCategory7::All:
+            default:
+                match = true;
+                break;
+        }
+        if (match)
+            out.push_back(it);
+    }
+    return out;
 }
 
 } // namespace mimo::data

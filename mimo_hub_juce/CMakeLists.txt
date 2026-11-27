@@ -143,6 +143,10 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/LiveAlbumView.cpp
     Source/Data/CommunityMarketplace.h
     Source/Data/CommunityMarketplace.cpp
+    Source/Data/MimoPackManager.h
+    Source/Data/MimoPackManager.cpp
+    Source/Data/OpenConnectors.h
+    Source/Data/OpenConnectors.cpp
     Source/Data/LibraryManager.h
     Source/Data/LibraryManager.cpp
     Source/Data/ScopeLock.h

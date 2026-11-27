@@ -28,6 +28,18 @@ enum class CommunityFilterKind
     SoundFont = 5
 };
 
+enum class CommunityCategory7
+{
+    All = 0,
+    Instruments = 1,
+    Effects = 2,
+    TempoBuddy = 3,
+    SamplesKits = 4,
+    VisualLights = 5,
+    PatchScenes = 6,
+    ThemesSkins = 7
+};
+
 struct CommunityItem
 {
     juce::String id;
@@ -83,6 +95,8 @@ public:
     void clearSyncError();
 
     std::vector<CommunityItem> getFilteredItems(CommunityFilterKind filter, const juce::String& searchQuery) const;
+    static std::vector<CommunityItem> filterByCategory7(const std::vector<CommunityItem>& items, CommunityCategory7 cat);
+    static juce::String getCategory7Label(CommunityCategory7 cat);
     bool getItemById(const juce::String& id, CommunityItem& outItem) const;
 
     bool installCatalogEntry(const juce::String& id, juce::String& outMessage);
