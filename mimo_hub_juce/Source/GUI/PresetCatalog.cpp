@@ -355,6 +355,18 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         "util-midi-player", "Sequencer & Ritmo", "MIDI Groove & Chord Player", "MiMO MIDI Deck",
         "Sfoglia pattern .mid, Scope Lock & rotella Pattern sync BPM", juce::Colour(0xFFEAB308), false, false, {}
     });
+    utilityCatalog.push_back({
+        "vis-camera-in", "Visual & Luci", "Camera / Video In", "MiMO Visual",
+        "Riutilizzo feed webcam live per shader & uscite palco", MiMOLookAndFeel::familyVisual, false, false, {}
+    });
+    utilityCatalog.push_back({
+        "vis-folder-deck", "Visual & Luci", "Visual & Clip Folder Deck", "MiMO Visual",
+        "Cartelle video/GIF/shader con Scope Lock & rotella Clip", MiMOLookAndFeel::familyVisual, false, false, {}
+    });
+    utilityCatalog.push_back({
+        "vis-isf-shader", "Visual & Luci", "Shader ISF / GLSL", "ISF Shader",
+        "Shader reattivi ISF (MIT) con generazione automatica manopole", MiMOLookAndFeel::familyVisual, false, false, {}
+    });
 
     effectCatalog.clear();
 

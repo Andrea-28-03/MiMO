@@ -5,6 +5,7 @@
 #include "SamplerModuleUi.h"
 #include "SamplerRackUi.h"
 #include "LibraryDeckUi.h"
+#include "VisualModuleUi.h"
 #include "PluginBridgeUi.h"
 #include "ScriptNodeUi.h"
 #include "MainComponent.h"
@@ -1028,6 +1029,8 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                 if (SamplerRackUi::handleMouseDownIfHandled(comp, *it, worldPt))
                     return;
                 if (LibraryDeckUi::handleMouseDownIfHandled(comp, *it, worldPt))
+                    return;
+                if (VisualModuleUi::handleMouseDownIfHandled(comp, *it, worldPt))
                     return;
 
                 const bool isLfo = it->id.containsIgnoreCase("lfo") || it->id.containsIgnoreCase("mod_lfo");

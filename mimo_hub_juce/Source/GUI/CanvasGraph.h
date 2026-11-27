@@ -207,6 +207,14 @@ struct CanvasNode
     std::array<juce::String, 8> padSamplePaths;
     mimo::data::ScopeLockState scopeLock;
 
+    // V4.6: Visual & Luci (Binario 3 Disaccoppiato)
+    juce::String visualClipPath;
+    int visualPresetIdx = 0;
+    bool visualMirror = false;
+    bool visualOutputEnabled = false;
+    juce::String visualTargetIp = "192.168.4.1";
+    int visualUniverse = 0;
+
     // Moduli B (15.1): Persistenza Plugin Esterni VST3 ("Plugin Bridge")
     juce::String vst3PluginId;
     juce::String vst3PluginPath;

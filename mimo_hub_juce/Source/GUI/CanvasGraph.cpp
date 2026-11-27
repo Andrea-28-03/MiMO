@@ -126,6 +126,8 @@ float CanvasGeometry::getNodeCalculatedHeight(const CanvasNode& node)
     if (node.id.startsWithIgnoreCase("util-midi-player") || node.id.startsWithIgnoreCase("fx-ir-convolver")
         || node.id.startsWithIgnoreCase("ins-wavetable-synth"))
         return 236.0f;
+    if (CanvasGraphHelper::isVisualNodeId(node.id))
+        return 246.0f;
 
     if (node.id == "hw-drum")
     {
@@ -289,7 +291,8 @@ std::vector<KnobHit> CanvasGeometry::collectCanvasKnobs(const std::vector<Canvas
                 continue;
             if (node.id.startsWithIgnoreCase("ins-single-sampler") || node.id.startsWithIgnoreCase("ins-folder-sampler")
                 || node.id.startsWithIgnoreCase("ins-beat-slicer") || node.id.startsWithIgnoreCase("ins-granular-cloud")
-                || node.id.startsWithIgnoreCase("util-midi-player") || node.id.startsWithIgnoreCase("ins-wavetable-synth"))
+                || node.id.startsWithIgnoreCase("util-midi-player") || node.id.startsWithIgnoreCase("ins-wavetable-synth")
+                || CanvasGraphHelper::isVisualNodeId(node.id))
             {
                 const int count = static_cast<int>(node.directParams.size());
                 const float marginL = 14.0f;
@@ -297,9 +300,11 @@ std::vector<KnobHit> CanvasGeometry::collectCanvasKnobs(const std::vector<Canvas
                 const float slotW = (node.size.x - marginL - marginR) / static_cast<float>(std::max(1, count));
                 const float ky = node.id.startsWithIgnoreCase("ins-folder-sampler")
                     ? (node.pos.y + 144.0f)
-                    : ((node.id.startsWithIgnoreCase("util-midi-player") || node.id.startsWithIgnoreCase("ins-wavetable-synth"))
-                        ? (node.pos.y + 126.0f)
-                        : (node.pos.y + 136.0f));
+                    : (CanvasGraphHelper::isVisualNodeId(node.id)
+                        ? (node.pos.y + 138.0f)
+                        : ((node.id.startsWithIgnoreCase("util-midi-player") || node.id.startsWithIgnoreCase("ins-wavetable-synth"))
+                            ? (node.pos.y + 126.0f)
+                            : (node.pos.y + 136.0f)));
                 for (int i = 0; i < count; ++i)
                     list.push_back({ node.id, "direct", node.directParams[static_cast<size_t>(i)].key,
                                      { node.pos.x + marginL + static_cast<float>(i) * slotW, ky, slotW, 92.0f } });
@@ -750,7 +755,26 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
             const bool isBuddyInvert = node.id.startsWithIgnoreCase("buddy-invert");
             const juce::Colour chordGreen(0xFF34A853);
 
-            if (CanvasStage14Modules::isStage14ModuleId(node.id))
+            if (CanvasGraphHelper::isVisualNodeId(node.id))
+            {
+                const bool hasVisIn = !node.id.startsWithIgnoreCase("vis-camera-in") && !node.id.startsWithIgnoreCase("vis-folder-deck");
+                const bool hasVisOut = node.id.startsWithIgnoreCase("vis-camera-in")
+                    || node.id.startsWithIgnoreCase("vis-folder-deck")
+                    || node.id.startsWithIgnoreCase("vis-isf-shader");
+                if (hasVisIn)
+                {
+                    pins.push_back({ node.id, "visual:in", false, false, MiMOLookAndFeel::familyVisual,
+                                     { node.pos.x, node.pos.y + 62.0f }, { -1.0f, 0.0f },
+                                     MiMOLookAndFeel::PinShapeType::VisualHexagon });
+                }
+                if (hasVisOut)
+                {
+                    pins.push_back({ node.id, "visual:out", true, false, MiMOLookAndFeel::familyVisual,
+                                     { node.pos.x + node.size.x, node.pos.y + 62.0f }, { 1.0f, 0.0f },
+                                     MiMOLookAndFeel::PinShapeType::VisualHexagon });
+                }
+            }
+            else if (CanvasStage14Modules::isStage14ModuleId(node.id))
             {
                 CanvasStage14Modules::collectPins(node, pins);
             }
@@ -1453,6 +1477,51 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
             { "cc2", "Macro CC 2", 0.0f, 1.0f, 0.5f, 0.5f, " %", true },
             { "cc3", "Macro CC 3", 0.0f, 1.0f, 0.5f, 0.5f, " %", true },
             { "cc4", "Macro CC 4", 0.0f, 1.0f, 0.5f, 0.5f, " %", true }
+        };
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("vis-camera-in"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name.isNotEmpty() ? item.name : "Camera / Video In";
+        node.subtitle = "Visual & Luci";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 300.0f, 246.0f };
+        node.crayonColour = MiMOLookAndFeel::familyVisual;
+        node.hasInstrument = false;
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("vis-folder-deck"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name.isNotEmpty() ? item.name : "Visual & Clip Folder Deck";
+        node.subtitle = "Visual & Luci";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 300.0f, 246.0f };
+        node.crayonColour = MiMOLookAndFeel::familyVisual;
+        node.hasInstrument = false;
+        node.directParams = {
+            { "clip_idx", "Clip",  0.0f, 1.0f, 0.0f, 0.0f, "",  true },
+            { "speed",    "Speed", 0.1f, 4.0f, 1.0f, 1.0f, "x", true }
+        };
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("vis-isf-shader"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name.isNotEmpty() ? item.name : "Shader ISF / GLSL";
+        node.subtitle = "Visual & Luci";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 300.0f, 246.0f };
+        node.crayonColour = MiMOLookAndFeel::familyVisual;
+        node.hasInstrument = false;
+        node.directParams = {
+            { "intensity", "Intensita", 0.0f, 1.0f, 0.72f, 0.72f, "", true },
+            { "speed",     "Speed",     0.1f, 4.0f, 1.00f, 1.00f, "x", true },
+            { "hue_shift", "Hue Shift", 0.0f, 1.0f, 0.00f, 0.00f, "", true }
         };
         return node;
     }

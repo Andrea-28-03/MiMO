@@ -609,7 +609,7 @@
 
 - [x] **V4.6.1. Binario 3 Disaccoppiato (Visual & Light Engine + Pin Esagono `⬡` Magenta)** `[@HUB @AUDIO @STANDARDS]`
   - Creare thread/loop grafico-rete dedicato a 60 FPS che legge solo telemetria atomica dal thread audio (Peak, Beat, Pitch, Gate, Landmark 3D) a zero impatto sulla latenza audio.
-- [ ] **V4.6.2. `Camera / Video In`, `Visual & Clip Folder Deck` & Shader `ISF / GLSL`** `[@HUB @HARDWARE @DATA]`
+- [x] **V4.6.2. `Camera / Video In`, `Visual & Clip Folder Deck` & Shader `ISF / GLSL`** `[@HUB @HARDWARE @DATA]`
   - Riutilizzo feed webcam già attivo, sfoglio cartelle video/GIF/immagini/shader con *Scope Lock*, e parser JSON **ISF (Interactive Shader Format — MIT)** con generazione automatica delle manopole modulabili.
 - [ ] **V4.6.3. Uscite Palco (`Stage Projector Out`, `WLED` Wi-Fi & `Art-Net / DMX`)** `[@HUB @COMMS]`
   - Seconda finestra fullscreen pulita per proiettore/TV (predisposta per Spout/Syphon) + invio dati luci verso strisce LED `WLED` (UDP/HTTP) e fari `Art-Net DMX`.

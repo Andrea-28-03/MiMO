@@ -71,6 +71,8 @@ target_sources(MiMOHub PRIVATE
     Source/Audio/Modules/Plugins/CmajorJitRuntime.cpp
     Source/Visual/VisualLightEngine.h
     Source/Visual/VisualLightEngine.cpp
+    Source/Visual/IsfShaderParser.h
+    Source/Visual/IsfShaderParser.cpp
     Source/Audio/Modules/Instruments/CT200SoundBank.h
     Source/Audio/Modules/Instruments/CT200ToneProfiles.h
     Source/Audio/Modules/Instruments/CT200PolyVoice.h
@@ -179,6 +181,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/SamplerRackUi.cpp
     Source/GUI/LibraryDeckUi.h
     Source/GUI/LibraryDeckUi.cpp
+    Source/GUI/VisualModuleUi.h
+    Source/GUI/VisualModuleUi.cpp
     Source/GUI/PresetCatalog.h
     Source/GUI/PresetCatalog.cpp
     Source/GUI/CanvasUndoManager.h
