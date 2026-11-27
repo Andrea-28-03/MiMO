@@ -56,6 +56,7 @@ public:
     friend class SamplerRackUi;
     friend class LibraryDeckUi;
     friend class VisualModuleUi;
+    friend class RockPiMacroBridge;
     friend class PluginBridgeUi;
     friend class ScriptNodeUi;
     friend class SidebarComponent;

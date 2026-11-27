@@ -209,6 +209,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/MainComponent.cpp
     Source/Devices/HardwareWorkers.h
     Source/Devices/HardwareWorkers.cpp
+    Source/Devices/RockPiMacroBridge.h
+    Source/Devices/RockPiMacroBridge.cpp
     Source/Devices/HardwareManager.h
     Source/Devices/HardwareManager.cpp
     Source/Networking/MiMOEyeServer.h

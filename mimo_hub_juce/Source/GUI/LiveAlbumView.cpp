@@ -2,6 +2,7 @@
 #include "MainComponent.h"
 #include "BottomDock.h"
 #include "MiMOLookAndFeel.h"
+#include "../Devices/RockPiMacroBridge.h"
 #include <algorithm>
 
 namespace mimo
@@ -92,6 +93,17 @@ void LiveAlbumView::paintLiveAlbumView(juce::Graphics& g, MainComponent& comp)
         g.setFont(juce::Font(11.0f, juce::Font::bold));
         g.drawText("ROCK PI I2C SINCRONIZZATA", rockPill.toNearestInt(), juce::Justification::centred);
 
+        const auto liteRep = RockPiMacroBridge::inspectStandaloneCompatibility(comp.nodes);
+        const juce::Rectangle<float> litePill(692.0f, 15.0f, juce::jmax(150.0f, static_cast<float>(w) - 1180.0f), 22.0f);
+        if (litePill.getWidth() >= 130.0f)
+        {
+            const auto lCol = liteRep.standaloneReady ? MiMOLookAndFeel::crayonMint : MiMOLookAndFeel::crayonOchre;
+            MiMOLookAndFeel::drawSketchBox(g, litePill, 932, lCol, 0.55f);
+            g.setColour(MiMOLookAndFeel::fountainInk);
+            g.setFont(juce::Font(10.0f, juce::Font::bold));
+            g.drawText(liteRep.getBadgeText(), litePill.reduced(5.0f, 0.0f).toNearestInt(), juce::Justification::centred, true);
+        }
+
         juce::Rectangle<float> helpPill(static_cast<float>(w - 480), 15.0f, 456.0f, 22.0f);
         MiMOLookAndFeel::drawSketchBox(g, helpPill, 931, MiMOLookAndFeel::paperCard, 0.60f);
         g.setColour(MiMOLookAndFeel::inkMuted);
@@ -99,10 +111,27 @@ void LiveAlbumView::paintLiveAlbumView(juce::Graphics& g, MainComponent& comp)
         g.drawText("Tasti [1..5] = Suona  -  Hold (1s) = Assegna  -  [Spazio] = Looper  -  Doppio Clic = Quick-Edit",
                    helpPill.toNearestInt(), juce::Justification::centred);
 
+        const auto unifiedMacros = RockPiMacroBridge::collectUnifiedMacros(comp.nodes);
+        const float stripX = static_cast<float>(w - 480);
+        if (!unifiedMacros.empty() && stripX > 760.0f)
+        {
+            const float slotW = 54.0f;
+            for (size_t mi = 0; mi < unifiedMacros.size(); ++mi)
+            {
+                const auto& ms = unifiedMacros[mi];
+                const juce::Rectangle<float> mr(stripX + static_cast<float>(mi) * (slotW + 3.0f), 40.0f, slotW, 18.0f);
+                MiMOLookAndFeel::drawSketchBox(g, mr, 940 + static_cast<int>(mi), ms.colour, 0.32f);
+                g.setColour(MiMOLookAndFeel::fountainInk);
+                g.setFont(juce::Font(8.5f, juce::Font::bold));
+                g.drawText("M" + juce::String(ms.index + 1) + " " + ms.label, mr.reduced(2.0f, 0.0f).toNearestInt(),
+                           juce::Justification::centred, true);
+            }
+        }
+
         g.setColour(MiMOLookAndFeel::inkMuted);
         g.setFont(juce::Font(12.5f, juce::Font::plain));
         g.drawText("5 Grandi Slot Scena pilotabili istantaneamente (<1ms audio spillover) dai tasti fisici della scocca o da tastiera.",
-                   28, 38, 800, 18, juce::Justification::centredLeft);
+                   28, 38, 720, 18, juce::Justification::centredLeft);
     }
 
     // 2. L'Album (Area Superiore / Centrale)
