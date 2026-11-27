@@ -3,6 +3,7 @@
 #include "Modules/Instruments/SingleSamplerVoice.h"
 #include "Modules/Instruments/SamplerSuiteVoices.h"
 #include "Modules/Effects/ParallelLibraryModules.h"
+#include "Modules/Plugins/CmajorJitRuntime.h"
 
 namespace mimo::audio
 {
@@ -106,6 +107,13 @@ std::unique_ptr<NodeAudioProcessor> NodeProcessorFactory::createProcessorForNode
 
     if (id.startsWithIgnoreCase("ext-lua-"))
         return std::make_unique<dsp::LuaScriptNode>(true);
+    if (id.startsWithIgnoreCase("cmaj-") || engine.containsIgnoreCase("cmajor"))
+    {
+        auto cmaj = std::make_unique<dsp::CmajorJitNode>();
+        juce::String dummyErr;
+        cmaj->compileCmajorSource(dsp::CmajorJitNode::getDefaultTemplateSource(), dummyErr);
+        return cmaj;
+    }
 
     if (id.startsWithIgnoreCase("util-midi-player") || full.contains("midi groove"))
         return std::make_unique<dsp::MidiGroovePlayerNode>();

@@ -599,7 +599,7 @@
 - [x] **V4.5.3. API Gratuite Commercial-Safe & Auto-Smistamento Download** `[@COMMS @DATA @HUB]`
   - Integrare connettori **Freesound.org API (filtro CC0 + pre-ascolto)**, **Registro Open su GitHub (`index.json` + Releases)** e directory **OpenAIR (IR) / VST3-CLAP-SF2 open-source**.
   - Smistare automaticamente ogni file scaricato nella sottocartella corretta del `LibraryManager` in base a Tag e Categoria.
-- [ ] **V4.5.4. Prototipo Motore Audio JIT `Cmajor` per Plugin Utenti/AI** `[@AUDIO @DEVOPS]`
+- [x] **V4.5.4. Prototipo Motore Audio JIT `Cmajor` per Plugin Utenti/AI** `[@AUDIO @DEVOPS]`
   - Valutare e integrare il runtime sandboxed `Cmajor` dentro `.mimomod` per compilare al volo in memoria DSP audio scritti da utenti o AI senza compilatori esterni.
 
 ---
