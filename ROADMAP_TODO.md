@@ -607,7 +607,7 @@
 ### 🩷 FASE V4.6: 3° Binario Visual & Luci, Ponte Rock Pi 3.5" & Theme Engine Fase B
 *Obiettivo: Estendere MiMO a visual generativi e luci da palco senza impattare l'audio, completare il ponte hardware live e abilitare i futuri asset grafici disegnati a mano.*
 
-- [ ] **V4.6.1. Binario 3 Disaccoppiato (Visual & Light Engine + Pin Esagono `⬡` Magenta)** `[@HUB @AUDIO @STANDARDS]`
+- [x] **V4.6.1. Binario 3 Disaccoppiato (Visual & Light Engine + Pin Esagono `⬡` Magenta)** `[@HUB @AUDIO @STANDARDS]`
   - Creare thread/loop grafico-rete dedicato a 60 FPS che legge solo telemetria atomica dal thread audio (Peak, Beat, Pitch, Gate, Landmark 3D) a zero impatto sulla latenza audio.
 - [ ] **V4.6.2. `Camera / Video In`, `Visual & Clip Folder Deck` & Shader `ISF / GLSL`** `[@HUB @HARDWARE @DATA]`
   - Riutilizzo feed webcam già attivo, sfoglio cartelle video/GIF/immagini/shader con *Scope Lock*, e parser JSON **ISF (Interactive Shader Format — MIT)** con generazione automatica delle manopole modulabili.

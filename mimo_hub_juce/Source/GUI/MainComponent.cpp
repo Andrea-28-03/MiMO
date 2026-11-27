@@ -11,6 +11,7 @@
 #include "LibrarySettingsModal.h"
 #include "../Data/LibraryManager.h"
 #include "../Audio/SampleBufferCache.h"
+#include "../Visual/VisualLightEngine.h"
 #include "../Audio/Modules/Instruments/MiMOSoundBank.h"
 #include "../Audio/Modules/Plugins/PluginHostManager.h"
 #include <BinaryData.h>
@@ -169,6 +170,7 @@ MainComponent::~MainComponent()
     stopTimer();
     PluginEditorWindowManager::instance().closeAllEditors();
     ScriptNodeUi::closeAllEditors();
+    mimo::visual::VisualLightEngine::shutdown();
     disconnectMidiInputDevice();
     audioEngine.stopAudio();
     PluginEditorWindowManager::shutdown();
@@ -439,6 +441,17 @@ bool MainComponent::isPinEnabled(const juce::String& nodeId, const juce::String&
 
 void MainComponent::timerCallback()
 {
+    mimo::visual::VisualLightEngine::instance().publishTelemetry(
+        audioEngine.getMasterPeak(),
+        static_cast<float>(micClockBpm.load()),
+        0.0f,
+        micDetectedPitchCv.load(),
+        micIsVoiced.load(),
+        latestEyeState.palmX,
+        latestEyeState.palmY,
+        latestEyeState.palmZ,
+        latestEyeState.fist);
+
     bool needsRepaint = false;
     if (hasNewExternalMidiNote.exchange(false))
     {

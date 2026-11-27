@@ -386,11 +386,17 @@ struct CanvasGraphHelper
                nodeId.containsIgnoreCase("master-clock") || nodeId.containsIgnoreCase("phrase-director");
     }
 
+    static inline bool isVisualNodeId(const juce::String& nodeId) noexcept
+    {
+        return nodeId.startsWithIgnoreCase("vis-");
+    }
+
     static inline bool isUtilityNodeId(const juce::String& nodeId) noexcept
     {
         return nodeId.startsWithIgnoreCase("ut-") || nodeId.startsWithIgnoreCase("util-") ||
                nodeId.startsWithIgnoreCase("mod-") || nodeId.startsWithIgnoreCase("buddy-") ||
                nodeId.startsWithIgnoreCase("arp-") || nodeId.startsWithIgnoreCase("track-") ||
+               nodeId.startsWithIgnoreCase("vis-") ||
                nodeId.containsIgnoreCase("lfo") || nodeId.containsIgnoreCase("follower") ||
                nodeId.containsIgnoreCase("scale") || nodeId.containsIgnoreCase("looper") ||
                nodeId.containsIgnoreCase("sequencer") || nodeId.containsIgnoreCase("arpeggiat") ||

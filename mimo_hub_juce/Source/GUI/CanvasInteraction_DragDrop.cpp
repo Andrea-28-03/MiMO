@@ -660,10 +660,11 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
             if (srcPin == "note:out") srcPin = "midi:out";
 
             const bool isInstLink = srcPin.startsWith("inst:") || dstPin == "inst:in";
-            const bool isSync = (srcPin.startsWith("sync:") || dstPin.startsWith("sync:") || comp.cableSourceIsSync || pin.shapeType == MiMOLookAndFeel::PinShapeType::SyncSquare);
-            const bool isMidi = (srcPin == "midi:out" || dstPin == "midi:in" || pin.shapeType == MiMOLookAndFeel::PinShapeType::MidiPentagon || comp.cableSourceShape == MiMOLookAndFeel::PinShapeType::MidiPentagon);
-            const bool isMod = !isMidi && !isInstLink && !isSync && (comp.cableSourceIsMod || pin.isMod);
-            const bool isTrig = !isInstLink && !isSync && !isMidi && !isMod &&
+            const bool isVisual = (srcPin.startsWith("visual:") || dstPin.startsWith("visual:") || pin.shapeType == MiMOLookAndFeel::PinShapeType::VisualHexagon || comp.cableSourceShape == MiMOLookAndFeel::PinShapeType::VisualHexagon);
+            const bool isSync = !isVisual && (srcPin.startsWith("sync:") || dstPin.startsWith("sync:") || comp.cableSourceIsSync || pin.shapeType == MiMOLookAndFeel::PinShapeType::SyncSquare);
+            const bool isMidi = !isVisual && (srcPin == "midi:out" || dstPin == "midi:in" || pin.shapeType == MiMOLookAndFeel::PinShapeType::MidiPentagon || comp.cableSourceShape == MiMOLookAndFeel::PinShapeType::MidiPentagon);
+            const bool isMod = !isVisual && !isMidi && !isInstLink && !isSync && (comp.cableSourceIsMod || pin.isMod);
+            const bool isTrig = !isVisual && !isInstLink && !isSync && !isMidi && !isMod &&
                                 (comp.cableSourceIsTrigger || pin.shapeType == MiMOLookAndFeel::PinShapeType::TriggerDiamond || srcPin.startsWith("trigger:") || dstPin.startsWith("trigger:"));
 
             // Task 3.6: Topologia Hub MiMO (Rock Pi) - Reindirizza cavi audio HW verso porte Rock Pi, mai a MasterOut
@@ -733,6 +734,10 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                     cableCol = juce::Colour(0xFF34A853);
                 else
                     cableCol = MiMOLookAndFeel::crayonOchre;
+            }
+            else if (isVisual)
+            {
+                cableCol = MiMOLookAndFeel::familyVisual;
             }
             else if (isInstLink)
             {

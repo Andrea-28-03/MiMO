@@ -69,6 +69,8 @@ target_sources(MiMOHub PRIVATE
     Source/Audio/Modules/Effects/ParallelLibraryModules.cpp
     Source/Audio/Modules/Plugins/CmajorJitRuntime.h
     Source/Audio/Modules/Plugins/CmajorJitRuntime.cpp
+    Source/Visual/VisualLightEngine.h
+    Source/Visual/VisualLightEngine.cpp
     Source/Audio/Modules/Instruments/CT200SoundBank.h
     Source/Audio/Modules/Instruments/CT200ToneProfiles.h
     Source/Audio/Modules/Instruments/CT200PolyVoice.h
