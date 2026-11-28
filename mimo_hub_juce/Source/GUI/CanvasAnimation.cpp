@@ -291,6 +291,18 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
             {
                 comp.audioEngine.setModulation(c.targetNodeId, "c", modVal);
             }
+            else if (c.targetPinId == "mod:hand1")
+            {
+                comp.audioEngine.setModulation(c.targetNodeId, "hand1", modVal);
+            }
+            else if (c.targetPinId == "mod:hand2")
+            {
+                comp.audioEngine.setModulation(c.targetNodeId, "hand2", modVal);
+            }
+            else if (c.targetPinId == "mod:var" || c.targetPinId == "mod:swing" || c.targetPinId == "mod:style")
+            {
+                comp.audioEngine.setModulation(c.targetNodeId, c.targetPinId, modVal);
+            }
             else if (c.targetPinId == "midi:in" || c.targetPinId == "cv:pitch")
             {
                 comp.audioEngine.setModulation(c.targetNodeId, "pitch", modVal);

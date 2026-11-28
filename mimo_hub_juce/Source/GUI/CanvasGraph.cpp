@@ -296,6 +296,16 @@ std::vector<KnobHit> CanvasGeometry::collectCanvasKnobs(const std::vector<Canvas
                                  { node.pos.x + 16.0f, node.pos.y + 122.0f, 80.0f, 84.0f } });
                 continue;
             }
+            if (node.id.startsWithIgnoreCase("buddy-style-director"))
+            {
+                const int count = static_cast<int>(node.directParams.size());
+                const float marginL = 14.0f;
+                const float slotW = (node.size.x - 28.0f) / static_cast<float>(std::max(1, count));
+                for (int i = 0; i < count; ++i)
+                    list.push_back({ node.id, "direct", node.directParams[static_cast<size_t>(i)].key,
+                                     { node.pos.x + marginL + static_cast<float>(i) * slotW, node.pos.y + 158.0f, slotW, 80.0f } });
+                continue;
+            }
             if (CanvasStage14Modules::collectKnobs(node, list))
                 continue;
             if (node.id.startsWithIgnoreCase("ins-single-sampler") || node.id.startsWithIgnoreCase("ins-folder-sampler")
@@ -872,6 +882,30 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
                                  { node.pos.x + node.size.x, node.pos.y + 72.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::ModulationTri });
             }
+            else if (node.id.startsWithIgnoreCase("buddy-style-director"))
+            {
+                pins.push_back({ node.id, "mod:hand1", false, true, MiMOLookAndFeel::crayonCyan,
+                                 { node.pos.x, node.pos.y + 72.0f }, { -1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
+                pins.push_back({ node.id, "mod:hand2", false, true, MiMOLookAndFeel::crayonSage,
+                                 { node.pos.x, node.pos.y + 114.0f }, { -1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
+                pins.push_back({ node.id, "sync:bpm", true, false, MiMOLookAndFeel::crayonOchre,
+                                 { node.pos.x + node.size.x, node.pos.y + 42.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::SyncSquare });
+                pins.push_back({ node.id, "sync:steps", true, false, MiMOLookAndFeel::crayonLilac,
+                                 { node.pos.x + node.size.x, node.pos.y + 68.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::SyncSquare });
+                pins.push_back({ node.id, "sync:chord", true, false, chordGreen,
+                                 { node.pos.x + node.size.x, node.pos.y + 94.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::SyncSquare });
+                pins.push_back({ node.id, "mod:var", true, true, MiMOLookAndFeel::crayonCyan,
+                                 { node.pos.x + node.size.x, node.pos.y + 120.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
+                pins.push_back({ node.id, "mod:energy", true, true, MiMOLookAndFeel::crayonSage,
+                                 { node.pos.x + node.size.x, node.pos.y + 146.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
+            }
             else if (isBuddyInvert)
             {
                 // Ingresso: Segnale CV da invertire
@@ -1075,7 +1109,8 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
                 pins.push_back({ node.id, "trigger:in", false, false, juce::Colour(0xFFFF7A18),
                                  { node.pos.x, node.pos.y + 28.0f }, { -1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::TriggerDiamond });
-                for (int r = 0; r < 4; ++r)
+                const int numRings = juce::jlimit(1, 8, node.circleRingCount);
+                for (int r = 0; r < numRings; ++r)
                 {
                     const float py = node.pos.y + 54.0f + static_cast<float>(r) * 48.0f + 27.0f;
                     pins.push_back({ node.id, "trigger:ring" + juce::String(r + 1), true, false,
@@ -1094,6 +1129,12 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
                 pins.push_back({ node.id, "trigger:in", false, false, juce::Colour(0xFFFF7A18),
                                  { node.pos.x, node.pos.y + 28.0f }, { -1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                pins.push_back({ node.id, "mod:var", false, true, MiMOLookAndFeel::crayonCyan,
+                                 { node.pos.x, node.pos.y + 112.0f }, { -1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
+                pins.push_back({ node.id, "mod:swing", false, true, MiMOLookAndFeel::crayonSage,
+                                 { node.pos.x, node.pos.y + 140.0f }, { -1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
                 static const char* trkPinIds[] = { "trigger:kick", "trigger:snare", "trigger:clap", "trigger:hat" };
                 for (int t = 0; t < 4; ++t)
                 {
@@ -1957,6 +1998,24 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
         node.hasInstrument = false;
         node.directParams = {
             { "val", "MACRO", 0.0f, 1.0f, 0.5f, 0.5f, "", true }
+        };
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("buddy-style-director"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name;
+        node.subtitle = "Stile & Hand CV Director";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 340.0f, 248.0f };
+        node.crayonColour = item.colour;
+        node.hasInstrument = false;
+        node.directParams = {
+            { "style",   "Stile",   0.0f, 5.0f, 0.0f, 0.0f, "", false },
+            { "root",    "Tonica",  0.0f, 11.0f, 0.0f, 0.0f, "", true },
+            { "min_lim", "Min Lim", 0.0f, 0.9f, 0.15f, 0.15f, "", true },
+            { "max_lim", "Max Lim", 0.1f, 1.0f, 0.85f, 0.85f, "", true }
         };
         return node;
     }

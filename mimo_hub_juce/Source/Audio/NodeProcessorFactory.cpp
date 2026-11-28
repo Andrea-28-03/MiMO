@@ -74,10 +74,15 @@ std::unique_ptr<NodeAudioProcessor> NodeProcessorFactory::createProcessorForNode
         return std::make_unique<dsp::StochasSequencerNode>();
     if (id.startsWithIgnoreCase("buddy-parsimonious") || full.contains("parsimonious") || full.contains("voice leading"))
         return std::make_unique<dsp::ParsimoniousChordNode>();
+    if (id.startsWithIgnoreCase("buddy-vocal-sketch") || full.contains("vocal sketch") || full.contains("canticchia"))
+        return std::make_unique<dsp::VocalSketchBuddyNode>();
     if (id.startsWithIgnoreCase("buddy-euclidean"))
         return std::make_unique<dsp::EuclideanTriggerNode>();
     if (id.startsWithIgnoreCase("util-trig-router"))
         return std::make_unique<dsp::TriggerRouterNode>();
+
+    if (id.startsWithIgnoreCase("buddy-style-director"))
+        return std::make_unique<dsp::BuddyStyleDirectorNode>();
 
     // 3. Moduli Mixer / Traccia Canzone / Sequencer / Arpeggiatore / Accordi / Master Clock
     if (id.startsWithIgnoreCase("node-song-mixer") || id.startsWithIgnoreCase("mixer") || full.contains("song part mixer") || full.contains("mixer"))
@@ -90,10 +95,10 @@ std::unique_ptr<NodeAudioProcessor> NodeProcessorFactory::createProcessorForNode
         return std::make_unique<dsp::DrumGridSequencerNode>();
     if (id.startsWithIgnoreCase("util-piano-roll") || full.contains("piano roll") || full.contains("piano-roll"))
         return std::make_unique<dsp::PianoRollNode>();
-    if (id.startsWithIgnoreCase("track-node") || id.startsWithIgnoreCase("util-step-sequencer") || full.contains("sequencer"))
-        return std::make_unique<dsp::StepSequencerNode>();
-    if (id.startsWithIgnoreCase("util-arpeggiator") || full.contains("arpeggiat"))
+    if (id.startsWithIgnoreCase("util-arpeggiator") || id.startsWithIgnoreCase("arp-") || label.containsIgnoreCase("arpeggiat"))
         return std::make_unique<dsp::ArpeggiatorNode>();
+    if (id.startsWithIgnoreCase("track-node") || id.startsWithIgnoreCase("util-step-sequencer") || label.containsIgnoreCase("step sequencer"))
+        return std::make_unique<dsp::StepSequencerNode>();
     if (id.startsWithIgnoreCase("util-chord") || full.contains("chord"))
         return std::make_unique<dsp::ChordGeneratorNode>();
     if (id.startsWithIgnoreCase("util-harmonic-brain") || full.contains("harmonic intelligence") || full.contains("scale awareness"))

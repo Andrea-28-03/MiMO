@@ -34,6 +34,7 @@ public:
     static bool isBuddyMathId(const juce::String& id) noexcept;
     static bool isBuddyNumberId(const juce::String& id) noexcept;
     static bool isScaleLockId(const juce::String& id) noexcept;
+    static bool isStyleDirectorId(const juce::String& id) noexcept;
 
     static bool isHandledId(const juce::String& id) noexcept;
 

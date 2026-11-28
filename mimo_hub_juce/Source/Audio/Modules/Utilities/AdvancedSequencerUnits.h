@@ -2,6 +2,7 @@
 
 #include "../../DSPUtils.h"
 #include "../../NodeAudioProcessor.h"
+#include "MusicStylePresets.h"
 #include <atomic>
 #include <cmath>
 #include <array>
@@ -11,59 +12,66 @@ namespace mimo::dsp
 
 // ============================================================================
 // Sequencer Circolare Poliritmico (util-circle-sequencer) - Fase 12.3.1
-// 4 anelli concentrici con scansione radiale continua e 4 trigger out indipendenti.
-// Supporta aggiunta/rimozione dinamica di punti fino a 32 step per anello.
+// Fino a 8 anelli concentrici con scansione radiale continua e trigger out indipendenti.
+// Supporta aggiunta/rimozione dinamica di anelli e punti fino a 32 step per anello.
 // Zero allocazioni nel thread audio.
 // ============================================================================
 class CircleSequencerNode : public mimo::audio::NodeAudioProcessor
 {
 public:
+    static constexpr int kMaxRings = 8;
     static constexpr int kMaxRingSteps = 32;
 
     CircleSequencerNode()
     {
-        // Default: Poliritmia 4, 3, 5, 7
-        ringSteps[0].store(4);
-        ringSteps[1].store(3);
-        ringSteps[2].store(5);
-        ringSteps[3].store(7);
-
-        for (int r = 0; r < 4; ++r)
+        static constexpr int kDefaultSteps[kMaxRings] = { 4, 3, 5, 7, 6, 8, 9, 11 };
+        for (int r = 0; r < kMaxRings; ++r)
         {
-            ringTriggers[r].store(false);
-            ringMute[r].store(false);
+            ringSteps[static_cast<size_t>(r)].store(kDefaultSteps[r]);
+            ringTriggers[static_cast<size_t>(r)].store(false);
+            ringMute[static_cast<size_t>(r)].store(false);
             for (int s = 0; s < kMaxRingSteps; ++s)
-                stepActive[r][s].store(s == 0); // Primo step attivo per default
+                stepActive[static_cast<size_t>(r)][static_cast<size_t>(s)].store(s == 0);
         }
         // Attiva qualche step ritmico per default
         stepActive[0][2].store(true);
         stepActive[1][1].store(true);
         stepActive[2][2].store(true);
         stepActive[3][4].store(true);
+        applyEuclideanToRing(4, 3, 6, 0);
+        applyEuclideanToRing(5, 5, 8, 0);
+        applyEuclideanToRing(6, 4, 9, 0);
+        applyEuclideanToRing(7, 5, 11, 0);
     }
 
     void reset(double sampleRate) noexcept override
     {
         sr = std::max(8000.0, sampleRate);
         phase = 0.0;
-        for (int r = 0; r < 4; ++r)
+        for (int r = 0; r < kMaxRings; ++r)
         {
             lastStepIdx[r] = -1;
-            ringTriggers[r].store(false);
+            ringTriggers[static_cast<size_t>(r)].store(false);
         }
     }
 
+    int getActiveRings() const noexcept { return activeRings.load(); }
+    void setActiveRings(int count) noexcept { activeRings.store(juce::jlimit(1, kMaxRings, count)); }
+    void addRing() noexcept { activeRings.store(juce::jlimit(1, kMaxRings, activeRings.load() + 1)); }
+    void removeRing() noexcept { activeRings.store(juce::jlimit(1, kMaxRings, activeRings.load() - 1)); }
+
     void trigger(int subVoice, float /*vel*/) noexcept override
     {
+        const int numR = activeRings.load();
         if (subVoice == 99 || isTriggerResetMode())
         {
             phase = 0.0;
             scanAngleNorm.store(0.0f);
-            for (int r = 0; r < 4; ++r)
+            for (int r = 0; r < numR; ++r)
             {
                 lastStepIdx[r] = 0;
-                if (stepActive[r][0].load())
-                    ringTriggers[r].store(true);
+                if (!ringMute[static_cast<size_t>(r)].load() && stepActive[static_cast<size_t>(r)][0].load())
+                    ringTriggers[static_cast<size_t>(r)].store(true);
             }
             return;
         }
@@ -72,128 +80,126 @@ public:
         if (phase >= 1.0)
             phase -= std::floor(phase);
         scanAngleNorm.store(static_cast<float>(phase));
-        for (int r = 0; r < 4; ++r)
+        for (int r = 0; r < numR; ++r)
         {
-            const int total = ringSteps[r].load();
+            const int total = ringSteps[static_cast<size_t>(r)].load();
             if (total <= 0) continue;
             const int currentStep = static_cast<int>(phase * static_cast<double>(total)) % total;
             if (currentStep != lastStepIdx[r])
             {
                 lastStepIdx[r] = currentStep;
-                if (!ringMute[r].load() && stepActive[r][static_cast<size_t>(currentStep)].load())
-                    ringTriggers[r].store(true);
+                if (!ringMute[static_cast<size_t>(r)].load() && stepActive[static_cast<size_t>(r)][static_cast<size_t>(currentStep)].load())
+                    ringTriggers[static_cast<size_t>(r)].store(true);
             }
         }
     }
 
     bool pullRingTrigger(int ringIdx) noexcept
     {
-        if (ringIdx >= 0 && ringIdx < 4)
-            return ringTriggers[ringIdx].exchange(false);
+        if (ringIdx >= 0 && ringIdx < kMaxRings)
+            return ringTriggers[static_cast<size_t>(ringIdx)].exchange(false);
         return false;
     }
 
     float getScanAngle() const noexcept { return static_cast<float>(scanAngleNorm.load()); }
 
-    int getRingSteps(int r) const noexcept { return (r >= 0 && r < 4) ? ringSteps[r].load() : 4; }
-    void setRingSteps(int r, int count) noexcept { if (r >= 0 && r < 4) ringSteps[r].store(juce::jlimit(1, kMaxRingSteps, count)); }
+    int getRingSteps(int r) const noexcept { return (r >= 0 && r < kMaxRings) ? ringSteps[static_cast<size_t>(r)].load() : 4; }
+    void setRingSteps(int r, int count) noexcept { if (r >= 0 && r < kMaxRings) ringSteps[static_cast<size_t>(r)].store(juce::jlimit(1, kMaxRingSteps, count)); }
 
-    bool isRingMuted(int r) const noexcept { return (r >= 0 && r < 4) ? ringMute[r].load() : false; }
-    void setRingMuted(int r, bool muted) noexcept { if (r >= 0 && r < 4) ringMute[r].store(muted); }
+    bool isRingMuted(int r) const noexcept { return (r >= 0 && r < kMaxRings) ? ringMute[static_cast<size_t>(r)].load() : false; }
+    void setRingMuted(int r, bool muted) noexcept { if (r >= 0 && r < kMaxRings) ringMute[static_cast<size_t>(r)].store(muted); }
 
     void rotateRing(int r, int delta) noexcept
     {
-        if (r < 0 || r >= 4) return;
-        const int n = juce::jlimit(1, kMaxRingSteps, ringSteps[r].load());
+        if (r < 0 || r >= kMaxRings) return;
+        const int n = juce::jlimit(1, kMaxRingSteps, ringSteps[static_cast<size_t>(r)].load());
         if (n <= 1) return;
         bool tmp[kMaxRingSteps] {};
         for (int s = 0; s < n; ++s)
-            tmp[s] = stepActive[r][static_cast<size_t>(s)].load();
+            tmp[s] = stepActive[static_cast<size_t>(r)][static_cast<size_t>(s)].load();
         const int shift = ((delta % n) + n) % n;
         for (int s = 0; s < n; ++s)
-            stepActive[r][static_cast<size_t>((s + shift) % n)].store(tmp[s]);
+            stepActive[static_cast<size_t>(r)][static_cast<size_t>((s + shift) % n)].store(tmp[s]);
     }
 
     void setSteps(int newSteps) override
     {
         const int s = juce::jlimit(1, kMaxRingSteps, newSteps);
-        for (int r = 0; r < 4; ++r)
-            ringSteps[r].store(s);
+        for (int r = 0; r < kMaxRings; ++r)
+            ringSteps[static_cast<size_t>(r)].store(s);
     }
     int getSteps() const noexcept override { return ringSteps[0].load(); }
 
     void addStep(int r, int preferredStepIdx = -1) noexcept
     {
-        if (r < 0 || r >= 4) return;
-        const int cur = ringSteps[r].load();
+        if (r < 0 || r >= kMaxRings) return;
+        const int cur = ringSteps[static_cast<size_t>(r)].load();
         if (cur < kMaxRingSteps)
         {
             const int next = cur + 1;
-            ringSteps[r].store(next);
+            ringSteps[static_cast<size_t>(r)].store(next);
             const int target = (preferredStepIdx >= 0 && preferredStepIdx < next) ? preferredStepIdx : (next - 1);
-            stepActive[r][static_cast<size_t>(target)].store(true);
+            stepActive[static_cast<size_t>(r)][static_cast<size_t>(target)].store(true);
         }
     }
 
     void removeStep(int r) noexcept
     {
-        if (r < 0 || r >= 4) return;
-        const int cur = ringSteps[r].load();
+        if (r < 0 || r >= kMaxRings) return;
+        const int cur = ringSteps[static_cast<size_t>(r)].load();
         if (cur > 1)
-        {
-            ringSteps[r].store(cur - 1);
-        }
+            ringSteps[static_cast<size_t>(r)].store(cur - 1);
     }
 
     bool isStepActive(int r, int s) const noexcept
     {
-        if (r >= 0 && r < 4 && s >= 0 && s < kMaxRingSteps)
-            return stepActive[r][static_cast<size_t>(s)].load();
+        if (r >= 0 && r < kMaxRings && s >= 0 && s < kMaxRingSteps)
+            return stepActive[static_cast<size_t>(r)][static_cast<size_t>(s)].load();
         return false;
     }
 
     void setStepActive(int r, int s, bool active) noexcept
     {
-        if (r >= 0 && r < 4 && s >= 0 && s < kMaxRingSteps)
-            stepActive[r][static_cast<size_t>(s)].store(active);
+        if (r >= 0 && r < kMaxRings && s >= 0 && s < kMaxRingSteps)
+            stepActive[static_cast<size_t>(r)][static_cast<size_t>(s)].store(active);
     }
 
     void toggleStep(int r, int s) noexcept
     {
-        if (r >= 0 && r < 4 && s >= 0 && s < kMaxRingSteps)
-            stepActive[r][static_cast<size_t>(s)].store(!stepActive[r][static_cast<size_t>(s)].load());
+        if (r >= 0 && r < kMaxRings && s >= 0 && s < kMaxRingSteps)
+            stepActive[static_cast<size_t>(r)][static_cast<size_t>(s)].store(!stepActive[static_cast<size_t>(r)][static_cast<size_t>(s)].load());
     }
 
     void clearRing(int r) noexcept
     {
-        if (r >= 0 && r < 4)
+        if (r >= 0 && r < kMaxRings)
         {
             for (int s = 0; s < kMaxRingSteps; ++s)
-                stepActive[r][static_cast<size_t>(s)].store(false);
+                stepActive[static_cast<size_t>(r)][static_cast<size_t>(s)].store(false);
         }
     }
 
     void fillRing(int r) noexcept
     {
-        if (r >= 0 && r < 4)
+        if (r >= 0 && r < kMaxRings)
         {
-            const int n = ringSteps[r].load();
+            const int n = ringSteps[static_cast<size_t>(r)].load();
             for (int s = 0; s < n; ++s)
-                stepActive[r][static_cast<size_t>(s)].store(true);
+                stepActive[static_cast<size_t>(r)][static_cast<size_t>(s)].store(true);
         }
     }
 
     void applyEuclideanToRing(int r, int pulses, int steps, int rot = 0) noexcept
     {
-        if (r < 0 || r >= 4) return;
+        if (r < 0 || r >= kMaxRings) return;
         const int n = juce::jlimit(1, kMaxRingSteps, steps);
         const int k = juce::jlimit(0, n, pulses);
-        ringSteps[r].store(n);
+        ringSteps[static_cast<size_t>(r)].store(n);
         for (int s = 0; s < kMaxRingSteps; ++s)
         {
-            if (s >= n) { stepActive[r][static_cast<size_t>(s)].store(false); continue; }
+            if (s >= n) { stepActive[static_cast<size_t>(r)][static_cast<size_t>(s)].store(false); continue; }
             const int idx = ((s - rot) % n + n) % n;
-            stepActive[r][static_cast<size_t>(s)].store((k > 0) && (((idx * k) % n) < k));
+            stepActive[static_cast<size_t>(r)][static_cast<size_t>(s)].store((k > 0) && (((idx * k) % n) < k));
         }
     }
 
@@ -208,10 +214,10 @@ public:
     {
         phase = 0.0;
         scanAngleNorm.store(0.0f);
-        for (int r = 0; r < 4; ++r)
+        for (int r = 0; r < kMaxRings; ++r)
         {
             lastStepIdx[r] = -1;
-            ringTriggers[r].store(false);
+            ringTriggers[static_cast<size_t>(r)].store(false);
         }
     }
 
@@ -223,8 +229,8 @@ public:
         else if (paramKey.startsWith("ring"))
         {
             const int r = paramKey.substring(4, 5).getIntValue() - 1;
-            if (r >= 0 && r < 4)
-                ringSteps[r].store(1 + juce::roundToInt(v * static_cast<float>(kMaxRingSteps - 1)));
+            if (r >= 0 && r < kMaxRings)
+                ringSteps[static_cast<size_t>(r)].store(1 + juce::roundToInt(v * static_cast<float>(kMaxRingSteps - 1)));
         }
     }
 
@@ -234,7 +240,6 @@ public:
             return;
 
         const double curBpm = static_cast<double>(juce::jlimit(30.0f, 300.0f, bpm.load()));
-        // Un giro completo ogni 4 quarti (1 battuta 4/4)
         const double cycleSamples = sr * (60.0 / curBpm) * 4.0;
         const double phaseInc = static_cast<double>(numSamples) / cycleSamples;
 
@@ -259,16 +264,17 @@ public:
 
         scanAngleNorm.store(static_cast<float>(phase));
 
-        for (int r = 0; r < 4; ++r)
+        const int numR = activeRings.load();
+        for (int r = 0; r < numR; ++r)
         {
-            const int total = ringSteps[r].load();
+            const int total = ringSteps[static_cast<size_t>(r)].load();
             if (total <= 0) continue;
             const int currentStep = static_cast<int>(phase * static_cast<double>(total)) % total;
             if (currentStep != lastStepIdx[r])
             {
                 lastStepIdx[r] = currentStep;
-                if (!ringMute[r].load() && stepActive[r][static_cast<size_t>(currentStep)].load())
-                    ringTriggers[r].store(true);
+                if (!ringMute[static_cast<size_t>(r)].load() && stepActive[static_cast<size_t>(r)][static_cast<size_t>(currentStep)].load())
+                    ringTriggers[static_cast<size_t>(r)].store(true);
             }
         }
     }
@@ -277,15 +283,16 @@ private:
     double sr = 48000.0;
     double phase = 0.0;
     int pendulumDir = 1;
+    std::atomic<int> activeRings { 4 };
     std::atomic<int> directionMode { 0 };
     std::atomic<float> bpm { 120.0f };
     std::atomic<float> scanAngleNorm { 0.0f };
     std::atomic<bool> running { true };
-    std::array<std::atomic<int>, 4> ringSteps;
-    std::array<std::atomic<bool>, 4> ringMute;
-    std::array<std::array<std::atomic<bool>, kMaxRingSteps>, 4> stepActive;
-    std::array<std::atomic<bool>, 4> ringTriggers;
-    int lastStepIdx[4] = { -1, -1, -1, -1 };
+    std::array<std::atomic<int>, kMaxRings> ringSteps;
+    std::array<std::atomic<bool>, kMaxRings> ringMute;
+    std::array<std::array<std::atomic<bool>, kMaxRingSteps>, kMaxRings> stepActive;
+    std::array<std::atomic<bool>, kMaxRings> ringTriggers;
+    int lastStepIdx[kMaxRings] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 };
 
 // ============================================================================
@@ -573,6 +580,49 @@ public:
     }
     int getSteps() const noexcept override { return stepCount.load(); }
 
+    int getStyleIdx() const noexcept { return styleIdx.load(); }
+    float getVariation() const noexcept { return variationNorm.load(); }
+
+    void applyStylePattern(int newStyle, float varNorm, bool updateSwingAndBpm = false) noexcept
+    {
+        const int sIdx = juce::jlimit(0, styles::kNumStyles - 1, newStyle);
+        const float v = juce::jlimit(0.0f, 1.0f, varNorm);
+        styleIdx.store(sIdx);
+        variationNorm.store(v);
+
+        const auto& def = styles::getStyleDef(sIdx);
+        const int level = juce::jlimit(0, 3, static_cast<int>(v * 3.99f));
+        const auto& layer = def.drumLevels[static_cast<size_t>(level)];
+
+        if (updateSwingAndBpm)
+        {
+            bpm.store(def.defaultBpm);
+            swing.store(def.defaultSwing);
+        }
+
+        for (int t = 0; t < 4; ++t)
+            trackSteps[t].store(16);
+        stepCount.store(16);
+
+        for (int step = 0; step < 16; ++step)
+        {
+            const uint16_t bit = static_cast<uint16_t>(1u << step);
+            grid[0][step].store((layer.kickMask & bit) != 0);
+            grid[1][step].store((layer.snareMask & bit) != 0);
+            grid[2][step].store((layer.clapMask & bit) != 0);
+            grid[3][step].store((layer.hatMask & bit) != 0);
+
+            stepVel[0][step].store((step % 4 == 0) ? 0.96f : 0.84f);
+            stepVel[1][step].store((step == 4 || step == 12) ? 0.94f : 0.72f);
+            stepVel[2][step].store(0.86f);
+            stepVel[3][step].store((step % 2 == 0) ? 0.86f : 0.62f);
+
+            stepRatchet[3][step].store(((layer.hatRollMask & bit) != 0) ? (level >= 3 ? 3 : 2) : 1);
+            for (int t = 0; t < 3; ++t)
+                stepRatchet[t][step].store(1);
+        }
+    }
+
     void setParameter(const juce::String& paramKey, float normalizedValue) override
     {
         const float v = juce::jlimit(0.0f, 1.0f, normalizedValue);
@@ -580,8 +630,24 @@ public:
             bpm.store(40.0f + v * 200.0f);
         else if (paramKey == "steps")
             setSteps(1 + juce::roundToInt(v * 31.0f));
-        else if (paramKey == "swing")
+        else if (paramKey == "swing" || paramKey == "mod:swing")
             swing.store(v * 0.40f);
+        else if (paramKey == "style" || paramKey == "mod:style")
+        {
+            const int sIdx = (normalizedValue > 1.0f)
+                ? juce::jlimit(0, styles::kNumStyles - 1, juce::roundToInt(normalizedValue))
+                : juce::jlimit(0, styles::kNumStyles - 1, juce::roundToInt(v * static_cast<float>(styles::kNumStyles - 1)));
+            if (sIdx != styleIdx.load())
+                applyStylePattern(sIdx, variationNorm.load(), false);
+        }
+        else if (paramKey == "var" || paramKey == "mod:var")
+        {
+            const int prevLvl = juce::jlimit(0, 3, static_cast<int>(variationNorm.load() * 3.99f));
+            const int nextLvl = juce::jlimit(0, 3, static_cast<int>(v * 3.99f));
+            variationNorm.store(v);
+            if (nextLvl != prevLvl)
+                applyStylePattern(styleIdx.load(), v, false);
+        }
     }
 
     void processBlock(float* /*left*/, float* /*right*/, int numSamples) noexcept override
@@ -626,6 +692,8 @@ private:
     uint32_t rng = 135792468u;
     std::atomic<float> bpm { 120.0f };
     std::atomic<float> swing { 0.0f };
+    std::atomic<int> styleIdx { 0 };
+    std::atomic<float> variationNorm { 0.35f };
     std::atomic<int> currentStep { 0 };
     std::atomic<int> stepCount { 16 };
     std::atomic<bool> running { true };

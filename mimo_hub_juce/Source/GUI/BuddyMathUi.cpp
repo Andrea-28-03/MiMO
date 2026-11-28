@@ -5,6 +5,7 @@
 #include "../Audio/Modules/Utilities/BuddyMathNode.h"
 #include "../Audio/Modules/Utilities/RhythmUtilityNodes.h"
 #include "../Audio/Modules/Utilities/ScaleLock.h"
+#include "../Audio/Modules/Utilities/BuddyStyleDirectorNode.h"
 #include <algorithm>
 #include <cmath>
 
@@ -44,6 +45,7 @@ void writeNodeParam(CanvasNode& node, const juce::String& key, float val) noexce
 bool RhythmSeqModuleUi::isBuddyMathId(const juce::String& id) noexcept   { return id.startsWithIgnoreCase("buddy-math"); }
 bool RhythmSeqModuleUi::isBuddyNumberId(const juce::String& id) noexcept { return id.startsWithIgnoreCase("buddy-number"); }
 bool RhythmSeqModuleUi::isScaleLockId(const juce::String& id) noexcept   { return id.startsWithIgnoreCase("ut-scale-lock") || id.containsIgnoreCase("quantiz"); }
+bool RhythmSeqModuleUi::isStyleDirectorId(const juce::String& id) noexcept { return id.startsWithIgnoreCase("buddy-style-director"); }
 
 bool RhythmSeqModuleUi::paintMathAndUtilityIfHandled(juce::Graphics& g,
                                                      MainComponent& comp,
@@ -295,16 +297,25 @@ bool RhythmSeqModuleUi::paintMathAndUtilityIfHandled(juce::Graphics& g,
             g.drawText(kModeNames[m], mb.toNearestInt(), juce::Justification::centred);
         }
 
-        // Info panel + 4 output LEDs
-        const juce::Rectangle<float> panel(box.getX() + 14.0f, box.getY() + 68.0f, box.getWidth() - 96.0f, 46.0f);
+        // Info panel + [TEST] & [50%] + 4 output LEDs
+        const juce::Rectangle<float> panel(box.getX() + 14.0f, box.getY() + 68.0f, box.getWidth() - 96.0f, 24.0f);
         g.setColour(juce::Colour(0xFF0E1118));
-        g.fillRoundedRectangle(panel, 5.0f);
+        g.fillRoundedRectangle(panel, 4.0f);
         g.setColour(trCol.withAlpha(0.85f));
-        g.setFont(juce::Font(10.0f, juce::Font::bold));
+        g.setFont(juce::Font(9.5f, juce::Font::bold));
         const juce::String desc = (mode == 3)
             ? ("A " + juce::String(juce::roundToInt(prob * 100.0f)) + "% / B " + juce::String(juce::roundToInt((1.0f - prob) * 100.0f)) + "%")
-            : ("Prob: " + juce::String(juce::roundToInt(prob * 100.0f)) + "%  | Out #" + juce::String(lastOut + 1));
+            : ("Prob: " + juce::String(juce::roundToInt(prob * 100.0f)) + "% | Out #" + juce::String(lastOut + 1));
         g.drawText(desc, panel.toNearestInt(), juce::Justification::centred);
+
+        const juce::Rectangle<float> testBtn(box.getX() + 14.0f, box.getY() + 96.0f, (box.getWidth() - 102.0f) * 0.55f, 20.0f);
+        const juce::Rectangle<float> halfBtn(testBtn.getRight() + 4.0f, box.getY() + 96.0f, (box.getWidth() - 102.0f) * 0.45f, 20.0f);
+        MiMOLookAndFeel::drawSketchBox(g, testBtn, seed + 51, trCol, 0.48f);
+        MiMOLookAndFeel::drawSketchBox(g, halfBtn, seed + 52, MiMOLookAndFeel::paperBg, 0.55f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(8.5f, juce::Font::bold));
+        g.drawText("TEST TRIG", testBtn.toNearestInt(), juce::Justification::centred);
+        g.drawText("50/50", halfBtn.toNearestInt(), juce::Justification::centred);
 
         for (int o = 0; o < 4; ++o)
         {
@@ -319,6 +330,93 @@ bool RhythmSeqModuleUi::paintMathAndUtilityIfHandled(juce::Graphics& g,
         }
 
         drawNodeKnobs(g, comp, node, trCol);
+        return true;
+    }
+
+    if (isStyleDirectorId(node.id))
+    {
+        auto* sd = findProc<dsp::BuddyStyleDirectorNode>(comp, node.id);
+        const int styleIdx = sd != nullptr ? sd->getStyleIdx() : juce::jlimit(0, dsp::styles::kNumStyles - 1, juce::roundToInt(readNodeParam(node, "style", 0.0f)));
+        const auto& def = dsp::styles::getStyleDef(styleIdx);
+        const float minLim = sd != nullptr ? sd->getMinLimit() : readNodeParam(node, "min_lim", 0.15f);
+        const float maxLim = sd != nullptr ? sd->getMaxLimit() : readNodeParam(node, "max_lim", 0.85f);
+        const float h1 = sd != nullptr ? sd->getHand1Raw() : 0.35f;
+        const float h2 = sd != nullptr ? sd->getHand2Raw() : 0.50f;
+        const float outVar = sd != nullptr ? sd->getVarCv() : 0.40f;
+        const float outEng = sd != nullptr ? sd->getEnergyCv() : 0.50f;
+        const int progIdx = sd != nullptr ? sd->getActiveProgStep() : 0;
+        const int outRoot = sd != nullptr ? sd->getOutChordRoot() : 0;
+        const int outType = sd != nullptr ? sd->getOutChordType() : 4;
+        const juce::Colour stCol(0xFFE07A22);
+
+        drawRhythmCardHeader(g, node, box, seed, stCol, "Style & Hand Director", true, false);
+
+        // Style selector dropdown + SYNC BPM/STEPS pill
+        const juce::Rectangle<float> styleDrop(box.getX() + 14.0f, box.getY() + 36.0f, 150.0f, 22.0f);
+        const juce::Rectangle<float> syncBtn(styleDrop.getRight() + 6.0f, box.getY() + 36.0f, box.getRight() - styleDrop.getRight() - 20.0f, 22.0f);
+        MiMOLookAndFeel::drawSketchBox(g, styleDrop, seed + 11, juce::Colour(0xFF202531), 0.92f);
+        MiMOLookAndFeel::drawSketchBox(g, syncBtn, seed + 12, stCol, 0.65f);
+        g.setColour(juce::Colours::white);
+        g.setFont(juce::Font(9.5f, juce::Font::bold));
+        g.drawText(juce::String(def.name) + " (" + juce::String(juce::roundToInt(def.defaultBpm)) + " BPM) v",
+                   styleDrop.reduced(5.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, true);
+        g.setColour(juce::Colours::black);
+        g.drawText("SYNC BPM", syncBtn.toNearestInt(), juce::Justification::centred);
+
+        // Hand 1 & Hand 2 Clamped Bars (y+64..116)
+        auto drawHandBar = [&](float ry, const juce::String& lbl, float rawV, float clampedV, juce::Colour col)
+        {
+            const juce::Rectangle<float> r(box.getX() + 14.0f, ry, box.getWidth() - 102.0f, 20.0f);
+            g.setColour(juce::Colour(0xFF0E1118));
+            g.fillRoundedRectangle(r, 4.0f);
+            // Safe Limit window [minLim..maxLim]
+            const float xLo = r.getX() + minLim * r.getWidth();
+            const float xHi = r.getX() + maxLim * r.getWidth();
+            g.setColour(col.withAlpha(0.18f));
+            g.fillRect(xLo, r.getY() + 2.0f, std::max(2.0f, xHi - xLo), r.getHeight() - 4.0f);
+            g.setColour(col.withAlpha(0.75f));
+            g.drawVerticalLine(juce::roundToInt(xLo), r.getY() + 2.0f, r.getBottom() - 2.0f);
+            g.drawVerticalLine(juce::roundToInt(xHi), r.getY() + 2.0f, r.getBottom() - 2.0f);
+            // Clamped active cursor
+            const float cx = r.getX() + clampedV * r.getWidth();
+            g.setColour(col);
+            g.fillEllipse(cx - 4.0f, r.getCentreY() - 4.0f, 8.0f, 8.0f);
+            g.setColour(juce::Colours::white.withAlpha(0.85f));
+            g.setFont(juce::Font(8.5f, juce::Font::bold));
+            g.drawText(lbl + ": " + juce::String(juce::roundToInt(clampedV * 100.0f)) + "% (raw " + juce::String(juce::roundToInt(rawV * 100.0f)) + ")",
+                       r.reduced(6.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft);
+        };
+        drawHandBar(box.getY() + 64.0f, "H1 PAT", h1, outVar, MiMOLookAndFeel::crayonCyan);
+        drawHandBar(box.getY() + 88.0f, "H2 ENG", h2, outEng, MiMOLookAndFeel::crayonSage);
+
+        // Progression Chords Display (y+116..148)
+        static const char* kRoots[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        static const char* kTypes[8]  = { "Maj", "Min", "7", "Maj7", "Min7", "Sus4", "Dim", "Aug" };
+        const int baseR = sd != nullptr ? sd->getBaseRoot() : 0;
+        const float cw = (box.getWidth() - 110.0f) / 4.0f;
+        for (int i = 0; i < 4; ++i)
+        {
+            const int cr = (baseR + def.progression[static_cast<size_t>(i)].semitoneOffset) % 12;
+            const int ct = def.progression[static_cast<size_t>(i)].chordType;
+            const juce::Rectangle<float> cb(box.getX() + 14.0f + static_cast<float>(i) * (cw + 2.0f), box.getY() + 116.0f, cw - 1.0f, 26.0f);
+            const bool cur = (i == progIdx);
+            g.setColour(cur ? juce::Colour(0xFF34A853) : juce::Colour(0xFF161B26));
+            g.fillRoundedRectangle(cb, 4.0f);
+            g.setColour(cur ? juce::Colours::black : MiMOLookAndFeel::fountainInk);
+            g.setFont(juce::Font(8.5f, juce::Font::bold));
+            g.drawText(juce::String(kRoots[cr]) + kTypes[ct], cb.toNearestInt(), juce::Justification::centred);
+        }
+        juce::ignoreUnused(outRoot, outType);
+
+        // Right pin labels aligned to sync:bpm(42), sync:steps(68), sync:chord(94), mod:var(120), mod:energy(146)
+        g.setFont(juce::Font(8.0f, juce::Font::bold));
+        g.setColour(MiMOLookAndFeel::crayonOchre);  g.drawText("BPM >",  static_cast<int>(box.getRight() - 62), static_cast<int>(box.getY() + 35), 54, 12, juce::Justification::centredRight);
+        g.setColour(MiMOLookAndFeel::crayonLilac);  g.drawText("STP >",  static_cast<int>(box.getRight() - 62), static_cast<int>(box.getY() + 61), 54, 12, juce::Justification::centredRight);
+        g.setColour(juce::Colour(0xFF34A853));      g.drawText("CHD >",  static_cast<int>(box.getRight() - 62), static_cast<int>(box.getY() + 87), 54, 12, juce::Justification::centredRight);
+        g.setColour(MiMOLookAndFeel::crayonCyan);   g.drawText("VAR >",  static_cast<int>(box.getRight() - 62), static_cast<int>(box.getY() + 113), 54, 12, juce::Justification::centredRight);
+        g.setColour(MiMOLookAndFeel::crayonSage);   g.drawText("ENG >",  static_cast<int>(box.getRight() - 62), static_cast<int>(box.getY() + 139), 54, 12, juce::Justification::centredRight);
+
+        drawNodeKnobs(g, comp, node, stCol);
         return true;
     }
 
@@ -512,10 +610,84 @@ bool RhythmSeqModuleUi::handleMathAndUtilityMouseDown(MainComponent& comp,
             if (mb.contains(worldPt))
             {
                 if (tr != nullptr) tr->setMode(m);
+                writeNodeParam(node, "mode", static_cast<float>(m));
+                comp.audioEngine.setModulation(node.id, "mode", static_cast<float>(m) / 3.0f);
                 comp.pushUndoSnapshot();
                 comp.repaint();
                 return true;
             }
+        }
+        const juce::Rectangle<float> testBtn(box.getX() + 14.0f, box.getY() + 96.0f, (box.getWidth() - 102.0f) * 0.55f, 20.0f);
+        const juce::Rectangle<float> halfBtn(testBtn.getRight() + 4.0f, box.getY() + 96.0f, (box.getWidth() - 102.0f) * 0.45f, 20.0f);
+        if (testBtn.contains(worldPt))
+        {
+            if (tr != nullptr) tr->trigger(0, 0.90f);
+            comp.repaint();
+            return true;
+        }
+        if (halfBtn.contains(worldPt))
+        {
+            writeNodeParam(node, "prob", 0.50f);
+            comp.audioEngine.setModulation(node.id, "prob", 0.50f);
+            comp.pushUndoSnapshot();
+            comp.repaint();
+            return true;
+        }
+        return false;
+    }
+
+    if (isStyleDirectorId(node.id))
+    {
+        if (handleRhythmHeaderClick(comp, node, box, worldPt, false))
+            return true;
+        auto* sd = findProc<dsp::BuddyStyleDirectorNode>(comp, node.id);
+        const int curStyle = sd != nullptr ? sd->getStyleIdx() : juce::jlimit(0, dsp::styles::kNumStyles - 1, juce::roundToInt(readNodeParam(node, "style", 0.0f)));
+        const juce::Rectangle<float> styleDrop(box.getX() + 14.0f, box.getY() + 36.0f, 150.0f, 22.0f);
+        const juce::Rectangle<float> syncBtn(styleDrop.getRight() + 6.0f, box.getY() + 36.0f, box.getRight() - styleDrop.getRight() - 20.0f, 22.0f);
+
+        if (styleDrop.contains(worldPt))
+        {
+            juce::PopupMenu menu;
+            for (int s = 0; s < dsp::styles::kNumStyles; ++s)
+                menu.addItem(s + 1, juce::String(dsp::styles::getStyleDef(s).name) + " (" + juce::String(juce::roundToInt(dsp::styles::getStyleDef(s).defaultBpm)) + " BPM)", true, s == curStyle);
+            juce::Component::SafePointer<MainComponent> safeComp(&comp);
+            const juce::String targetId = node.id;
+            menu.showMenuAsync(juce::PopupMenu::Options(), [safeComp, targetId](int choice)
+            {
+                if (choice <= 0 || safeComp == nullptr) return;
+                const int nextStyle = choice - 1;
+                for (auto& n : safeComp->nodes)
+                    if (n.id == targetId) { writeNodeParam(n, "style", static_cast<float>(nextStyle)); break; }
+                for (const auto& gn : safeComp->audioEngine.getGraphNodesSnapshot())
+                    if (gn->id == targetId)
+                        if (auto* d = dynamic_cast<dsp::BuddyStyleDirectorNode*>(gn->processor.get()))
+                            d->setStyleIdx(nextStyle, true);
+                safeComp->pushUndoSnapshot();
+                safeComp->repaint();
+            });
+            return true;
+        }
+        if (syncBtn.contains(worldPt))
+        {
+            if (sd != nullptr) sd->triggerStyleTempoSync();
+            comp.repaint();
+            return true;
+        }
+        const juce::Rectangle<float> h1Bar(box.getX() + 14.0f, box.getY() + 64.0f, box.getWidth() - 102.0f, 20.0f);
+        const juce::Rectangle<float> h2Bar(box.getX() + 14.0f, box.getY() + 88.0f, box.getWidth() - 102.0f, 20.0f);
+        if (h1Bar.contains(worldPt))
+        {
+            const float v = juce::jlimit(0.0f, 1.0f, (worldPt.x - h1Bar.getX()) / h1Bar.getWidth());
+            comp.audioEngine.setModulation(node.id, "hand1", v);
+            comp.dragMode = DragMode::InteractModule; comp.draggedNodeId = node.id;
+            comp.repaint(); return true;
+        }
+        if (h2Bar.contains(worldPt))
+        {
+            const float v = juce::jlimit(0.0f, 1.0f, (worldPt.x - h2Bar.getX()) / h2Bar.getWidth());
+            comp.audioEngine.setModulation(node.id, "hand2", v);
+            comp.dragMode = DragMode::InteractModule; comp.draggedNodeId = node.id;
+            comp.repaint(); return true;
         }
         return false;
     }
@@ -550,6 +722,26 @@ bool RhythmSeqModuleUi::handleMathAndUtilityMouseDrag(MainComponent& comp,
                                                       const juce::Point<float>& worldPt,
                                                       const juce::MouseEvent& /*e*/)
 {
+    if (isStyleDirectorId(node.id))
+    {
+        const juce::Rectangle<float> box(node.pos.x, node.pos.y, node.size.x, node.size.y);
+        const juce::Rectangle<float> h1Bar(box.getX() + 14.0f, box.getY() + 64.0f, box.getWidth() - 102.0f, 20.0f);
+        const juce::Rectangle<float> h2Bar(box.getX() + 14.0f, box.getY() + 88.0f, box.getWidth() - 102.0f, 20.0f);
+        if (worldPt.y <= h1Bar.getBottom() + 2.0f)
+        {
+            const float v = juce::jlimit(0.0f, 1.0f, (worldPt.x - h1Bar.getX()) / h1Bar.getWidth());
+            comp.audioEngine.setModulation(node.id, "hand1", v);
+            return true;
+        }
+        if (worldPt.y >= h2Bar.getY() - 2.0f && worldPt.y <= h2Bar.getBottom() + 6.0f)
+        {
+            const float v = juce::jlimit(0.0f, 1.0f, (worldPt.x - h2Bar.getX()) / h2Bar.getWidth());
+            comp.audioEngine.setModulation(node.id, "hand2", v);
+            return true;
+        }
+        return false;
+    }
+
     if (!isBuddyMathId(node.id))
         return false;
 

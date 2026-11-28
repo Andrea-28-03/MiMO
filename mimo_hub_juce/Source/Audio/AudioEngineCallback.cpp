@@ -292,9 +292,32 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                 if (bpmNode->pullBarTrigger())
                     dispatchTriggerPin(node->id, "trigger:bar", 0, 0.95f);
             }
+            else if (auto* styleDir = dynamic_cast<dsp::BuddyStyleDirectorNode*>(node->processor.get()))
+            {
+                float sBpm = 120.0f;
+                if (styleDir->pullBpmSyncDirty(sBpm))
+                    propagateBpmSyncLocked(node->id, sBpm);
+                int sSteps = 16;
+                if (styleDir->pullStepsSyncDirty(sSteps))
+                {
+                    for (const auto& r : activeRoutes)
+                    {
+                        if (r.sourceNodeId == node->id && r.sourcePinId == "sync:steps")
+                        {
+                            for (auto& targetN : graphNodes)
+                                if (targetN->id == r.targetNodeId && targetN->processor != nullptr)
+                                    targetN->processor->setSteps(sSteps);
+                        }
+                    }
+                }
+                int cRoot = 0, cType = 0;
+                if (styleDir->pullChordSyncDirty(cRoot, cType))
+                    propagateChordSyncLocked(node->id, cRoot, cType);
+            }
             else if (auto* cs = dynamic_cast<dsp::CircleSequencerNode*>(node->processor.get()))
             {
-                for (int r = 0; r < 4; ++r)
+                const int numRings = cs->getActiveRings();
+                for (int r = 0; r < numRings; ++r)
                 {
                     if (cs->pullRingTrigger(r))
                     {
@@ -385,6 +408,22 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                     sendMidiNotesToTargets(*node, chordNotes, 4, 0.85f);
                     dispatchTriggerPin(node->id, "trigger:out", 0, 0.85f);
                 }
+            }
+            else if (auto* vs = dynamic_cast<dsp::VocalSketchBuddyNode*>(node->processor.get()))
+            {
+                if (inputChannelData != nullptr && numInputChannels > 0 && inputChannelData[0] != nullptr)
+                    vs->pushMicBlock(inputChannelData[0], safeSamples);
+
+                vs->processBlock(nullptr, nullptr, safeSamples);
+
+                int midiNote = -1;
+                float vel = 0.0f;
+                if (vs->pullMidiNote(midiNote, vel))
+                    sendMidiNotesToTargets(*node, &midiNote, 1, vel);
+
+                if (vs->pullDrumTrigger(0)) dispatchTriggerPin(node->id, "trigger:kick", 0, 0.95f);
+                if (vs->pullDrumTrigger(1)) dispatchTriggerPin(node->id, "trigger:snare", 1, 0.90f);
+                if (vs->pullDrumTrigger(3)) dispatchTriggerPin(node->id, "trigger:hat", 2, 0.85f);
             }
             else if (auto* lua = dynamic_cast<dsp::LuaScriptNode*>(node->processor.get()))
             {

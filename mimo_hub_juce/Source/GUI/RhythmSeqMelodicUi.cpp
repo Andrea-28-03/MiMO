@@ -472,7 +472,12 @@ bool RhythmSeqModuleUi::handleMelodicMouseDown(MainComponent& comp,
         for (int m = 0; m < 6; ++m)
         {
             const juce::Rectangle<float> mb(latchBtn.getRight() + 4.0f + static_cast<float>(m) * mw, box.getY() + 34.0f, mw - 2.0f, 18.0f);
-            if (mb.contains(worldPt)) { arp->setModeIdx(m); comp.pushUndoSnapshot(); comp.repaint(); return true; }
+            if (mb.contains(worldPt))
+            {
+                arp->setModeIdx(m);
+                for (auto& p : node.directParams) if (p.key == "mode") p.value = static_cast<float>(m);
+                comp.pushUndoSnapshot(); comp.repaint(); return true;
+            }
         }
 
         const float dw = (box.getWidth() - 78.0f) / 5.0f;

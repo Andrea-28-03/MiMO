@@ -36,7 +36,8 @@ bool RhythmSeqModuleUi::isHandledId(const juce::String& id) noexcept
     return isDrumGridId(id) || isCircleSeqId(id) || isStepSeqId(id) || isPianoRollId(id)
         || isArpId(id) || isGridsId(id) || isMarblesId(id) || isStochasId(id)
         || isParsimoniousId(id) || isEuclideanId(id) || isTrigRouterId(id)
-        || isBuddyMathId(id) || isBuddyNumberId(id) || isScaleLockId(id);
+        || isBuddyMathId(id) || isBuddyNumberId(id) || isScaleLockId(id)
+        || isStyleDirectorId(id);
 }
 
 void RhythmSeqModuleUi::drawRhythmCardHeader(juce::Graphics& g,
@@ -176,38 +177,53 @@ bool RhythmSeqModuleUi::paintIfHandled(juce::Graphics& g,
         auto* cs = findProc<dsp::CircleSequencerNode>(comp, node.id);
         const float angleNorm = cs != nullptr ? cs->getScanAngle() : 0.0f;
         const int dir = cs != nullptr ? cs->getDirectionMode() : 0;
+        const int numRings = juce::jlimit(1, dsp::CircleSequencerNode::kMaxRings,
+                                          cs != nullptr ? cs->getActiveRings() : node.circleRingCount);
 
-        drawRhythmCardHeader(g, node, box, seed, seqCol, node.label + " Pro", true, true);
+        drawRhythmCardHeader(g, node, box, seed, seqCol, node.label + " Pro (" + juce::String(numRings) + "R)", true, true);
         if (isNodeSelected)
         {
             g.setColour(glow.withAlpha(0.55f));
             g.drawRoundedRectangle(box.expanded(1.5f), 10.0f, 2.0f);
         }
 
-        // Top toolbar (y+34..52)
+        // Top toolbar (y+34..52): [CW|CCW|PND] [3:4:5] [5:7:9] [CLR] [-R] [+R]
         static const char* kDirs[3] = { "CW", "CCW", "PND" };
-        const juce::Rectangle<float> dirBtn(box.getX() + 12.0f, box.getY() + 34.0f, 44.0f, 17.0f);
-        const juce::Rectangle<float> p1Btn(dirBtn.getRight() + 4.0f, box.getY() + 34.0f, 44.0f, 17.0f);
-        const juce::Rectangle<float> p2Btn(p1Btn.getRight() + 4.0f, box.getY() + 34.0f, 44.0f, 17.0f);
-        const juce::Rectangle<float> clrBtn(p2Btn.getRight() + 4.0f, box.getY() + 34.0f, 42.0f, 17.0f);
+        const juce::Rectangle<float> dirBtn(box.getX() + 12.0f, box.getY() + 34.0f, 40.0f, 17.0f);
+        const juce::Rectangle<float> p1Btn(dirBtn.getRight() + 4.0f, box.getY() + 34.0f, 40.0f, 17.0f);
+        const juce::Rectangle<float> p2Btn(p1Btn.getRight() + 4.0f, box.getY() + 34.0f, 40.0f, 17.0f);
+        const juce::Rectangle<float> clrBtn(p2Btn.getRight() + 4.0f, box.getY() + 34.0f, 36.0f, 17.0f);
+        const juce::Rectangle<float> subRingBtn(clrBtn.getRight() + 10.0f, box.getY() + 34.0f, 28.0f, 17.0f);
+        const juce::Rectangle<float> addRingBtn(subRingBtn.getRight() + 4.0f, box.getY() + 34.0f, 28.0f, 17.0f);
 
         MiMOLookAndFeel::drawSketchBox(g, dirBtn, seed + 1, seqCol, 0.42f);
         MiMOLookAndFeel::drawSketchBox(g, p1Btn, seed + 2, MiMOLookAndFeel::crayonCyan, 0.35f);
         MiMOLookAndFeel::drawSketchBox(g, p2Btn, seed + 3, MiMOLookAndFeel::crayonLilac, 0.35f);
         MiMOLookAndFeel::drawSketchBox(g, clrBtn, seed + 4, MiMOLookAndFeel::paperBg, 0.65f);
+        MiMOLookAndFeel::drawSketchBox(g, subRingBtn, seed + 5, MiMOLookAndFeel::paperBg, 0.60f);
+        MiMOLookAndFeel::drawSketchBox(g, addRingBtn, seed + 6, seqCol, 0.65f);
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(8.5f, juce::Font::bold));
         g.drawText(kDirs[dir], dirBtn.toNearestInt(), juce::Justification::centred);
         g.drawText("3:4:5", p1Btn.toNearestInt(), juce::Justification::centred);
         g.drawText("5:7:9", p2Btn.toNearestInt(), juce::Justification::centred);
         g.drawText("CLR", clrBtn.toNearestInt(), juce::Justification::centred);
+        g.drawText("-R", subRingBtn.toNearestInt(), juce::Justification::centred);
+        g.drawText("+R", addRingBtn.toNearestInt(), juce::Justification::centred);
 
         // Radial Polyrhythm Canvas on left (cx=112, cy=168)
         const juce::Point<float> c(box.getX() + 112.0f, box.getY() + 168.0f);
-        static const float radii[] = { 82.0f, 62.0f, 43.0f, 25.0f };
-        const juce::Colour rCols[] = {
+        const juce::Colour rCols[8] = {
             juce::Colour(0xFFFF7A18), MiMOLookAndFeel::crayonCyan,
-            MiMOLookAndFeel::crayonLilac, MiMOLookAndFeel::crayonSage
+            MiMOLookAndFeel::crayonLilac, MiMOLookAndFeel::crayonSage,
+            MiMOLookAndFeel::crayonOchre, MiMOLookAndFeel::crayonPeach,
+            juce::Colour(0xFF34A853), MiMOLookAndFeel::crayonCherry
+        };
+        auto getRingRadius = [numRings](int r) -> float
+        {
+            if (numRings <= 1) return 68.0f;
+            const float maxR = 84.0f, minR = 20.0f;
+            return maxR - (static_cast<float>(r) / static_cast<float>(numRings - 1)) * (maxR - minR);
         };
 
         g.setColour(juce::Colour(0xFF0E1118));
@@ -215,17 +231,16 @@ bool RhythmSeqModuleUi::paintIfHandled(juce::Graphics& g,
         g.setColour(seqCol.withAlpha(0.25f));
         g.drawEllipse(c.x - 94.0f, c.y - 94.0f, 188.0f, 188.0f, 1.2f);
 
-        for (int r = 0; r < 4; ++r)
+        for (int r = 0; r < numRings; ++r)
         {
-            const float rad = radii[r];
+            const float rad = getRingRadius(r);
             const bool muted = cs != nullptr ? cs->isRingMuted(r) : false;
-            const juce::Colour col = muted ? MiMOLookAndFeel::inkMuted.withAlpha(0.4f) : rCols[r];
-            const int n = cs != nullptr ? cs->getRingSteps(r) : (r == 0 ? 4 : r == 1 ? 3 : r == 2 ? 5 : 7);
+            const juce::Colour col = muted ? MiMOLookAndFeel::inkMuted.withAlpha(0.4f) : rCols[r % 8];
+            const int n = cs != nullptr ? cs->getRingSteps(r) : (4 + r);
 
             g.setColour(col.withAlpha(0.26f));
             g.drawEllipse(c.x - rad, c.y - rad, rad * 2.0f, rad * 2.0f, 1.3f);
 
-            // Inscribed glowing polygon connecting active steps
             juce::Path poly;
             bool firstPt = true;
             const int curIdx = (n > 0) ? (static_cast<int>(angleNorm * static_cast<float>(n)) % n) : 0;
@@ -259,7 +274,7 @@ bool RhythmSeqModuleUi::paintIfHandled(juce::Graphics& g,
                 const float dy = c.y + std::sin(a) * rad;
                 const bool act = cs != nullptr ? cs->isStepActive(r, s) : (s == 0);
                 const bool isPlay = (s == curIdx);
-                const float dr = isPlay ? 5.2f : (act ? 4.2f : 2.3f);
+                const float dr = isPlay ? 5.0f : (act ? 4.0f : 2.1f);
                 g.setColour(act ? (isPlay ? juce::Colours::white : col) : juce::Colour(0xFF39404F));
                 g.fillEllipse(dx - dr, dy - dr, dr * 2.0f, dr * 2.0f);
                 if (act && isPlay)
@@ -277,22 +292,22 @@ bool RhythmSeqModuleUi::paintIfHandled(juce::Graphics& g,
         g.setColour(seqCol);
         g.fillEllipse(c.x - 4.0f, c.y - 4.0f, 8.0f, 8.0f);
 
-        // Restored Right R1..R4 column aligned 1:1 with trigger:ring1..4 (y + 54 + r*48)
+        // Right R1..RN column aligned 1:1 with trigger:ring1..N (y + 54 + r*48)
         const float ctrlX = box.getX() + 216.0f;
-        for (int r = 0; r < 4; ++r)
+        for (int r = 0; r < numRings; ++r)
         {
             const float y0 = box.getY() + 54.0f + static_cast<float>(r) * 48.0f;
             const int n = cs != nullptr ? cs->getRingSteps(r) : 4;
             const bool muted = cs != nullptr ? cs->isRingMuted(r) : false;
+            const juce::Colour col = rCols[r % 8];
 
             const juce::Rectangle<float> card(ctrlX - 4.0f, y0 + 4.0f, box.getRight() - ctrlX - 4.0f, 40.0f);
             g.setColour(juce::Colour(0xFF141822));
             g.fillRoundedRectangle(card, 5.0f);
-            g.setColour(rCols[r].withAlpha(muted ? 0.25f : 0.65f));
+            g.setColour(col.withAlpha(muted ? 0.25f : 0.65f));
             g.drawRoundedRectangle(card, 5.0f, 1.0f);
 
-            // Top row inside card: R1 label + [M] + [E] + [>]
-            g.setColour(rCols[r]);
+            g.setColour(col);
             g.setFont(juce::Font(9.5f, juce::Font::bold));
             g.drawText("R" + juce::String(r + 1), static_cast<int>(ctrlX), static_cast<int>(y0 + 6), 24, 14, juce::Justification::centredLeft);
 
@@ -303,7 +318,7 @@ bool RhythmSeqModuleUi::paintIfHandled(juce::Graphics& g,
             g.fillRoundedRectangle(muteB, 3.0f);
             g.setColour(MiMOLookAndFeel::crayonLilac.withAlpha(0.28f));
             g.fillRoundedRectangle(eucB, 3.0f);
-            g.setColour(rCols[r].withAlpha(0.28f));
+            g.setColour(col.withAlpha(0.28f));
             g.fillRoundedRectangle(rotB, 3.0f);
             g.setColour(juce::Colours::white);
             g.setFont(juce::Font(8.0f, juce::Font::bold));
@@ -311,12 +326,11 @@ bool RhythmSeqModuleUi::paintIfHandled(juce::Graphics& g,
             g.drawText("E", eucB.toNearestInt(), juce::Justification::centred);
             g.drawText("ROT", rotB.toNearestInt(), juce::Justification::centred);
 
-            // Bottom row: [-] [n st] [+]
             const juce::Rectangle<float> minusBtn(ctrlX + 2.0f, y0 + 22.0f, 22.0f, 18.0f);
             const juce::Rectangle<float> badgeBtn(ctrlX + 27.0f, y0 + 22.0f, 44.0f, 18.0f);
             const juce::Rectangle<float> plusBtn(ctrlX + 74.0f, y0 + 22.0f, 22.0f, 18.0f);
             MiMOLookAndFeel::drawSketchBox(g, minusBtn, seed + 20 + r, MiMOLookAndFeel::paperBg, 0.55f);
-            MiMOLookAndFeel::drawSketchBox(g, badgeBtn, seed + 30 + r, rCols[r], 0.35f);
+            MiMOLookAndFeel::drawSketchBox(g, badgeBtn, seed + 30 + r, col, 0.35f);
             MiMOLookAndFeel::drawSketchBox(g, plusBtn,  seed + 40 + r, MiMOLookAndFeel::paperBg, 0.55f);
             g.setColour(MiMOLookAndFeel::fountainInk);
             g.setFont(juce::Font(10.0f, juce::Font::bold));
@@ -336,6 +350,7 @@ bool RhythmSeqModuleUi::paintIfHandled(juce::Graphics& g,
         const int laneMode = juce::jlimit(0, 2, node.seqViewMode); // 0=VEL, 1=PROB, 2=ROLL
         const bool isFill = ds != nullptr ? ds->isFillMode() : node.drumFillHeld;
         const int selT = juce::jlimit(0, 3, node.seqSelectedTrack);
+        const int styleIdx = ds != nullptr ? ds->getStyleIdx() : 0;
 
         drawRhythmCardHeader(g, node, box, seed, seqCol, "Drum Machine Pro", true, true);
         if (isNodeSelected)
@@ -346,24 +361,27 @@ bool RhythmSeqModuleUi::paintIfHandled(juce::Graphics& g,
 
         // Toolbar (y+34..52)
         static const char* kLanes[3] = { "VEL", "PROB", "ROLL" };
-        const juce::Rectangle<float> pageBtn(box.getX() + 12.0f, box.getY() + 34.0f, 64.0f, 18.0f);
-        const juce::Rectangle<float> fillBtn(pageBtn.getRight() + 5.0f, box.getY() + 34.0f, 54.0f, 18.0f);
-        const juce::Rectangle<float> laneBtn(fillBtn.getRight() + 5.0f, box.getY() + 34.0f, 68.0f, 18.0f);
-        const juce::Rectangle<float> eucBtn(laneBtn.getRight() + 5.0f, box.getY() + 34.0f, 56.0f, 18.0f);
-        const juce::Rectangle<float> clrBtn(eucBtn.getRight() + 5.0f, box.getY() + 34.0f, 44.0f, 18.0f);
+        const juce::Rectangle<float> pageBtn(box.getX() + 12.0f, box.getY() + 34.0f, 52.0f, 18.0f);
+        const juce::Rectangle<float> fillBtn(pageBtn.getRight() + 4.0f, box.getY() + 34.0f, 44.0f, 18.0f);
+        const juce::Rectangle<float> laneBtn(fillBtn.getRight() + 4.0f, box.getY() + 34.0f, 64.0f, 18.0f);
+        const juce::Rectangle<float> eucBtn(laneBtn.getRight() + 4.0f, box.getY() + 34.0f, 46.0f, 18.0f);
+        const juce::Rectangle<float> clrBtn(eucBtn.getRight() + 4.0f, box.getY() + 34.0f, 38.0f, 18.0f);
+        const juce::Rectangle<float> styleBtn(box.getRight() - 104.0f, box.getY() + 34.0f, 92.0f, 18.0f);
 
         MiMOLookAndFeel::drawSketchBox(g, pageBtn, seed + 10, MiMOLookAndFeel::crayonLilac, 0.40f);
         MiMOLookAndFeel::drawSketchBox(g, fillBtn, seed + 11, isFill ? MiMOLookAndFeel::crayonCherry : seqCol, isFill ? 0.90f : 0.35f);
         MiMOLookAndFeel::drawSketchBox(g, laneBtn, seed + 12, seqCol, 0.45f);
         MiMOLookAndFeel::drawSketchBox(g, eucBtn,  seed + 13, MiMOLookAndFeel::crayonCyan, 0.35f);
         MiMOLookAndFeel::drawSketchBox(g, clrBtn,  seed + 14, MiMOLookAndFeel::paperBg, 0.65f);
+        MiMOLookAndFeel::drawSketchBox(g, styleBtn, seed + 15, juce::Colour(0xFFE07A22), 0.72f);
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(8.5f, juce::Font::bold));
         g.drawText(page == 0 ? "1-16" : "17-32", pageBtn.toNearestInt(), juce::Justification::centred);
         g.drawText("FILL", fillBtn.toNearestInt(), juce::Justification::centred);
-        g.drawText("LANE:" + juce::String(kLanes[laneMode]), laneBtn.toNearestInt(), juce::Justification::centred);
+        g.drawText("LN:" + juce::String(kLanes[laneMode]), laneBtn.toNearestInt(), juce::Justification::centred);
         g.drawText("EUCL", eucBtn.toNearestInt(), juce::Justification::centred);
         g.drawText("CLR", clrBtn.toNearestInt(), juce::Justification::centred);
+        g.drawText("STL: " + juce::String(dsp::styles::getStyleDef(styleIdx).name) + " v", styleBtn.toNearestInt(), juce::Justification::centred);
 
         // 4 Drum Tracks (y+60 + t*28, h=24)
         static const char* kTrkNames[4] = { "KCK", "SNR", "CLP", "HAT" };
@@ -505,16 +523,20 @@ bool RhythmSeqModuleUi::handleMouseDownIfHandled(MainComponent& comp,
             return true;
 
         auto* cs = findProc<dsp::CircleSequencerNode>(comp, node.id);
-        const juce::Rectangle<float> dirBtn(box.getX() + 12.0f, box.getY() + 34.0f, 44.0f, 17.0f);
-        const juce::Rectangle<float> p1Btn(dirBtn.getRight() + 4.0f, box.getY() + 34.0f, 44.0f, 17.0f);
-        const juce::Rectangle<float> p2Btn(p1Btn.getRight() + 4.0f, box.getY() + 34.0f, 44.0f, 17.0f);
-        const juce::Rectangle<float> clrBtn(p2Btn.getRight() + 4.0f, box.getY() + 34.0f, 42.0f, 17.0f);
+        const int numRings = juce::jlimit(1, dsp::CircleSequencerNode::kMaxRings,
+                                          cs != nullptr ? cs->getActiveRings() : node.circleRingCount);
+
+        const juce::Rectangle<float> dirBtn(box.getX() + 12.0f, box.getY() + 34.0f, 40.0f, 17.0f);
+        const juce::Rectangle<float> p1Btn(dirBtn.getRight() + 4.0f, box.getY() + 34.0f, 40.0f, 17.0f);
+        const juce::Rectangle<float> p2Btn(p1Btn.getRight() + 4.0f, box.getY() + 34.0f, 40.0f, 17.0f);
+        const juce::Rectangle<float> clrBtn(p2Btn.getRight() + 4.0f, box.getY() + 34.0f, 36.0f, 17.0f);
+        const juce::Rectangle<float> subRingBtn(clrBtn.getRight() + 10.0f, box.getY() + 34.0f, 28.0f, 17.0f);
+        const juce::Rectangle<float> addRingBtn(subRingBtn.getRight() + 4.0f, box.getY() + 34.0f, 28.0f, 17.0f);
 
         if (dirBtn.contains(worldPt) && cs != nullptr)
         {
             cs->setDirectionMode((cs->getDirectionMode() + 1) % 3);
-            comp.repaint();
-            return true;
+            comp.repaint(); return true;
         }
         if (p1Btn.contains(worldPt) && cs != nullptr)
         {
@@ -534,12 +556,26 @@ bool RhythmSeqModuleUi::handleMouseDownIfHandled(MainComponent& comp,
         }
         if (clrBtn.contains(worldPt) && cs != nullptr)
         {
-            for (int r = 0; r < 4; ++r) cs->clearRing(r);
+            for (int r = 0; r < numRings; ++r) cs->clearRing(r);
             comp.pushUndoSnapshot(); comp.repaint(); return true;
+        }
+        if (subRingBtn.contains(worldPt) && cs != nullptr)
+        {
+            cs->removeRing();
+            node.circleRingCount = cs->getActiveRings();
+            node.size.y = std::max(294.0f, 62.0f + static_cast<float>(node.circleRingCount) * 48.0f + 10.0f);
+            comp.syncAudioRoutes(); comp.pushUndoSnapshot(); comp.repaint(); return true;
+        }
+        if (addRingBtn.contains(worldPt) && cs != nullptr)
+        {
+            cs->addRing();
+            node.circleRingCount = cs->getActiveRings();
+            node.size.y = std::max(294.0f, 62.0f + static_cast<float>(node.circleRingCount) * 48.0f + 10.0f);
+            comp.syncAudioRoutes(); comp.pushUndoSnapshot(); comp.repaint(); return true;
         }
 
         const float ctrlX = box.getX() + 216.0f;
-        for (int r = 0; r < 4; ++r)
+        for (int r = 0; r < numRings; ++r)
         {
             const float y0 = box.getY() + 54.0f + static_cast<float>(r) * 48.0f;
             const juce::Rectangle<float> muteB(ctrlX + 26.0f, y0 + 6.0f, 20.0f, 13.0f);
@@ -573,18 +609,24 @@ bool RhythmSeqModuleUi::handleMouseDownIfHandled(MainComponent& comp,
 
         // Click dots or circumference to add/toggle steps
         const juce::Point<float> c(box.getX() + 112.0f, box.getY() + 168.0f);
-        static const float radii[] = { 82.0f, 62.0f, 43.0f, 25.0f };
+        auto getRingRadius = [numRings](int r) -> float
+        {
+            if (numRings <= 1) return 68.0f;
+            const float maxR = 84.0f, minR = 20.0f;
+            return maxR - (static_cast<float>(r) / static_cast<float>(numRings - 1)) * (maxR - minR);
+        };
         if (cs != nullptr)
         {
-            for (int r = 0; r < 4; ++r)
+            for (int r = 0; r < numRings; ++r)
             {
+                const float rad = getRingRadius(r);
                 const int n = cs->getRingSteps(r);
                 for (int s = 0; s < n; ++s)
                 {
                     const float a = (static_cast<float>(s) / static_cast<float>(n)) * juce::MathConstants<float>::twoPi
                                   - juce::MathConstants<float>::halfPi;
-                    if (std::hypot(worldPt.x - (c.x + std::cos(a) * radii[r]),
-                                   worldPt.y - (c.y + std::sin(a) * radii[r])) <= 9.0f)
+                    if (std::hypot(worldPt.x - (c.x + std::cos(a) * rad),
+                                   worldPt.y - (c.y + std::sin(a) * rad)) <= 9.0f)
                     {
                         cs->toggleStep(r, s);
                         comp.pushUndoSnapshot(); comp.repaint(); return true;
@@ -592,9 +634,9 @@ bool RhythmSeqModuleUi::handleMouseDownIfHandled(MainComponent& comp,
                 }
             }
             const float dist = std::hypot(worldPt.x - c.x, worldPt.y - c.y);
-            for (int r = 0; r < 4; ++r)
+            for (int r = 0; r < numRings; ++r)
             {
-                if (std::abs(dist - radii[r]) <= 10.0f)
+                if (std::abs(dist - getRingRadius(r)) <= 10.0f)
                 {
                     const float rawA = std::atan2(worldPt.y - c.y, worldPt.x - c.x) + juce::MathConstants<float>::halfPi;
                     const float normA = std::fmod(rawA / juce::MathConstants<float>::twoPi + 1.0f, 1.0f);
@@ -613,12 +655,34 @@ bool RhythmSeqModuleUi::handleMouseDownIfHandled(MainComponent& comp,
             return true;
 
         auto* ds = findProc<dsp::DrumGridSequencerNode>(comp, node.id);
-        const juce::Rectangle<float> pageBtn(box.getX() + 12.0f, box.getY() + 34.0f, 64.0f, 18.0f);
-        const juce::Rectangle<float> fillBtn(pageBtn.getRight() + 5.0f, box.getY() + 34.0f, 54.0f, 18.0f);
-        const juce::Rectangle<float> laneBtn(fillBtn.getRight() + 5.0f, box.getY() + 34.0f, 68.0f, 18.0f);
-        const juce::Rectangle<float> eucBtn(laneBtn.getRight() + 5.0f, box.getY() + 34.0f, 56.0f, 18.0f);
-        const juce::Rectangle<float> clrBtn(eucBtn.getRight() + 5.0f, box.getY() + 34.0f, 44.0f, 18.0f);
+        const juce::Rectangle<float> pageBtn(box.getX() + 12.0f, box.getY() + 34.0f, 52.0f, 18.0f);
+        const juce::Rectangle<float> fillBtn(pageBtn.getRight() + 4.0f, box.getY() + 34.0f, 44.0f, 18.0f);
+        const juce::Rectangle<float> laneBtn(fillBtn.getRight() + 4.0f, box.getY() + 34.0f, 64.0f, 18.0f);
+        const juce::Rectangle<float> eucBtn(laneBtn.getRight() + 4.0f, box.getY() + 34.0f, 46.0f, 18.0f);
+        const juce::Rectangle<float> clrBtn(eucBtn.getRight() + 4.0f, box.getY() + 34.0f, 38.0f, 18.0f);
+        const juce::Rectangle<float> styleBtn(box.getRight() - 104.0f, box.getY() + 34.0f, 92.0f, 18.0f);
 
+        if (styleBtn.contains(worldPt))
+        {
+            const int curSt = ds != nullptr ? ds->getStyleIdx() : 0;
+            juce::PopupMenu menu;
+            for (int s = 0; s < dsp::styles::kNumStyles; ++s)
+                menu.addItem(s + 1, juce::String(dsp::styles::getStyleDef(s).name) + " (" + juce::String(juce::roundToInt(dsp::styles::getStyleDef(s).defaultBpm)) + " BPM)", true, s == curSt);
+            juce::Component::SafePointer<MainComponent> safeComp(&comp);
+            const juce::String targetId = node.id;
+            menu.showMenuAsync(juce::PopupMenu::Options(), [safeComp, targetId](int choice)
+            {
+                if (choice <= 0 || safeComp == nullptr) return;
+                const int nextSt = choice - 1;
+                for (const auto& gn : safeComp->audioEngine.getGraphNodesSnapshot())
+                    if (gn->id == targetId)
+                        if (auto* d = dynamic_cast<dsp::DrumGridSequencerNode*>(gn->processor.get()))
+                            d->applyStylePattern(nextSt, d->getVariation(), true);
+                safeComp->pushUndoSnapshot();
+                safeComp->repaint();
+            });
+            return true;
+        }
         if (pageBtn.contains(worldPt)) { node.drumPage = 1 - juce::jlimit(0, 1, node.drumPage); comp.repaint(); return true; }
         if (fillBtn.contains(worldPt))
         {

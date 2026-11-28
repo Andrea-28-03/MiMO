@@ -234,6 +234,7 @@ struct CanvasNode
     bool drumFillHeld = false;
     bool pianoScaleFold = false;
     int pianoChordStamp = 0;
+    int circleRingCount = 4;
 
     // Moduli B (15.1): Persistenza Plugin Esterni VST3 ("Plugin Bridge")
     juce::String vst3PluginId;
