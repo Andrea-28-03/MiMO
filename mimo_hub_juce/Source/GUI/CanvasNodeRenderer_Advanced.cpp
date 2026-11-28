@@ -770,14 +770,17 @@ void CanvasNodeRenderer_Advanced::paintBuddyBpmNode(juce::Graphics& g, MainCompo
             break;
         }
     }
-    const juce::Rectangle<float> playBtn(box.getX() + 98.0f, box.getY() + 118.0f, 52.0f, 20.0f);
-    const juce::Rectangle<float> tapBtn(playBtn.getRight() + 5.0f, box.getY() + 118.0f, 52.0f, 20.0f);
+    const juce::Rectangle<float> playBtn(box.getX() + 98.0f, box.getY() + 118.0f, 44.0f, 20.0f);
+    const juce::Rectangle<float> tapBtn(playBtn.getRight() + 4.0f, box.getY() + 118.0f, 44.0f, 20.0f);
+    const juce::Rectangle<float> rstBtn(tapBtn.getRight() + 4.0f, box.getY() + 118.0f, 44.0f, 20.0f);
     MiMOLookAndFeel::drawSketchBox(g, playBtn, seed + 13, isRun ? MiMOLookAndFeel::crayonMint : MiMOLookAndFeel::paperBg, isRun ? 0.55f : 0.70f);
     MiMOLookAndFeel::drawSketchBox(g, tapBtn, seed + 14, MiMOLookAndFeel::crayonOchre, 0.40f);
+    MiMOLookAndFeel::drawSketchBox(g, rstBtn, seed + 15, MiMOLookAndFeel::crayonCherry, 0.42f);
     g.setColour(MiMOLookAndFeel::fountainInk);
-    g.setFont(juce::Font(9.0f, juce::Font::bold));
+    g.setFont(juce::Font(8.5f, juce::Font::bold));
     g.drawText(isRun ? "RUN" : "PAUSE", playBtn.toNearestInt(), juce::Justification::centred);
     g.drawText("TAP", tapBtn.toNearestInt(), juce::Justification::centred);
+    g.drawText("RST", rstBtn.toNearestInt(), juce::Justification::centred);
 
     // 5. Etichette direzionali verso le prese sul bordo destro
     g.setFont(juce::Font(8.5f, juce::Font::bold));
@@ -894,8 +897,8 @@ void CanvasNodeRenderer_Advanced::paintBuddyStepsNode(juce::Graphics& g, MainCom
     g.setFont(juce::Font(14.0f, juce::Font::bold));
     g.drawText(">", rightArrow.toNearestInt(), juce::Justification::centred);
 
-    // 4. Barra indicatore a micropunti (fino a 16 pallini visivi)
-    const float dotRowY = box.getY() + 104.0f;
+    // 4. Barra indicatore a micropunti + 5 Preset rapidi (4 | 8 | 12 | 16 | 32)
+    const float dotRowY = box.getY() + 102.0f;
     const int dotsToShow = std::min(16, curSteps);
     const float dotSpacing = 8.0f;
     for (int b = 0; b < dotsToShow; ++b)
@@ -903,6 +906,17 @@ void CanvasNodeRenderer_Advanced::paintBuddyStepsNode(juce::Graphics& g, MainCom
         const float dotX = box.getX() + 104.0f + static_cast<float>(b) * dotSpacing;
         g.setColour((b % 4 == 0) ? MiMOLookAndFeel::crayonLilac : MiMOLookAndFeel::inkMuted.withAlpha(0.45f));
         g.fillEllipse(dotX - 2.5f, dotRowY - 2.5f, 5.0f, 5.0f);
+    }
+
+    static constexpr int kStepPresets[5] = { 4, 8, 12, 16, 32 };
+    for (int i = 0; i < 5; ++i)
+    {
+        const juce::Rectangle<float> pb(box.getX() + 98.0f + static_cast<float>(i) * 29.0f, box.getY() + 118.0f, 26.0f, 20.0f);
+        const bool sel = (curSteps == kStepPresets[i]);
+        MiMOLookAndFeel::drawSketchBox(g, pb, seed + 30 + i, sel ? MiMOLookAndFeel::crayonLilac : MiMOLookAndFeel::paperBg, sel ? 0.80f : 0.45f);
+        g.setColour(sel ? juce::Colours::black : MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(8.5f, juce::Font::bold));
+        g.drawText(juce::String(kStepPresets[i]), pb.toNearestInt(), juce::Justification::centred);
     }
 
     // 5. Etichette direzionali verso le prese sul bordo destro
@@ -988,7 +1002,24 @@ void CanvasNodeRenderer_Advanced::paintBuddyChordNode(juce::Graphics& g, MainCom
     g.setFont(juce::Font(14.0f, juce::Font::bold));
     g.drawText(">", rightArrow.toNearestInt(), juce::Justification::centred);
 
-    // 4. Etichetta direzionale verso il pin quadrato verde sul bordo destro
+    // 4. Tastiera Mini 12 Note evidenzia l'accordo corrente
+    static constexpr int cInts[8][4] = {
+        { 0, 4, 7, 12 }, { 0, 3, 7, 12 }, { 0, 4, 7, 10 }, { 0, 4, 7, 11 },
+        { 0, 3, 7, 10 }, { 0, 5, 7, 12 }, { 0, 3, 6, 9  }, { 0, 4, 8, 12 }
+    };
+    static constexpr bool kSharp[12] = { false, true, false, true, false, false, true, false, true, false, true, false };
+    const float kw = 142.0f / 12.0f;
+    for (int pc = 0; pc < 12; ++pc)
+    {
+        bool active = false;
+        for (int iv : cInts[curType]) if (((curRoot + iv) % 12) == pc) active = true;
+        const juce::Rectangle<float> kr(box.getX() + 98.0f + static_cast<float>(pc) * kw + 0.5f,
+                                        box.getY() + 100.0f, kw - 1.0f, kSharp[pc] ? 26.0f : 38.0f);
+        g.setColour(active ? chordGreen : (kSharp[pc] ? juce::Colour(0xFF141821) : juce::Colour(0xFF282E3A)));
+        g.fillRoundedRectangle(kr, 2.0f);
+    }
+
+    // 5. Etichetta direzionale verso il pin quadrato verde sul bordo destro
     g.setFont(juce::Font(9.0f, juce::Font::bold));
     g.setColour(chordGreen);
     g.drawText("SYNC ACCORDO >", static_cast<int>(box.getRight() - 104), static_cast<int>(box.getY() + 63), 94, 14, juce::Justification::centredRight);
@@ -1029,8 +1060,7 @@ void CanvasNodeRenderer_Advanced::paintBuddyMathNode(juce::Graphics& g, MainComp
         else if (p.key == "b") curValB = p.value;
     }
 
-    auto opEnum = static_cast<dsp::BuddyMathNode::Operation>(curOp);
-    const juce::String opName = dsp::BuddyMathNode::getOperationName(opEnum);
+    const juce::String opName = dsp::BuddyMathNode::getOperationName(curOp);
 
     // 2. Tendina Operazione centrata in alto (x:28, y:44, w:145, h:28)
     const juce::Rectangle<float> opDropdown(box.getX() + 28.0f, box.getY() + 44.0f, 145.0f, 28.0f);

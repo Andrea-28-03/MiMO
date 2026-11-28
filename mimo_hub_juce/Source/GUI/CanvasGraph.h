@@ -58,7 +58,8 @@ enum class DragMode
     LassoSelection,
     MoveGroup,
     ResizeGroup,
-    ResizePhraseNode
+    ResizePhraseNode,
+    InteractModule
 };
 
 // =============================================================================
@@ -229,6 +230,10 @@ struct CanvasNode
     int seqViewMode = 0;
     int seqOctaveOffset = 1;
     int seqSelectedTrack = 0;
+    int drumPage = 0;
+    bool drumFillHeld = false;
+    bool pianoScaleFold = false;
+    int pianoChordStamp = 0;
 
     // Moduli B (15.1): Persistenza Plugin Esterni VST3 ("Plugin Bridge")
     juce::String vst3PluginId;

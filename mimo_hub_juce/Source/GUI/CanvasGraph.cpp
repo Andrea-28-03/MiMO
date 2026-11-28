@@ -3,6 +3,7 @@
 #include "CanvasStage14Modules.h"
 #include "../Audio/Modules/Instruments/CT200SoundBank.h"
 #include "../Audio/Modules/Instruments/MiMOSoundBank.h"
+#include "../Audio/Modules/Utilities/BuddyMathNode.h"
 
 namespace mimo
 {
@@ -95,6 +96,8 @@ float CanvasGeometry::getNodeCalculatedHeight(const CanvasNode& node)
         return 193.0f;
     if (node.id.startsWith("buddy-invert"))
         return 160.0f;
+    if (node.id.startsWith("buddy-vocal-sketch"))
+        return 296.0f;
     if (node.type == NodeType::SongMixer || node.id.startsWith("node-song-mixer") || node.id.startsWith("song-mixer"))
         return 496.0f;
     if (node.id.startsWith("node-submaster"))
@@ -276,16 +279,22 @@ std::vector<KnobHit> CanvasGeometry::collectCanvasKnobs(const std::vector<Canvas
                                  { node.pos.x + 12.0f, node.pos.y + 44.0f, 78.0f, 102.0f } });
                 continue;
             }
-            if (node.id.startsWithIgnoreCase("buddy-math"))
+            if (node.id.startsWithIgnoreCase("buddy-math") || node.id.startsWithIgnoreCase("buddy-invert"))
             {
-                // Manopola Operando B (se non collegato a jack mod:b)
-                list.push_back({ node.id, "direct", "b",
-                                 { node.pos.x + 62.0f, node.pos.y + 91.0f, 78.0f, 102.0f } });
+                // Buddy Math usa slider inline Blender-style che spariscono quando il pin ha un cavo
                 continue;
             }
-            if (node.id.startsWithIgnoreCase("buddy-invert"))
+            if (node.id.startsWithIgnoreCase("buddy-number"))
             {
-                continue; // Nessun knob rotativo, solo switch / click su display
+                list.push_back({ node.id, "direct", "val",
+                                 { node.pos.x + 14.0f, node.pos.y + 52.0f, 84.0f, 96.0f } });
+                continue;
+            }
+            if (node.id.startsWithIgnoreCase("util-trig-router"))
+            {
+                list.push_back({ node.id, "direct", "prob",
+                                 { node.pos.x + 16.0f, node.pos.y + 122.0f, 80.0f, 84.0f } });
+                continue;
             }
             if (CanvasStage14Modules::collectKnobs(node, list))
                 continue;
@@ -314,24 +323,41 @@ std::vector<KnobHit> CanvasGeometry::collectCanvasKnobs(const std::vector<Canvas
             const int count = static_cast<int>(node.directParams.size());
             const bool isFullDrumKit = (node.id.startsWithIgnoreCase("ins-drum") || (node.id.containsIgnoreCase("drum") && !node.id.startsWithIgnoreCase("drum-voice-")));
             const bool isLooper = node.id.containsIgnoreCase("looper");
-            const bool isSeq = node.id.containsIgnoreCase("sequencer");
+            const bool isGenerative = node.id.containsIgnoreCase("grids") || node.id.containsIgnoreCase("marbles")
+                                   || node.id.containsIgnoreCase("stochas") || node.id.containsIgnoreCase("parsimonious");
+            const bool isEuclidean = node.id.startsWithIgnoreCase("buddy-euclidean");
+            const bool isArp = node.id.containsIgnoreCase("arpeggiat");
+            const bool isScale = node.id.containsIgnoreCase("scale") || node.id.containsIgnoreCase("quantiz");
+            const bool isSeq = node.id.containsIgnoreCase("sequencer") && !isGenerative;
             const bool isLfo = (node.id.containsIgnoreCase("lfo") || node.id.containsIgnoreCase("mod_lfo"));
             const bool isCtTone = CanvasGraphHelper::supportsCt200ToneSelector(node);
             const bool isVst3Inst = CanvasGraphHelper::isVst3NodeId(node.id);
             const bool isLuaInst = CanvasGraphHelper::isLuaScriptNodeId(node.id);
-            const float marginL = isFullDrumKit ? 60.0f : (isLfo ? 16.0f : ((isCtTone || isVst3Inst || isLuaInst) ? 42.0f : 36.0f));
-            const float marginR = isLfo ? 16.0f : 18.0f;
+            const float marginL = isFullDrumKit ? 60.0f
+                                : (isGenerative ? 14.0f
+                                : ((isEuclidean || isArp || isScale || isLfo) ? 16.0f
+                                : ((isCtTone || isVst3Inst || isLuaInst) ? 42.0f : 36.0f)));
+            const float marginR = (isLfo || isGenerative || isEuclidean || isArp || isScale) ? 14.0f : 18.0f;
             const float availW = node.size.x - marginL - marginR;
             const float slotW = availW / static_cast<float>(count);
             const float ky = isFullDrumKit
                 ? (node.isDrumAdvanced ? (node.pos.y + 92.0f) : (node.pos.y + 72.0f))
-                : (isLooper ? (node.pos.y + 148.0f) : (isSeq ? (node.pos.y + 120.0f) : (isLfo ? (node.pos.y + 56.0f) : ((isCtTone || isVst3Inst) ? (node.pos.y + 88.0f) : (isLuaInst ? (node.pos.y + 84.0f) : (node.pos.y + 66.0f))))));
+                : (isLooper ? (node.pos.y + 148.0f)
+                : (isGenerative ? (node.pos.y + 162.0f)
+                : (isEuclidean ? (node.pos.y + 140.0f)
+                : (isScale ? (node.pos.y + 144.0f)
+                : (isArp ? (node.pos.y + 150.0f)
+                : (isSeq ? (node.pos.y + 158.0f)
+                : (isLfo ? (node.pos.y + 56.0f)
+                : ((isCtTone || isVst3Inst) ? (node.pos.y + 88.0f)
+                : (isLuaInst ? (node.pos.y + 84.0f) : (node.pos.y + 66.0f))))))))));
+            const float kh = (isGenerative || isEuclidean || isArp || isScale || isSeq) ? 78.0f : 84.0f;
             for (int i = 0; i < count; ++i)
             {
                 const float kx = node.pos.x + marginL + static_cast<float>(i) * slotW;
                 list.push_back({ node.id, "direct",
                                  node.directParams[static_cast<size_t>(i)].key,
-                                 { kx, ky, slotW, 84.0f } });
+                                 { kx, ky, slotW, kh } });
             }
         }
         else if (node.type == NodeType::MasterOut && !node.directParams.empty())
@@ -402,11 +428,11 @@ bool CanvasGeometry::arePinsCompatible(const PinHit& pinA, const PinHit& pinB)
     if (outShape == MiMOLookAndFeel::PinShapeType::TriggerDiamond)
         return outId.startsWith("trigger:") && inId.startsWith("trigger:");
 
-    // 6. CV / MODULAZIONE (Triangolo): uscite CV <-> ingressi param:* o mod:in
+    // 6. CV / MODULAZIONE (Triangolo): uscite CV <-> ingressi param:* o mod:* o cv:*
     if (outShape == MiMOLookAndFeel::PinShapeType::ModulationTri)
     {
         const bool outIsCv = outPin.isMod || outId.startsWith("mod:") || outId.startsWith("cv:");
-        const bool inIsCv  = inId.startsWith("param:") || inId == "mod:in";
+        const bool inIsCv  = inPin.isMod || inId.startsWith("param:") || inId.startsWith("mod:") || inId.startsWith("cv:");
         return outIsCv && inIsCv;
     }
 
@@ -753,6 +779,7 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
             const bool isBuddyChord = node.id.startsWithIgnoreCase("buddy-chord");
             const bool isBuddyMath = node.id.startsWithIgnoreCase("buddy-math");
             const bool isBuddyInvert = node.id.startsWithIgnoreCase("buddy-invert");
+            const bool isBuddyNumber = node.id.startsWithIgnoreCase("buddy-number");
             const juce::Colour chordGreen(0xFF34A853);
 
             if (CanvasGraphHelper::isVisualNodeId(node.id))
@@ -816,16 +843,33 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
             }
             else if (isBuddyMath)
             {
-                // Ingressi: Operando A (Triangolo CV) e Operando B (Triangolo CV)
+                int curOp = 0;
+                for (const auto& p : node.directParams)
+                    if (p.key == "op") { curOp = juce::jlimit(0, 15, juce::roundToInt(p.value)); break; }
+                const int arity = dsp::BuddyMathNode::getInputArity(curOp);
                 pins.push_back({ node.id, "mod:a", false, true, MiMOLookAndFeel::crayonCyan,
-                                 { node.pos.x, node.pos.y + 60.0f }, { -1.0f, 0.0f },
+                                 { node.pos.x, node.pos.y + 104.0f }, { -1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::ModulationTri });
-                pins.push_back({ node.id, "mod:b", false, true, MiMOLookAndFeel::crayonSage,
-                                 { node.pos.x, node.pos.y + 124.0f }, { -1.0f, 0.0f },
-                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
-                // Uscita: Risultato CV
+                if (arity >= 2)
+                {
+                    pins.push_back({ node.id, "mod:b", false, true, MiMOLookAndFeel::crayonSage,
+                                     { node.pos.x, node.pos.y + 134.0f }, { -1.0f, 0.0f },
+                                     MiMOLookAndFeel::PinShapeType::ModulationTri });
+                }
+                if (arity >= 3)
+                {
+                    pins.push_back({ node.id, "mod:c", false, true, MiMOLookAndFeel::crayonPeach,
+                                     { node.pos.x, node.pos.y + 164.0f }, { -1.0f, 0.0f },
+                                     MiMOLookAndFeel::PinShapeType::ModulationTri });
+                }
                 pins.push_back({ node.id, "mod:out", true, true, MiMOLookAndFeel::crayonCyan,
-                                 { node.pos.x + node.size.x, node.pos.y + 88.0f }, { 1.0f, 0.0f },
+                                 { node.pos.x + node.size.x, node.pos.y + 50.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
+            }
+            else if (isBuddyNumber)
+            {
+                pins.push_back({ node.id, "mod:out", true, true, MiMOLookAndFeel::crayonOchre,
+                                 { node.pos.x + node.size.x, node.pos.y + 72.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::ModulationTri });
             }
             else if (isBuddyInvert)
@@ -853,6 +897,30 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
                 pins.push_back({ node.id, "trigger:out", true, false, juce::Colour(0xFFFF7A18),
                                  { node.pos.x + node.size.x, node.pos.y + 66.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+            }
+            else if (node.id.startsWithIgnoreCase("buddy-vocal-sketch"))
+            {
+                pins.push_back({ node.id, "audio:in", false, false, MiMOLookAndFeel::fountainInk,
+                                 { node.pos.x, node.pos.y + 66.0f }, { -1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::AudioCircle });
+                pins.push_back({ node.id, "sync:bpm", false, false, MiMOLookAndFeel::crayonOchre,
+                                 { node.pos.x, node.pos.y + 106.0f }, { -1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::SyncSquare });
+                pins.push_back({ node.id, "midi:out", true, false, MiMOLookAndFeel::crayonLilac,
+                                 { node.pos.x + node.size.x, node.pos.y + 52.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::MidiPentagon });
+                pins.push_back({ node.id, "trigger:kick", true, false, juce::Colour(0xFFFF7A18),
+                                 { node.pos.x + node.size.x, node.pos.y + 84.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                pins.push_back({ node.id, "trigger:snare", true, false, juce::Colour(0xFFFF7A18),
+                                 { node.pos.x + node.size.x, node.pos.y + 114.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                pins.push_back({ node.id, "trigger:hat", true, false, juce::Colour(0xFFFF7A18),
+                                 { node.pos.x + node.size.x, node.pos.y + 144.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                pins.push_back({ node.id, "sync:chord", true, false, juce::Colour(0xFF34A853),
+                                 { node.pos.x + node.size.x, node.pos.y + 176.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::SyncSquare });
             }
             else if (node.id.startsWithIgnoreCase("util-trig-router"))
             {
@@ -1030,7 +1098,7 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
                 for (int t = 0; t < 4; ++t)
                 {
                     pins.push_back({ node.id, trkPinIds[t], true, false, juce::Colour(0xFFFF7A18),
-                                     { node.pos.x + node.size.x, node.pos.y + 60.0f + static_cast<float>(t) * 29.0f },
+                                     { node.pos.x + node.size.x, node.pos.y + 72.0f + static_cast<float>(t) * 28.0f },
                                      { 1.0f, 0.0f }, MiMOLookAndFeel::PinShapeType::TriggerDiamond });
                 }
             }
@@ -1077,16 +1145,16 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
                                  { node.pos.x, node.pos.y + 28.0f }, { -1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::TriggerDiamond });
                 pins.push_back({ node.id, "midi:out", true, false, MiMOLookAndFeel::crayonLilac,
-                                 { node.pos.x + node.size.x, node.pos.y + 34.0f }, { 1.0f, 0.0f },
+                                 { node.pos.x + node.size.x, node.pos.y + 62.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::MidiPentagon });
                 pins.push_back({ node.id, "trigger:out", true, false, juce::Colour(0xFFFF7A18),
-                                 { node.pos.x + node.size.x, node.pos.y + 68.0f }, { 1.0f, 0.0f },
+                                 { node.pos.x + node.size.x, node.pos.y + 98.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::TriggerDiamond });
                 pins.push_back({ node.id, "cv:pitch", true, true, MiMOLookAndFeel::crayonCyan,
-                                 { node.pos.x + node.size.x, node.pos.y + 102.0f }, { 1.0f, 0.0f },
+                                 { node.pos.x + node.size.x, node.pos.y + 134.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::ModulationTri });
                 pins.push_back({ node.id, "mod:gate", true, true, MiMOLookAndFeel::crayonSage,
-                                 { node.pos.x + node.size.x, node.pos.y + 136.0f }, { 1.0f, 0.0f },
+                                 { node.pos.x + node.size.x, node.pos.y + 170.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::ModulationTri });
             }
             else if (isSeq || isArp)
@@ -1124,6 +1192,15 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
                 pins.push_back({ node.id, isSeq ? "cv:pitch" : "mod:out", true, true, node.crayonColour,
                                  { node.pos.x + node.size.x, node.pos.y + 88.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::ModulationTri });
+                if (isSeq)
+                {
+                    pins.push_back({ node.id, "mod:vel", true, true, MiMOLookAndFeel::crayonPeach,
+                                     { node.pos.x + node.size.x, node.pos.y + 118.0f }, { 1.0f, 0.0f },
+                                     MiMOLookAndFeel::PinShapeType::ModulationTri });
+                    pins.push_back({ node.id, "mod:gate", true, true, MiMOLookAndFeel::crayonSage,
+                                     { node.pos.x + node.size.x, node.pos.y + 148.0f }, { 1.0f, 0.0f },
+                                     MiMOLookAndFeel::PinShapeType::ModulationTri });
+                }
             }
             else if (isChord)
             {
@@ -1838,15 +1915,18 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
     {
         node.type = NodeType::InstrumentNode;
         node.label = item.name;
-        node.subtitle = "Math & CV Processor";
+        node.subtitle = "Blender CV Math";
         node.pos = worldPos;
         node.targetPos = worldPos;
-        node.size = { 200.0f, 193.0f };
+        node.size = { 216.0f, 168.0f };
         node.crayonColour = item.colour;
         node.hasInstrument = false;
         node.directParams = {
-            { "op", "MODO", 0.0f, 9.0f, 0.0f, 0.0f, "", false },
-            { "b",  "VAL B", 0.0f, 1.0f, 1.0f, 1.0f, "", true }
+            { "op",    "MODO",  0.0f, 15.0f, 0.0f, 0.0f, "", false },
+            { "a",     "VAL A", 0.0f, 1.0f,  0.5f, 0.5f, "", true },
+            { "b",     "VAL B", 0.0f, 1.0f,  0.5f, 0.5f, "", true },
+            { "c",     "VAL C", 0.0f, 1.0f,  0.0f, 0.0f, "", true },
+            { "clamp", "CLAMP", 0.0f, 1.0f,  1.0f, 1.0f, "", false }
         };
         return node;
     }
@@ -1862,6 +1942,21 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
         node.hasInstrument = false;
         node.directParams = {
             { "mode", "MODO", 0.0f, 1.0f, 0.0f, 0.0f, "", false }
+        };
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("buddy-number"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name;
+        node.subtitle = "Macro & Value CV Hub";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 248.0f, 162.0f };
+        node.crayonColour = item.colour;
+        node.hasInstrument = false;
+        node.directParams = {
+            { "val", "MACRO", 0.0f, 1.0f, 0.5f, 0.5f, "", true }
         };
         return node;
     }
@@ -1920,10 +2015,10 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
     {
         node.type = NodeType::InstrumentNode;
         node.label = item.name;
-        node.subtitle = "4 Anelli Poliritmici";
+        node.subtitle = "4 Anelli Poliritmici Pro";
         node.pos = worldPos;
         node.targetPos = worldPos;
-        node.size = { 320.0f, 285.0f };
+        node.size = { 368.0f, 294.0f };
         node.crayonColour = item.colour;
         node.hasInstrument = false;
         return node;
@@ -1935,7 +2030,7 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
         node.subtitle = "Poliritmia 4 Tracce Pro";
         node.pos = worldPos;
         node.targetPos = worldPos;
-        node.size = { 360.0f, 218.0f };
+        node.size = { 430.0f, 268.0f };
         node.crayonColour = item.colour;
         node.hasInstrument = false;
         return node;
@@ -1944,10 +2039,10 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
     {
         node.type = NodeType::InstrumentNode;
         node.label = item.name;
-        node.subtitle = "Piano Roll Melodico";
+        node.subtitle = "Piano Roll Studio";
         node.pos = worldPos;
         node.targetPos = worldPos;
-        node.size = { 360.0f, 230.0f };
+        node.size = { 430.0f, 276.0f };
         node.crayonColour = item.colour;
         node.hasInstrument = false;
         return node;
@@ -1959,7 +2054,7 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
         node.subtitle = "Generatore Euclideo";
         node.pos = worldPos;
         node.targetPos = worldPos;
-        node.size = { 300.0f, 224.0f };
+        node.size = { 320.0f, 228.0f };
         node.crayonColour = item.colour;
         node.hasInstrument = false;
         node.directParams = {
@@ -1969,14 +2064,26 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
         };
         return node;
     }
+    if (item.id.startsWithIgnoreCase("buddy-vocal-sketch"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name;
+        node.subtitle = "Canticchia & Esplodi Canzone";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 330.0f, 296.0f };
+        node.crayonColour = item.colour;
+        node.hasInstrument = false;
+        return node;
+    }
     if (item.id.startsWithIgnoreCase("util-trig-router"))
     {
         node.type = NodeType::InstrumentNode;
         node.label = item.name;
-        node.subtitle = "Smistatore Trigger";
+        node.subtitle = "Smistatore & Bernoulli";
         node.pos = worldPos;
         node.targetPos = worldPos;
-        node.size = { 280.0f, 216.0f };
+        node.size = { 290.0f, 216.0f };
         node.crayonColour = item.colour;
         node.hasInstrument = false;
         node.directParams = {
@@ -2158,7 +2265,7 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
     {
         node.label = item.name;
         node.subtitle = "Topographic Drummer (Mutable)";
-        node.size = { 390.0f, 215.0f };
+        node.size = { 410.0f, 256.0f };
         node.directParams = {
             { "vol",     "Volume",  0.0f, 1.5f, 1.0f, 1.0f, "",      true },
             { "bpm",     "BPM",     40.0f, 240.0f, 120.0f, 120.0f, "", true },
@@ -2174,7 +2281,7 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
     {
         node.label = item.name;
         node.subtitle = "Melodic Companion (Mutable)";
-        node.size = { 390.0f, 215.0f };
+        node.size = { 410.0f, 256.0f };
         node.directParams = {
             { "vol",    "Volume",  0.0f, 1.5f, 1.0f, 1.0f, "",      true },
             { "bpm",    "BPM",     40.0f, 240.0f, 120.0f, 120.0f, "", true },
@@ -2190,7 +2297,7 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
     {
         node.label = item.name;
         node.subtitle = "Polyrhythmic Sequencer (Surge)";
-        node.size = { 355.0f, 215.0f };
+        node.size = { 410.0f, 256.0f };
         node.directParams = {
             { "vol",    "Volume",  0.0f, 1.5f, 1.0f, 1.0f, "",      true },
             { "bpm",    "BPM",     40.0f, 240.0f, 120.0f, 120.0f, "", true },
@@ -2205,7 +2312,7 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
     {
         node.label = item.name;
         node.subtitle = "Voice-Leading Harmonies (NeoRiem)";
-        node.size = { 330.0f, 205.0f };
+        node.size = { 410.0f, 256.0f };
         node.directParams = {
             { "vol",    "Volume",  0.0f, 1.5f, 1.0f, 1.0f, "",      true },
             { "bpm",    "BPM",     40.0f, 240.0f, 120.0f, 120.0f, "", true },
@@ -2277,6 +2384,7 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
     }
     else if (item.id.containsIgnoreCase("scale") || item.id.containsIgnoreCase("quantiz"))
     {
+        node.size = { 320.0f, 234.0f };
         node.directParams = {
             { "scale",   "Scala",   0.0f, 6.0f, 0.0f, 0.0f, "",   true },
             { "root",    "Tonica",  0.0f, 11.0f, 0.0f, 0.0f, "",  true },
@@ -2294,7 +2402,7 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
     }
     else if (item.id.containsIgnoreCase("sequencer"))
     {
-        node.size = { 330.0f, 215.0f };
+        node.size = { 390.0f, 248.0f };
         node.directParams = {
             { "bpm",   "BPM",   40.0f, 240.0f, 120.0f, 120.0f, "",  true },
             { "steps", "Passi", 8.0f, 16.0f, 16.0f, 16.0f, "",     true },
@@ -2304,9 +2412,10 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
     }
     else if (item.id.containsIgnoreCase("arpeggiat"))
     {
+        node.size = { 370.0f, 236.0f };
         node.directParams = {
             { "bpm",     "Rate BPM", 40.0f, 240.0f, 120.0f, 120.0f, "", true },
-            { "mode",    "Modo Arp", 0.0f, 3.0f, 0.0f, 0.0f, "",        true },
+            { "mode",    "Modo Arp", 0.0f, 5.0f, 0.0f, 0.0f, "",        true },
             { "octaves", "Ottave",   1.0f, 3.0f, 2.0f, 2.0f, "",        true }
         };
     }

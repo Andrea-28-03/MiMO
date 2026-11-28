@@ -3,6 +3,7 @@
 #include "RhythmSeqModuleUi.h"
 #include "CanvasContextMenu.h"
 #include "CanvasStage14Modules.h"
+#include "VocalSketchModuleUi.h"
 #include "SamplerModuleUi.h"
 #include "SamplerRackUi.h"
 #include "LibraryDeckUi.h"
@@ -1041,6 +1042,8 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                 }
                 if (CanvasStage14Modules::handleMouseDownIfHandled(comp, *it, box, worldPt, e))
                     return;
+                if (VocalSketchModuleUi::handleMouseDownIfHandled(comp, *it, worldPt))
+                    return;
                 if (SamplerModuleUi::isSingleSamplerId(it->id) && SamplerModuleUi::handleMouseDown(comp, *it, worldPt))
                     return;
                 if (SamplerModuleUi::isFolderSamplerId(it->id) && SamplerModuleUi::handleFolderMouseDown(comp, *it, worldPt))
@@ -1128,8 +1131,9 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                         comp.editingBpmText = juce::String(juce::roundToInt(curBpm));
                         comp.repaint(); return;
                     }
-                    const juce::Rectangle<float> playBtn(box.getX() + 98.0f, box.getY() + 118.0f, 52.0f, 20.0f);
-                    const juce::Rectangle<float> tapBtn(playBtn.getRight() + 5.0f, box.getY() + 118.0f, 52.0f, 20.0f);
+                    const juce::Rectangle<float> playBtn(box.getX() + 98.0f, box.getY() + 118.0f, 44.0f, 20.0f);
+                    const juce::Rectangle<float> tapBtn(playBtn.getRight() + 4.0f, box.getY() + 118.0f, 44.0f, 20.0f);
+                    const juce::Rectangle<float> rstBtn(tapBtn.getRight() + 4.0f, box.getY() + 118.0f, 44.0f, 20.0f);
                     if (playBtn.contains(worldPt))
                     {
                         for (const auto& gn : comp.audioEngine.getGraphNodesSnapshot())
@@ -1152,6 +1156,23 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                         comp.audioEngine.setNodeBpm(it->id, tapped);
                         comp.repaint(); return;
                     }
+                    if (rstBtn.contains(worldPt))
+                    {
+                        const auto snap = comp.audioEngine.getGraphNodesSnapshot();
+                        for (const auto& gn : snap)
+                            if (gn->id == it->id && gn->processor != nullptr)
+                                gn->processor->rewindTransport();
+                        for (const auto& c : comp.cables)
+                        {
+                            if (c.sourceNodeId == it->id)
+                            {
+                                for (const auto& gn : snap)
+                                    if (gn->id == c.targetNodeId && gn->processor != nullptr)
+                                        gn->processor->rewindTransport();
+                            }
+                        }
+                        comp.repaint(); return;
+                    }
                 }
 
                 const bool isBuddySteps = it->id.startsWithIgnoreCase("buddy-steps");
@@ -1162,69 +1183,63 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                         comp.deleteNode(it->id);
                         return;
                     }
-                    const juce::Rectangle<float> leftArrow(box.getX() + 94.0f, box.getY() + 52.0f, 22.0f, 36.0f);
-                    const juce::Rectangle<float> lcdScreen(box.getX() + 120.0f, box.getY() + 52.0f, 60.0f, 36.0f);
-                    const juce::Rectangle<float> rightArrow(box.getX() + 184.0f, box.getY() + 52.0f, 22.0f, 36.0f);
+                    const juce::Rectangle<float> leftArrow(box.getX() + 98.0f, box.getY() + 50.0f, 26.0f, 40.0f);
+                    const juce::Rectangle<float> lcdScreen(box.getX() + 128.0f, box.getY() + 50.0f, 82.0f, 40.0f);
+                    const juce::Rectangle<float> rightArrow(box.getX() + 214.0f, box.getY() + 50.0f, 26.0f, 40.0f);
                     int curSteps = 16;
                     for (const auto& p : it->directParams) if (p.key == "steps") { curSteps = juce::roundToInt(p.value); break; }
 
-                    if (leftArrow.contains(worldPt))
+                    auto applyStepsAndSync = [&](int newSteps)
                     {
                         comp.editingStepsNodeId.clear();
-                        const int delta = e.mods.isShiftDown() ? -4 : -1;
-                        const int newSteps = juce::jlimit(1, 64, curSteps + delta);
-                        for (auto& p : it->directParams) if (p.key == "steps") p.value = static_cast<float>(newSteps);
-                        comp.audioEngine.setNodeSteps(it->id, newSteps);
+                        const int clamped = juce::jlimit(1, 64, newSteps);
+                        for (auto& p : it->directParams) if (p.key == "steps") p.value = static_cast<float>(clamped);
+                        comp.audioEngine.setNodeSteps(it->id, clamped);
                         for (const auto& c : comp.cables)
                         {
                             if (c.sourceNodeId == it->id && (c.sourcePinId == "sync:steps" || c.sourcePinId.startsWith("sync:step")))
                             {
-                                comp.audioEngine.setNodeSteps(c.targetNodeId, newSteps);
+                                comp.audioEngine.setNodeSteps(c.targetNodeId, clamped);
                                 for (auto& tn : comp.nodes)
                                 {
                                     if (tn.id == c.targetNodeId)
                                     {
-                                        for (auto& tp : tn.directParams) if (tp.key == "steps") tp.value = static_cast<float>(newSteps);
-                                        for (auto& tb : tn.innerBlocks) for (auto& tp : tb.params) if (tp.key == "steps") tp.value = static_cast<float>(newSteps);
-                                        CanvasGraphHelper::syncSequencerNodeWidthForSteps(tn, newSteps);
+                                        for (auto& tp : tn.directParams) if (tp.key == "steps") tp.value = static_cast<float>(clamped);
+                                        for (auto& tb : tn.innerBlocks) for (auto& tp : tb.params) if (tp.key == "steps") tp.value = static_cast<float>(clamped);
+                                        CanvasGraphHelper::syncSequencerNodeWidthForSteps(tn, clamped);
                                         break;
                                     }
                                 }
                             }
                         }
-                        comp.pushUndoSnapshot(); comp.repaint(); return;
+                        comp.pushUndoSnapshot(); comp.repaint();
+                    };
+
+                    if (leftArrow.contains(worldPt))
+                    {
+                        applyStepsAndSync(curSteps + (e.mods.isShiftDown() ? -4 : -1));
+                        return;
                     }
                     if (rightArrow.contains(worldPt))
                     {
-                        comp.editingStepsNodeId.clear();
-                        const int delta = e.mods.isShiftDown() ? 4 : 1;
-                        const int newSteps = juce::jlimit(1, 64, curSteps + delta);
-                        for (auto& p : it->directParams) if (p.key == "steps") p.value = static_cast<float>(newSteps);
-                        comp.audioEngine.setNodeSteps(it->id, newSteps);
-                        for (const auto& c : comp.cables)
-                        {
-                            if (c.sourceNodeId == it->id && (c.sourcePinId == "sync:steps" || c.sourcePinId.startsWith("sync:step")))
-                            {
-                                comp.audioEngine.setNodeSteps(c.targetNodeId, newSteps);
-                                for (auto& tn : comp.nodes)
-                                {
-                                    if (tn.id == c.targetNodeId)
-                                    {
-                                        for (auto& tp : tn.directParams) if (tp.key == "steps") tp.value = static_cast<float>(newSteps);
-                                        for (auto& tb : tn.innerBlocks) for (auto& tp : tb.params) if (tp.key == "steps") tp.value = static_cast<float>(newSteps);
-                                        CanvasGraphHelper::syncSequencerNodeWidthForSteps(tn, newSteps);
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                        comp.pushUndoSnapshot(); comp.repaint(); return;
+                        applyStepsAndSync(curSteps + (e.mods.isShiftDown() ? 4 : 1));
+                        return;
                     }
                     if (lcdScreen.contains(worldPt))
                     {
                         comp.editingStepsNodeId = it->id;
                         comp.editingStepsText = juce::String(curSteps);
                         comp.repaint(); return;
+                    }
+                    static constexpr int kStepPresets[5] = { 4, 8, 12, 16, 32 };
+                    for (int i = 0; i < 5; ++i)
+                    {
+                        const juce::Rectangle<float> pb(box.getX() + 98.0f + static_cast<float>(i) * 29.0f, box.getY() + 118.0f, 26.0f, 20.0f);
+                        if (pb.contains(worldPt))
+                        {
+                            applyStepsAndSync(kStepPresets[i]);
+                            return;
+                        }
                     }
                 }
 

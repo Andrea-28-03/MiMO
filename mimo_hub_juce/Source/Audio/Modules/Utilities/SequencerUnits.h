@@ -36,6 +36,7 @@ public:
             stepActive[i].store(true);
             stepProb[i].store(1.0f);
             stepVel[i].store(0.90f);
+            stepSlide[i].store(false);
         }
     }
 
@@ -59,13 +60,47 @@ public:
             gateActive.store(active);
             if (active)
             {
-                currentPitchCv.store(stepPitch[0].load());
+                currentPitchCv.store(quantizeStepPitch(stepPitch[0].load()));
                 stepTriggered.store(true);
             }
             return;
         }
         samplesElapsed = 0.0;
         advanceStep();
+    }
+
+    float quantizeStepPitch(float rawNorm) const noexcept
+    {
+        const float rootShiftNorm = static_cast<float>(chordRoot.load(std::memory_order_acquire) % 12) / 48.0f;
+        if (!quantizeToChord.load())
+            return juce::jlimit(0.0f, 1.0f, rawNorm + rootShiftNorm);
+
+        static constexpr int scaleDegrees[8][5] = {
+            { 0, 2, 4, 7, 9 },  // Maj pent
+            { 0, 3, 5, 7, 10 }, // Min pent
+            { 0, 4, 7, 10, 12 },// Dom7
+            { 0, 4, 7, 11, 14 },// Maj7
+            { 0, 3, 7, 10, 14 },// Min7
+            { 0, 5, 7, 9, 12 }, // Sus4
+            { 0, 3, 6, 9, 12 }, // Dim
+            { 0, 4, 8, 10, 12 } // Aug
+        };
+        const int cType = juce::jlimit(0, 7, chordType.load(std::memory_order_acquire));
+        const int cRoot = chordRoot.load(std::memory_order_acquire) % 12;
+        const float semi = juce::jlimit(0.0f, 48.0f, rawNorm * 48.0f);
+        const int oct = static_cast<int>(semi) / 12;
+        const int pc = static_cast<int>(std::round(semi)) % 12;
+        int bestPc = (cRoot + scaleDegrees[cType][0]) % 12;
+        int bestDist = 99;
+        for (int i = 0; i < 5; ++i)
+        {
+            const int deg = (cRoot + scaleDegrees[cType][i]) % 12;
+            int d = std::abs(pc - deg);
+            d = std::min(d, 12 - d);
+            if (d < bestDist) { bestDist = d; bestPc = deg; }
+        }
+        const float qSemi = static_cast<float>(oct * 12 + bestPc);
+        return juce::jlimit(0.0f, 1.0f, qSemi / 48.0f);
     }
 
     void advanceStep() noexcept
@@ -104,8 +139,7 @@ public:
         gateActive.store(fire);
         if (fire)
         {
-            const float rootShiftNorm = static_cast<float>(chordRoot.load(std::memory_order_acquire) % 12) / 48.0f;
-            currentPitchCv.store(juce::jlimit(0.0f, 1.0f, stepPitch[next].load() + rootShiftNorm));
+            currentPitchCv.store(quantizeStepPitch(stepPitch[next].load()));
             currentVelCv.store(stepVel[next].load());
             stepTriggered.store(true);
         }
@@ -147,6 +181,25 @@ public:
     float getStepProbability(int idx) const noexcept { return (idx >= 0 && idx < 64) ? stepProb[idx].load() : 1.0f; }
     void setStepVelocity(int idx, float v) noexcept { if (idx >= 0 && idx < 64) stepVel[idx].store(juce::jlimit(0.15f, 1.0f, v)); }
     float getStepVelocity(int idx) const noexcept { return (idx >= 0 && idx < 64) ? stepVel[idx].load() : 0.9f; }
+    void setStepSlide(int idx, bool s) noexcept { if (idx >= 0 && idx < 64) stepSlide[idx].store(s); }
+    bool isStepSlide(int idx) const noexcept { return (idx >= 0 && idx < 64) ? stepSlide[idx].load() : false; }
+    void setQuantizeToChord(bool on) noexcept { quantizeToChord.store(on); }
+    bool isQuantizeToChord() const noexcept { return quantizeToChord.load(); }
+
+    void mutatePattern(float amount = 0.15f) noexcept
+    {
+        const int count = std::max(1, stepCount.load());
+        for (int i = 0; i < count; ++i)
+        {
+            rng = rng * 1664525u + 1013904223u;
+            const float r1 = (static_cast<float>(rng & 0xFFFFu) / 65535.0f) * 2.0f - 1.0f;
+            const float cur = stepPitch[i].load();
+            stepPitch[i].store(juce::jlimit(0.05f, 0.95f, cur + r1 * amount));
+            if (((rng >> 20) & 7u) == 0u)
+                stepActive[i].store(!stepActive[i].load());
+        }
+    }
+
     void setDirectionMode(int m) noexcept { directionMode.store(juce::jlimit(0, 3, m)); }
     int getDirectionMode() const noexcept { return directionMode.load(); }
 
@@ -201,8 +254,11 @@ public:
             return;
 
         const double curBpm = static_cast<double>(juce::jlimit(40.0f, 240.0f, bpm.load()));
-        // 1/8 note step interval
-        const double stepSamples = sr * (60.0 / curBpm) * 0.5;
+        // 1/8 note step interval con swing
+        const double baseStep = sr * (60.0 / curBpm) * 0.5;
+        const bool isOdd = (currentStep.load() % 2) != 0;
+        const double sw = static_cast<double>(swingAmount.load());
+        const double stepSamples = std::max(64.0, baseStep * (isOdd ? (1.0 - sw * 0.5) : (1.0 + sw * 0.5)));
         samplesElapsed += static_cast<double>(numSamples);
         if (samplesElapsed >= stepSamples)
         {
@@ -210,7 +266,8 @@ public:
             advanceStep();
         }
         const int cur = juce::jlimit(0, 63, currentStep.load());
-        gateActive.store(stepActive[cur].load() && samplesElapsed < stepSamples * static_cast<double>(gateLength.load()));
+        const float gl = stepSlide[cur].load() ? 1.02f : gateLength.load();
+        gateActive.store(stepActive[cur].load() && samplesElapsed < stepSamples * static_cast<double>(gl));
     }
 
     float getModulationValue(const juce::String& pinId) const noexcept override
@@ -228,6 +285,7 @@ private:
     int pingDir = 1;
     uint32_t rng = 314159265u;
     std::atomic<int> directionMode { 0 };
+    std::atomic<bool> quantizeToChord { true };
     std::atomic<float> bpm { 120.0f };
     std::atomic<int> stepCount { 8 };
     std::atomic<int> currentStep { 0 };
@@ -242,6 +300,7 @@ private:
     std::array<std::atomic<bool>, 64> stepActive;
     std::array<std::atomic<float>, 64> stepProb;
     std::array<std::atomic<float>, 64> stepVel;
+    std::array<std::atomic<bool>, 64> stepSlide;
 };
 
 // ============================================================================
@@ -250,12 +309,14 @@ private:
 class ArpeggiatorNode : public mimo::audio::NodeAudioProcessor
 {
 public:
-    enum class Mode { Up = 0, Down = 1, UpDown = 2, Random = 3 };
+    enum class Mode { Up = 0, Down = 1, UpDown = 2, Converge = 3, Random = 4, Chord = 5 };
 
     ArpeggiatorNode()
     {
         for (auto& h : heldNotes)
             h.store(false);
+        for (int i = 0; i < 16; ++i)
+            rhythmMask[i].store((i % 4 == 0) ? 3 : 1); // 0=Rest, 1=Hit, 2=Tie, 3=Accent
     }
 
     void reset(double sampleRate) noexcept override
@@ -264,6 +325,7 @@ public:
         samplesElapsed = 0.0;
         arpIndex = 0;
         arpDir = 1;
+        rhythmIdx = 0;
         rng = 987654321u;
         currentMidiNote.store(60);
         for (auto& h : heldNotes)
@@ -274,7 +336,9 @@ public:
     {
         const float clamped = juce::jlimit(30.0f, 300.0f, newBpm);
         bpmVal.store(clamped);
-        rateHz.store((clamped / 60.0f) * 2.0f);
+        static constexpr float divMul[5] = { 1.0f, 2.0f, 3.0f, 4.0f, 8.0f }; // 1/4, 1/8, 1/8T, 1/16, 1/32
+        const int d = juce::jlimit(0, 4, divisionIdx.load());
+        rateHz.store((clamped / 60.0f) * divMul[d]);
     }
     float getBpm() const noexcept override { return bpmVal.load(); }
     void setTransportPlaying(bool isPlaying) noexcept override { transportRunning.store(isPlaying); }
@@ -283,27 +347,65 @@ public:
         samplesElapsed = 0.0;
         arpIndex = 0;
         arpDir = 1;
+        rhythmIdx = 0;
         arpTriggered.store(false);
     }
 
     void triggerMidiNote(int midiNote, float /*velocity*/) noexcept override
     {
         const int clamped = juce::jlimit(0, 127, midiNote);
+        if (latchEnabled.load() && !heldNotes[static_cast<size_t>(clamped)].load())
+        {
+            // Se nessuna nota premuta prima di questo accordo nuovo, mantieni latch attivo fino a clear
+        }
         heldNotes[static_cast<size_t>(clamped)].store(true, std::memory_order_release);
         mimo::audio::NodeAudioProcessor::setTargetMidiNote(clamped);
     }
 
     void releaseMidiNote(int midiNote) noexcept override
     {
+        if (latchEnabled.load())
+            return;
         const int clamped = juce::jlimit(0, 127, midiNote);
         heldNotes[static_cast<size_t>(clamped)].store(false, std::memory_order_release);
     }
 
     void noteOff() noexcept override
     {
+        if (latchEnabled.load())
+            return;
         for (auto& h : heldNotes)
             h.store(false, std::memory_order_release);
     }
+
+    void clearLatch() noexcept
+    {
+        for (auto& h : heldNotes)
+            h.store(false, std::memory_order_release);
+    }
+
+    bool isLatchEnabled() const noexcept { return latchEnabled.load(); }
+    void setLatchEnabled(bool on) noexcept
+    {
+        latchEnabled.store(on);
+        if (!on)
+            clearLatch();
+    }
+
+    int getModeIdx() const noexcept { return mode.load(); }
+    void setModeIdx(int m) noexcept { mode.store(juce::jlimit(0, 5, m)); }
+    int getOctaves() const noexcept { return octaves.load(); }
+    void setOctaves(int o) noexcept { octaves.store(juce::jlimit(1, 3, o)); }
+    int getDivisionIdx() const noexcept { return divisionIdx.load(); }
+    void setDivisionIdx(int d) noexcept
+    {
+        divisionIdx.store(juce::jlimit(0, 4, d));
+        setBpm(bpmVal.load());
+    }
+
+    int getRhythmStep(int idx) const noexcept { return (idx >= 0 && idx < 16) ? rhythmMask[idx].load() : 1; }
+    void setRhythmStep(int idx, int val) noexcept { if (idx >= 0 && idx < 16) rhythmMask[idx].store(juce::jlimit(0, 3, val)); }
+    int getCurrentRhythmStep() const noexcept { return currentRhythmStep.load(); }
 
     void trigger(int subVoice, float /*velocity*/) noexcept override
     {
@@ -312,6 +414,7 @@ public:
         {
             arpIndex = -1;
             arpDir = 1;
+            rhythmIdx = 0;
         }
         stepArp();
     }
@@ -332,7 +435,7 @@ public:
         if (paramKey == "rate" || paramKey == "bpm")
             rateHz.store(1.0f + v * 15.0f);
         else if (paramKey == "mode" || paramKey == "dir")
-            mode.store(juce::jlimit(0, 3, juce::roundToInt(v * 3.0f)));
+            mode.store(juce::jlimit(0, 5, juce::roundToInt(v * 5.0f)));
         else if (paramKey == "octaves" || paramKey == "oct")
             octaves.store(1 + juce::roundToInt(v * 2.0f));
         else if (paramKey == "root" || paramKey == "pitch")
@@ -361,6 +464,14 @@ public:
 private:
     void stepArp() noexcept
     {
+        const int rStep = rhythmIdx % 16;
+        currentRhythmStep.store(rStep);
+        const int rType = rhythmMask[rStep].load();
+        rhythmIdx = (rhythmIdx + 1) % 16;
+
+        if (rType == 0 || rType == 2) // Rest or Tie: skip new trigger
+            return;
+
         int held[16] {};
         int nHeld = 0;
         for (int n = 0; n < 128 && nHeld < 16; ++n)
@@ -405,6 +516,32 @@ private:
             if (arpIndex >= totalSteps - 1) { arpIndex = totalSteps - 1; arpDir = -1; }
             else if (arpIndex <= 0) { arpIndex = 0; arpDir = 1; }
         }
+        else if (m == 3) // Converge
+        {
+            const int pos = (arpIndex + 1 + totalSteps) % totalSteps;
+            arpIndex = pos;
+            const int lo = pos / 2;
+            const int hi = (totalSteps - 1) - (pos / 2);
+            const int mapped = (pos % 2 == 0) ? lo : hi;
+            const int noteIdx = mapped % count;
+            const int oct = mapped / count;
+            const int baseNote = (nHeld > 0) ? held[noteIdx] : chordBuf[noteIdx];
+            const int finalMidi = juce::jlimit(0, 127, baseNote + oct * 12);
+            currentMidiNote.store(finalMidi, std::memory_order_release);
+            outPitchCv.store(juce::jlimit(0.0f, 1.0f, static_cast<float>(finalMidi - 36) / 48.0f));
+            arpTriggered.store(true);
+            return;
+        }
+        else if (m == 5) // Chord root + upper pulse
+        {
+            arpIndex = (arpIndex + 1 + totalSteps) % totalSteps;
+            const int baseNote = (nHeld > 0) ? held[0] : chordBuf[0];
+            const int finalMidi = juce::jlimit(0, 127, baseNote + ((arpIndex % numOct) * 12));
+            currentMidiNote.store(finalMidi, std::memory_order_release);
+            outPitchCv.store(juce::jlimit(0.0f, 1.0f, static_cast<float>(finalMidi - 36) / 48.0f));
+            arpTriggered.store(true);
+            return;
+        }
         else // Random
         {
             rng = rng * 1664525u + 1013904223u;
@@ -426,18 +563,23 @@ private:
     double samplesElapsed = 0.0;
     int arpIndex = 0;
     int arpDir = 1;
+    int rhythmIdx = 0;
     uint32_t rng = 987654321u;
 
     std::atomic<float> bpmVal { 120.0f };
     std::atomic<float> rateHz { 4.5f };
     std::atomic<int> mode { 0 };
     std::atomic<int> octaves { 2 };
+    std::atomic<int> divisionIdx { 3 };
+    std::atomic<bool> latchEnabled { false };
+    std::atomic<int> currentRhythmStep { 0 };
     std::atomic<float> basePitchCv { 0.35f };
     std::atomic<float> outPitchCv { 0.45f };
     std::atomic<int> currentMidiNote { 60 };
     std::atomic<bool> arpTriggered { false };
     std::atomic<bool> transportRunning { true };
     std::array<std::atomic<bool>, 128> heldNotes;
+    std::array<std::atomic<int>, 16> rhythmMask;
 };
 
 // ============================================================================

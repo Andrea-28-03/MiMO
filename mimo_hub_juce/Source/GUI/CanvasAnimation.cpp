@@ -1,6 +1,8 @@
 #include "CanvasAnimation.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
+#include "QwertyKeyboardController.h"
+#include "../Data/SongProjectManager.h"
 #include "../Audio/Modules/Instruments/MiMOSoundBank.h"
 #include <cmath>
 #include <algorithm>
@@ -13,6 +15,9 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
     if (comp.dragMode == MainComponent::DragMode::TurnKnob || comp.dragMode == MainComponent::DragMode::TurnInnerKnob)
         return;
 
+    // 2 quick passes so chained CV nodes (e.g. Eye -> Buddy Math -> Synth Knob) propagate with zero lag
+    for (int pass = 0; pass < 2; ++pass)
+    {
     for (const auto& c : comp.cables)
     {
         const bool isValidModTarget = c.targetPinId.startsWith("param:") ||
@@ -20,6 +25,7 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
                                       c.targetPinId == "mod:in" ||
                                       c.targetPinId == "mod:a" ||
                                       c.targetPinId == "mod:b" ||
+                                      c.targetPinId == "mod:c" ||
                                       c.targetPinId == "cv:pitch";
         if (!c.isModulation || !isValidModTarget)
             continue;
@@ -281,6 +287,10 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
             {
                 comp.audioEngine.setModulation(c.targetNodeId, "b", modVal);
             }
+            else if (c.targetPinId == "mod:c")
+            {
+                comp.audioEngine.setModulation(c.targetNodeId, "c", modVal);
+            }
             else if (c.targetPinId == "midi:in" || c.targetPinId == "cv:pitch")
             {
                 comp.audioEngine.setModulation(c.targetNodeId, "pitch", modVal);
@@ -421,6 +431,7 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
             }
         }
     }
+    } // end 2-pass CV propagation
 }
 
 void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
@@ -525,6 +536,100 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
         if (comp.snapAnimScale > 1.002f)
         {
             comp.snapAnimScale += (1.0f - comp.snapAnimScale) * 0.16f;
+            needsRepaint = true;
+        }
+
+        // Hover lift fluido sui 5 Slot Scena, scroll inerziale Album & filtro scorrevole 60 FPS
+        comp.livePulsePhase += 0.11f;
+        if (comp.livePulsePhase > juce::MathConstants<float>::twoPi * 4.0f)
+            comp.livePulsePhase -= juce::MathConstants<float>::twoPi * 4.0f;
+
+        for (int si = 0; si < 5; ++si)
+        {
+            const float targetH = (comp.hoveredSlotIndex == si) ? 1.0f : 0.0f;
+            const float dh = targetH - comp.liveSlotHoverAnim[si];
+            if (std::abs(dh) > 0.01f)
+            {
+                comp.liveSlotHoverAnim[si] += dh * 0.25f;
+                needsRepaint = true;
+            }
+            else
+            {
+                comp.liveSlotHoverAnim[si] = targetH;
+            }
+        }
+
+        const float dScroll = comp.liveAlbumTargetScrollY - comp.liveAlbumScrollY;
+        if (std::abs(dScroll) > 0.35f)
+        {
+            comp.liveAlbumScrollY += dScroll * 0.26f;
+            needsRepaint = true;
+        }
+        else
+        {
+            comp.liveAlbumScrollY = comp.liveAlbumTargetScrollY;
+        }
+
+        const int liveFi = (comp.filterEngine == "sfizz") ? 1 : ((comp.filterEngine == "faust") ? 2 : 0);
+        const auto liveTargetPill = LiveAlbumView::getFilterPillBounds(comp, liveFi);
+        if (comp.liveFilterAnimInit)
+        {
+            const float dx = liveTargetPill.getX() - comp.liveFilterAnimX;
+            const float dw = liveTargetPill.getWidth() - comp.liveFilterAnimW;
+            if (std::abs(dx) > 0.35f || std::abs(dw) > 0.35f)
+            {
+                comp.liveFilterAnimX += dx * 0.28f;
+                comp.liveFilterAnimW += dw * 0.28f;
+                needsRepaint = true;
+            }
+            else
+            {
+                comp.liveFilterAnimX = liveTargetPill.getX();
+                comp.liveFilterAnimW = liveTargetPill.getWidth();
+            }
+        }
+
+        if (comp.activeSceneSlot >= 0 && comp.sceneSlots[comp.activeSceneSlot].isValid)
+            needsRepaint = true;
+    }
+    else if (comp.activeTab == MainComponent::ActiveTab::Community)
+    {
+        auto& st = comp.communityState;
+        const float dScroll = st.targetListScrollY - st.listScrollY;
+        if (std::abs(dScroll) > 0.35f)
+        {
+            st.listScrollY += dScroll * 0.28f;
+            needsRepaint = true;
+        }
+        else
+        {
+            st.listScrollY = st.targetListScrollY;
+        }
+
+        const int activeFi = juce::jlimit(0, 5, static_cast<int>(st.filter));
+        const auto chipTarget = CommunityView::getFilterChipBounds(comp, activeFi);
+        if (st.filterAnimInit && !chipTarget.isEmpty())
+        {
+            const float dx = chipTarget.getX() - st.filterAnimX;
+            const float dw = chipTarget.getWidth() - st.filterAnimW;
+            if (std::abs(dx) > 0.35f || std::abs(dw) > 0.35f)
+            {
+                st.filterAnimX += dx * 0.28f;
+                st.filterAnimW += dw * 0.28f;
+                needsRepaint = true;
+            }
+            else
+            {
+                st.filterAnimX = chipTarget.getX();
+                st.filterAnimW = chipTarget.getWidth();
+            }
+        }
+
+        if (mimo::dsp::PluginHostManager::instance().isScanning() || st.marketplace.isRefreshing())
+        {
+            st.uiPulsePhase += 0.12f;
+            if (st.uiPulsePhase > juce::MathConstants<float>::twoPi * 4.0f)
+                st.uiPulsePhase -= juce::MathConstants<float>::twoPi * 4.0f;
             needsRepaint = true;
         }
     }
@@ -725,10 +830,73 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
     if (comp.audioEngine.pollAnyActiveDirectorOrClock() && comp.activeTab == ActiveTab::Studio)
         needsRepaint = true;
 
+    QwertyKeyboardController::pollKeyReleases(comp);
+
     const int reqSceneSlot = comp.audioEngine.pollPendingSceneSwitchSlot();
     if (reqSceneSlot >= 0 && reqSceneSlot < 5)
     {
         comp.triggerSceneSlot(reqSceneSlot, true);
+        needsRepaint = true;
+    }
+
+    const auto tSnap = comp.audioEngine.getGlobalTransport().getSnapshot();
+    if (tSnap.syncRevision != comp.lastKnownTransportRev)
+    {
+        comp.lastKnownTransportRev = tSnap.syncRevision;
+        comp.markProjectDirty();
+    }
+
+    // Auto-Save periodico ogni 30s (Fase V4.7.3)
+    {
+        const double nowSec = juce::Time::getMillisecondCounterHiRes() * 0.001;
+        if (comp.projectDirty && (nowSec - comp.lastAutoSaveTimeSec) >= 30.0)
+        {
+            comp.lastAutoSaveTimeSec = nowSec;
+            juce::String autoErr;
+            mimo::data::SongProjectManager::saveSong(comp, mimo::data::SongProjectManager::getAutoSaveFile(), autoErr, true);
+        }
+        if (comp.projectToastText.isNotEmpty() && nowSec >= comp.projectToastExpireSec)
+        {
+            comp.projectToastText.clear();
+            needsRepaint = true;
+        }
+    }
+    const int tabCount = comp.creatorModeEnabled ? 4 : 3;
+    const int activeTabIdx = juce::jlimit(0, tabCount - 1, static_cast<int>(comp.activeTab));
+    const auto targetTabRect = BottomDock::getDockTabBounds(comp, activeTabIdx);
+    if (!comp.dockAnimInitialized)
+    {
+        comp.dockAnimTabX = targetTabRect.getX();
+        comp.dockAnimTabW = targetTabRect.getWidth();
+        comp.dockAnimInitialized = true;
+    }
+    else
+    {
+        const float dx = targetTabRect.getX() - comp.dockAnimTabX;
+        const float dw = targetTabRect.getWidth() - comp.dockAnimTabW;
+        if (std::abs(dx) > 0.35f || std::abs(dw) > 0.35f)
+        {
+            comp.dockAnimTabX += dx * 0.28f;
+            comp.dockAnimTabW += dw * 0.28f;
+            needsRepaint = true;
+        }
+        else
+        {
+            comp.dockAnimTabX = targetTabRect.getX();
+            comp.dockAnimTabW = targetTabRect.getWidth();
+        }
+    }
+
+    if (comp.dockTapFlash > 0.02f)
+    {
+        comp.dockTapFlash *= 0.84f;
+        if (comp.dockTapFlash <= 0.02f) comp.dockTapFlash = 0.0f;
+        needsRepaint = true;
+    }
+
+    if (tSnap.playing || tSnap.recording || tSnap.countInBeatsRemaining > 0 ||
+        tSnap.panicFlash > 0.02f || comp.audioEngine.getMasterPeak() > 0.01f)
+    {
         needsRepaint = true;
     }
 

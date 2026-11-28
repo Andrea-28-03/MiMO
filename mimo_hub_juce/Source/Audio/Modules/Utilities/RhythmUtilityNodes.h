@@ -136,28 +136,35 @@ public:
     {
         rng = rng * 1664525u + 1013904223u;
         const float rProb = static_cast<float>(rng & 0xFFFFu) / 65535.0f;
-        if (rProb > probability.load())
-            return;
-
-        const int m = mode.load(); // 0=RoundRobin, 1=Random, 2=Div2/4
+        const int m = mode.load(); // 0=RoundRobin, 1=Random, 2=Divider, 3=Bernoulli A/B
         int chosen = 0;
-        if (m == 0)
+        if (m == 3)
         {
-            chosen = rrIndex.load() % 4;
-            rrIndex.store((chosen + 1) % 4);
-        }
-        else if (m == 1)
-        {
-            rng = rng * 1664525u + 1013904223u;
-            chosen = static_cast<int>((rng >> 16) % 4u);
+            // Mutable Branches style: bias 0..1 splits between OUT 1 (A) and OUT 2 (B)
+            chosen = (rProb <= probability.load()) ? 0 : 1;
         }
         else
         {
-            const int cnt = rrIndex.fetch_add(1) + 1;
-            if (cnt % 8 == 0) chosen = 3;
-            else if (cnt % 4 == 0) chosen = 2;
-            else if (cnt % 2 == 0) chosen = 1;
-            else chosen = 0;
+            if (rProb > probability.load())
+                return;
+            if (m == 0)
+            {
+                chosen = rrIndex.load() % 4;
+                rrIndex.store((chosen + 1) % 4);
+            }
+            else if (m == 1)
+            {
+                rng = rng * 1664525u + 1013904223u;
+                chosen = static_cast<int>((rng >> 16) % 4u);
+            }
+            else
+            {
+                const int cnt = rrIndex.fetch_add(1) + 1;
+                if (cnt % 8 == 0) chosen = 3;
+                else if (cnt % 4 == 0) chosen = 2;
+                else if (cnt % 2 == 0) chosen = 1;
+                else chosen = 0;
+            }
         }
         lastOut.store(chosen);
         lastVel.store(velocity);
@@ -176,13 +183,14 @@ public:
 
     int getLastOutput() const noexcept { return lastOut.load(); }
     int getMode() const noexcept { return mode.load(); }
-    void setMode(int m) noexcept { mode.store(juce::jlimit(0, 2, m)); }
+    void setMode(int m) noexcept { mode.store(juce::jlimit(0, 3, m)); }
+    float getProbability() const noexcept { return probability.load(); }
 
     void setParameter(const juce::String& key, float norm) override
     {
         const float v = juce::jlimit(0.0f, 1.0f, norm);
         if (key == "prob") probability.store(v);
-        else if (key == "mode") setMode(juce::roundToInt(v * 2.0f));
+        else if (key == "mode") setMode(juce::roundToInt(v * 3.0f));
     }
 
     void processBlock(float* /*l*/, float* /*r*/, int /*n*/) noexcept override {}

@@ -1,6 +1,7 @@
 #include "CanvasInteraction.h"
 #include "CanvasContextMenu.h"
 #include "CanvasStage14Modules.h"
+#include "RhythmSeqModuleUi.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
 #include "SidebarComponent.h"
@@ -145,6 +146,149 @@ bool CanvasInteraction::autoConnectDroppedEffectToNode(MainComponent& comp, cons
     return false;
 }
 
+bool CanvasInteraction::isNodeCompletelyUnconnected(const MainComponent& comp, const juce::String& nodeId)
+{
+    if (nodeId.isEmpty())
+        return false;
+    for (const auto& c : comp.cables)
+    {
+        if (c.sourceNodeId == nodeId || c.targetNodeId == nodeId)
+            return false;
+    }
+    return true;
+}
+
+namespace
+{
+bool findBestSplicePinsForCable(const std::vector<PinHit>& allPins,
+                                const juce::String& nodeId,
+                                const CanvasCable& orig,
+                                PinHit& outInPin,
+                                PinHit& outOutPin)
+{
+    if (nodeId.isEmpty() || nodeId == orig.sourceNodeId || nodeId == orig.targetNodeId)
+        return false;
+
+    PinHit origOut {};
+    PinHit origIn {};
+    bool hasOrigOut = false;
+    bool hasOrigIn = false;
+    for (const auto& p : allPins)
+    {
+        if (!hasOrigOut && p.nodeId == orig.sourceNodeId && p.pinId == orig.sourcePinId && p.isOutput)
+        {
+            origOut = p;
+            hasOrigOut = true;
+        }
+        if (!hasOrigIn && p.nodeId == orig.targetNodeId && p.pinId == orig.targetPinId && !p.isOutput)
+        {
+            origIn = p;
+            hasOrigIn = true;
+        }
+    }
+    if (!hasOrigOut || !hasOrigIn)
+        return false;
+
+    auto scoreInPin = [](const juce::String& pid) -> int
+    {
+        if (pid == "audio:in" || pid == "midi:in" || pid == "trigger:in" || pid == "sync:in") return 100;
+        if (pid == "mod:in") return 95;
+        if (pid.startsWith("audio:")) return 80;
+        if (pid.startsWith("midi:") || pid.startsWith("trigger:") || pid.startsWith("sync:")) return 75;
+        return 50;
+    };
+    auto scoreOutPin = [](const juce::String& pid) -> int
+    {
+        if (pid == "audio:out" || pid == "midi:out" || pid == "note:out" || pid == "trigger:out" || pid == "sync:out") return 100;
+        if (pid == "mod:out") return 95;
+        if (pid.startsWith("audio:")) return 80;
+        if (pid.startsWith("midi:") || pid.startsWith("trigger:") || pid.startsWith("sync:")) return 75;
+        return 50;
+    };
+
+    int bestInScore = -1;
+    int bestOutScore = -1;
+    for (const auto& p : allPins)
+    {
+        if (p.nodeId != nodeId)
+            continue;
+        if (!p.isOutput && CanvasGeometry::arePinsCompatible(origOut, p))
+        {
+            const int sc = scoreInPin(p.pinId);
+            if (sc > bestInScore) { bestInScore = sc; outInPin = p; }
+        }
+        else if (p.isOutput && CanvasGeometry::arePinsCompatible(p, origIn))
+        {
+            const int sc = scoreOutPin(p.pinId);
+            if (sc > bestOutScore) { bestOutScore = sc; outOutPin = p; }
+        }
+    }
+    return (bestInScore >= 0 && bestOutScore >= 0);
+}
+} // namespace
+
+bool CanvasInteraction::canInsertNodeOnCable(MainComponent& comp, const juce::String& nodeId, const juce::String& cableId)
+{
+    if (cableId.isEmpty() || !isNodeCompletelyUnconnected(comp, nodeId))
+        return false;
+    const auto allPins = comp.collectAllPins();
+    for (const auto& c : comp.cables)
+    {
+        if (c.id == cableId)
+        {
+            PinHit inPin, outPin;
+            return findBestSplicePinsForCable(allPins, nodeId, c, inPin, outPin);
+        }
+    }
+    return false;
+}
+
+bool CanvasInteraction::tryInsertNodeOnCable(MainComponent& comp, const juce::String& nodeId, const juce::String& cableId)
+{
+    if (cableId.isEmpty() || !isNodeCompletelyUnconnected(comp, nodeId))
+        return false;
+
+    CanvasCable orig;
+    auto foundIt = comp.cables.end();
+    for (auto it = comp.cables.begin(); it != comp.cables.end(); ++it)
+    {
+        if (it->id == cableId)
+        {
+            orig = *it;
+            foundIt = it;
+            break;
+        }
+    }
+    if (foundIt == comp.cables.end())
+        return false;
+
+    PinHit bestIn, bestOut;
+    if (!findBestSplicePinsForCable(comp.collectAllPins(), nodeId, orig, bestIn, bestOut))
+        return false;
+
+    juce::Colour nodeColour = orig.colour;
+    for (const auto& n : comp.nodes)
+        if (n.id == nodeId && !n.crayonColour.isTransparent())
+            { nodeColour = n.crayonColour; break; }
+
+    comp.cables.erase(foundIt);
+
+    const juce::String ts = juce::String(juce::Time::getMillisecondCounter());
+    comp.cables.push_back({
+        "c-ins-a-" + ts + "-" + juce::String(rand() % 1000),
+        orig.sourceNodeId, orig.sourcePinId,
+        nodeId, bestIn.pinId,
+        orig.isModulation, orig.colour, {}, orig.isTrigger, orig.isSync
+    });
+    comp.cables.push_back({
+        "c-ins-b-" + ts + "-" + juce::String(rand() % 1000),
+        nodeId, bestOut.pinId,
+        orig.targetNodeId, orig.targetPinId,
+        orig.isModulation, nodeColour, {}, orig.isTrigger, orig.isSync
+    });
+    return true;
+}
+
 void CanvasInteraction::autoConnectModuleToFirstFreeMimoPort(MainComponent& comp, const juce::String& sourceNodeId)
 {
     if (sourceNodeId.startsWithIgnoreCase("hw-midi-keyboard") || sourceNodeId.startsWithIgnoreCase("hw-midi-controller"))
@@ -187,6 +331,21 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
     const auto pt = e.position;
     comp.currentMousePos = pt;
 
+    if (comp.dragMode == MainComponent::DragMode::InteractModule)
+    {
+        const auto worldPt = comp.screenToWorld(pt);
+        for (auto& n : comp.nodes)
+        {
+            if (n.id == comp.draggedNodeId)
+            {
+                RhythmSeqModuleUi::handleMouseDragIfHandled(comp, n, worldPt, e);
+                break;
+            }
+        }
+        comp.repaint();
+        return;
+    }
+
     if (comp.dragMode == MainComponent::DragMode::PanCanvas)
     {
         if (pt.getDistanceFrom(comp.rightMouseDownPos) > 4.0f)
@@ -214,6 +373,34 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
                 n.targetPos = n.pos;
                 n.isAnimatingPos = false;
             }
+        }
+
+        if (comp.selectedNodeIds.size() <= 1 && isNodeCompletelyUnconnected(comp, comp.draggedNodeId))
+        {
+            juce::String matchedCable;
+            const auto nearCursor = comp.findAudioCableNear(worldPt, 45.0f);
+            if (canInsertNodeOnCable(comp, comp.draggedNodeId, nearCursor))
+            {
+                matchedCable = nearCursor;
+            }
+            else
+            {
+                for (const auto& n : comp.nodes)
+                {
+                    if (n.id == comp.draggedNodeId)
+                    {
+                        const auto nearCenter = comp.findAudioCableNear(n.pos + n.size * 0.5f, 45.0f);
+                        if (canInsertNodeOnCable(comp, comp.draggedNodeId, nearCenter))
+                            matchedCable = nearCenter;
+                        break;
+                    }
+                }
+            }
+            comp.hoveredAudioCableId = matchedCable;
+        }
+        else
+        {
+            comp.hoveredAudioCableId.clear();
         }
         comp.repaint();
     }
@@ -367,7 +554,8 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
     else if (comp.dragMode == MainComponent::DragMode::TurnKnob || comp.dragMode == MainComponent::DragMode::TurnInnerKnob)
     {
         const float dy = comp.dragStartMouse.y - pt.y;
-        const float newNorm = juce::jlimit(0.0f, 1.0f, comp.dragStartKnobNorm + dy / 150.0f);
+        const float sensitivity = e.mods.isShiftDown() ? 900.0f : 150.0f;
+        const float newNorm = juce::jlimit(0.0f, 1.0f, comp.dragStartKnobNorm + dy / sensitivity);
         for (auto& n : comp.nodes)
         {
             if (n.id != comp.draggedNodeId)
@@ -572,16 +760,31 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
     else if (comp.dragMode == MainComponent::DragMode::DragSidebarItem)
     {
         const auto worldPt = comp.screenToWorld(pt);
-        if (!comp.draggedCatalogItem.isEffect)
+        const auto& itemId = comp.draggedCatalogItem.id;
+        const bool isPureHwSource = (itemId == "hw-drum" || itemId == "integrated-mic" ||
+                                     itemId == "integrated-webcam" || itemId == "integrated-cam" ||
+                                     itemId.startsWith("hw-"));
+        if (isPureHwSource)
         {
-            comp.hoveredHwNodeId = comp.findHwModuleAt(worldPt);
             comp.hoveredAudioCableId.clear();
         }
         else
         {
-            comp.hoveredAudioCableId = comp.findAudioCableNear(worldPt, 45.0f);
-            comp.hoveredHwNodeId = findAudioCapableNodeAt(comp, worldPt, {});
+            const auto nearCable = comp.findAudioCableNear(worldPt, 45.0f);
+            if (comp.draggedCatalogItem.isEffect && nearCable.isNotEmpty())
+            {
+                bool isAudioCable = false;
+                for (const auto& c : comp.cables)
+                    if (c.id == nearCable)
+                        { isAudioCable = (!c.isModulation && !c.isTrigger && !c.isSync); break; }
+                comp.hoveredAudioCableId = isAudioCable ? nearCable : juce::String();
+            }
+            else
+            {
+                comp.hoveredAudioCableId = nearCable;
+            }
         }
+        comp.hoveredHwNodeId.clear();
         comp.repaint();
     }
     else if (comp.dragMode == MainComponent::DragMode::DragPolaroid)
@@ -903,25 +1106,22 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
         {
             comp.pushUndoSnapshot();
             comp.deleteNode(comp.draggedNodeId);
+            comp.hoveredAudioCableId.clear();
             comp.dragMode = MainComponent::DragMode::None;
             comp.draggedNodeId.clear();
             comp.repaint();
             return;
         }
 
-        // Auto-collegamento se un filtro/effetto viene rilasciato sopra un nodo compatibile
-        bool isDraggedFx = false;
-        for (const auto& n : comp.nodes)
-            if (n.id == comp.draggedNodeId && n.type == NodeType::NestedEffect)
-                { isDraggedFx = true; break; }
-
-        if (isDraggedFx)
+        // Regola unica: solo un nodo singolo completamente scollegato può inserirsi in mezzo a una connessione
+        if (comp.selectedNodeIds.size() <= 1 && comp.hoveredAudioCableId.isNotEmpty() &&
+            isNodeCompletelyUnconnected(comp, comp.draggedNodeId))
         {
-            const juce::String targetId = findAudioCapableNodeAt(comp, worldPt, comp.draggedNodeId);
-            if (targetId.isNotEmpty() && autoConnectDroppedEffectToNode(comp, comp.draggedNodeId, targetId))
+            if (tryInsertNodeOnCable(comp, comp.draggedNodeId, comp.hoveredAudioCableId))
                 comp.syncAudioRoutes();
         }
 
+        comp.hoveredAudioCableId.clear();
         comp.pushUndoSnapshot();
         comp.dragMode = MainComponent::DragMode::None;
         comp.draggedNodeId.clear();
@@ -932,6 +1132,7 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
         const float sidebarThreshold = static_cast<float>(comp.getWidth()) - (comp.sidebarOpen ? 308.0f : 44.0f);
         if (pt.x < sidebarThreshold)
         {
+            juce::String droppedNodeId;
             if (!comp.draggedCatalogItem.isEffect)
             {
                 if (comp.draggedCatalogItem.id == "hw-drum")
@@ -946,10 +1147,10 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                             n.pos = worldPt - n.size * 0.5f;
                             n.targetPos = n.pos;
                             n.isAnimatingPos = false;
+                            droppedNodeId = n.id;
                             break;
                         }
                     }
-                    comp.syncAudioRoutes();
                 }
                 else if (comp.draggedCatalogItem.id == "integrated-mic")
                 {
@@ -963,10 +1164,10 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                             n.pos = worldPt - n.size * 0.5f;
                             n.targetPos = n.pos;
                             n.isAnimatingPos = false;
+                            droppedNodeId = n.id;
                             break;
                         }
                     }
-                    comp.syncAudioRoutes();
                 }
                 else if (comp.draggedCatalogItem.id == "integrated-webcam" || comp.draggedCatalogItem.id == "integrated-cam" ||
                          comp.draggedCatalogItem.id == "hw-eye" || comp.draggedCatalogItem.id == "hw-brows" ||
@@ -993,36 +1194,29 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                             n.pos = worldPt - n.size * 0.5f;
                             n.targetPos = n.pos;
                             n.isAnimatingPos = false;
+                            droppedNodeId = n.id;
                             break;
                         }
                     }
-                    comp.syncAudioRoutes();
                 }
                 else
                 {
-                    // P.2: Rilascio pulito dello strumento sul Canvas - Zero auto-cablaggio
                     auto instNode = comp.createInstrumentNodeFromCatalog(comp.draggedCatalogItem, worldPt - juce::Point<float>{ 115.0f, 60.0f }, comp.fxCounter++);
+                    droppedNodeId = instNode.id;
                     comp.nodes.push_back(instNode);
-                    comp.syncAudioRoutes();
                 }
             }
             else
             {
-                if (comp.hoveredAudioCableId.isNotEmpty())
-                {
-                    CanvasGraphEditor::insertEffectOnCable(comp, comp.draggedCatalogItem, comp.hoveredAudioCableId, worldPt);
-                }
-                else
-                {
-                    auto fxNode = comp.createFxNodeFromCatalog(comp.draggedCatalogItem, worldPt - juce::Point<float>{ 130.0f, 80.0f }, comp.fxCounter++, false);
-                    const juce::String fxId = fxNode.id;
-                    comp.nodes.push_back(fxNode);
-                    const juce::String targetId = findAudioCapableNodeAt(comp, worldPt, fxId);
-                    if (targetId.isNotEmpty())
-                        autoConnectDroppedEffectToNode(comp, fxId, targetId);
-                    comp.syncAudioRoutes();
-                }
+                auto fxNode = comp.createFxNodeFromCatalog(comp.draggedCatalogItem, worldPt - juce::Point<float>{ 130.0f, 80.0f }, comp.fxCounter++, false);
+                droppedNodeId = fxNode.id;
+                comp.nodes.push_back(fxNode);
             }
+
+            if (comp.hoveredAudioCableId.isNotEmpty() && droppedNodeId.isNotEmpty())
+                tryInsertNodeOnCable(comp, droppedNodeId, comp.hoveredAudioCableId);
+
+            comp.syncAudioRoutes();
             comp.pushUndoSnapshot();
         }
         comp.hoveredHwNodeId.clear();
@@ -1080,6 +1274,18 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                     }
                 }
                 break;
+            }
+        }
+
+        if (comp.dragMode == MainComponent::DragMode::InteractModule)
+        {
+            for (auto& n : comp.nodes)
+            {
+                if (n.id == comp.draggedNodeId)
+                {
+                    RhythmSeqModuleUi::handleMouseUpIfHandled(comp, n, worldPt, e);
+                    break;
+                }
             }
         }
 

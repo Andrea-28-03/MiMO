@@ -31,6 +31,9 @@ public:
     static bool isParsimoniousId(const juce::String& id) noexcept;
     static bool isEuclideanId(const juce::String& id) noexcept;
     static bool isTrigRouterId(const juce::String& id) noexcept;
+    static bool isBuddyMathId(const juce::String& id) noexcept;
+    static bool isBuddyNumberId(const juce::String& id) noexcept;
+    static bool isScaleLockId(const juce::String& id) noexcept;
 
     static bool isHandledId(const juce::String& id) noexcept;
 
@@ -46,6 +49,16 @@ public:
                                          CanvasNode& node,
                                          const juce::Point<float>& worldPt,
                                          const juce::MouseEvent& e);
+
+    static bool handleMouseDragIfHandled(MainComponent& comp,
+                                         CanvasNode& node,
+                                         const juce::Point<float>& worldPt,
+                                         const juce::MouseEvent& e);
+
+    static bool handleMouseUpIfHandled(MainComponent& comp,
+                                       CanvasNode& node,
+                                       const juce::Point<float>& worldPt,
+                                       const juce::MouseEvent& e);
 
 private:
     static mimo::audio::NodeAudioProcessor* findRawProc(MainComponent& comp, const juce::String& nodeId) noexcept;
@@ -68,6 +81,67 @@ private:
                                           CanvasNode& node,
                                           const juce::Point<float>& worldPt,
                                           const juce::MouseEvent& e);
+
+    static bool handleGenerativeMouseDrag(MainComponent& comp,
+                                          CanvasNode& node,
+                                          const juce::Point<float>& worldPt,
+                                          const juce::MouseEvent& e);
+
+    static bool paintMathAndUtilityIfHandled(juce::Graphics& g,
+                                             MainComponent& comp,
+                                             const CanvasNode& node,
+                                             const juce::Rectangle<float>& box,
+                                             int seed,
+                                             bool isNodeSelected,
+                                             juce::Colour glow);
+
+    static bool handleMathAndUtilityMouseDown(MainComponent& comp,
+                                              CanvasNode& node,
+                                              const juce::Point<float>& worldPt,
+                                              const juce::MouseEvent& e);
+
+    static bool handleMathAndUtilityMouseDrag(MainComponent& comp,
+                                              CanvasNode& node,
+                                              const juce::Point<float>& worldPt,
+                                              const juce::MouseEvent& e);
+
+    static bool paintMelodicIfHandled(juce::Graphics& g,
+                                      MainComponent& comp,
+                                      const CanvasNode& node,
+                                      const juce::Rectangle<float>& box,
+                                      int seed,
+                                      bool isNodeSelected,
+                                      juce::Colour glow);
+
+    static bool handleMelodicMouseDown(MainComponent& comp,
+                                       CanvasNode& node,
+                                       const juce::Point<float>& worldPt,
+                                       const juce::MouseEvent& e);
+
+    static bool handleMelodicMouseDrag(MainComponent& comp,
+                                       CanvasNode& node,
+                                       const juce::Point<float>& worldPt,
+                                       const juce::MouseEvent& e);
+
+    static void drawRhythmCardHeader(juce::Graphics& g,
+                                     const CanvasNode& node,
+                                     const juce::Rectangle<float>& box,
+                                     int seed,
+                                     juce::Colour accent,
+                                     const juce::String& title,
+                                     bool isActive,
+                                     bool showTriggerMode = true);
+
+    static void drawNodeKnobs(juce::Graphics& g,
+                              MainComponent& comp,
+                              const CanvasNode& node,
+                              juce::Colour accent);
+
+    static bool handleRhythmHeaderClick(MainComponent& comp,
+                                        CanvasNode& node,
+                                        const juce::Rectangle<float>& box,
+                                        const juce::Point<float>& worldPt,
+                                        bool showTriggerMode = true);
 };
 
 } // namespace mimo

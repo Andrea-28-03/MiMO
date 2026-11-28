@@ -31,6 +31,7 @@ public:
         for (int r = 0; r < 4; ++r)
         {
             ringTriggers[r].store(false);
+            ringMute[r].store(false);
             for (int s = 0; s < kMaxRingSteps; ++s)
                 stepActive[r][s].store(s == 0); // Primo step attivo per default
         }
@@ -79,7 +80,7 @@ public:
             if (currentStep != lastStepIdx[r])
             {
                 lastStepIdx[r] = currentStep;
-                if (stepActive[r][static_cast<size_t>(currentStep)].load())
+                if (!ringMute[r].load() && stepActive[r][static_cast<size_t>(currentStep)].load())
                     ringTriggers[r].store(true);
             }
         }
@@ -96,6 +97,22 @@ public:
 
     int getRingSteps(int r) const noexcept { return (r >= 0 && r < 4) ? ringSteps[r].load() : 4; }
     void setRingSteps(int r, int count) noexcept { if (r >= 0 && r < 4) ringSteps[r].store(juce::jlimit(1, kMaxRingSteps, count)); }
+
+    bool isRingMuted(int r) const noexcept { return (r >= 0 && r < 4) ? ringMute[r].load() : false; }
+    void setRingMuted(int r, bool muted) noexcept { if (r >= 0 && r < 4) ringMute[r].store(muted); }
+
+    void rotateRing(int r, int delta) noexcept
+    {
+        if (r < 0 || r >= 4) return;
+        const int n = juce::jlimit(1, kMaxRingSteps, ringSteps[r].load());
+        if (n <= 1) return;
+        bool tmp[kMaxRingSteps] {};
+        for (int s = 0; s < n; ++s)
+            tmp[s] = stepActive[r][static_cast<size_t>(s)].load();
+        const int shift = ((delta % n) + n) % n;
+        for (int s = 0; s < n; ++s)
+            stepActive[r][static_cast<size_t>((s + shift) % n)].store(tmp[s]);
+    }
 
     void setSteps(int newSteps) override
     {
@@ -250,7 +267,7 @@ public:
             if (currentStep != lastStepIdx[r])
             {
                 lastStepIdx[r] = currentStep;
-                if (stepActive[r][static_cast<size_t>(currentStep)].load())
+                if (!ringMute[r].load() && stepActive[r][static_cast<size_t>(currentStep)].load())
                     ringTriggers[r].store(true);
             }
         }
@@ -265,6 +282,7 @@ private:
     std::atomic<float> scanAngleNorm { 0.0f };
     std::atomic<bool> running { true };
     std::array<std::atomic<int>, 4> ringSteps;
+    std::array<std::atomic<bool>, 4> ringMute;
     std::array<std::array<std::atomic<bool>, kMaxRingSteps>, 4> stepActive;
     std::array<std::atomic<bool>, 4> ringTriggers;
     int lastStepIdx[4] = { -1, -1, -1, -1 };
@@ -287,11 +305,16 @@ public:
             trackCurrentStep[t].store(0);
             trackMute[t].store(false);
             trackSolo[t].store(false);
+            ratchetRemaining[t] = 0;
+            ratchetIntervalSamples[t] = 0.0;
+            ratchetAccSamples[t] = 0.0;
+            ratchetVel[t] = 0.85f;
             for (int s = 0; s < 64; ++s)
             {
                 grid[t][s].store(false);
                 stepVel[t][s].store(0.90f);
                 stepProb[t][s].store(1.0f);
+                stepRatchet[t][s].store(1);
             }
         }
         // Pattern standard di fabbrica ripetuto fino a 64 step
@@ -317,6 +340,8 @@ public:
         {
             trackTriggers[t].store(false);
             trackCurrentStep[t].store(0);
+            ratchetRemaining[t] = 0;
+            ratchetAccSamples[t] = 0.0;
         }
     }
 
@@ -326,7 +351,7 @@ public:
         advanceGridStep((subVoice == 99 || isTriggerResetMode()) ? 0 : -1);
     }
 
-    void advanceGridStep(int forcedStep = -1) noexcept
+    void advanceGridStep(int forcedStep = -1, double stepDurationSamples = 0.0) noexcept
     {
         const int sc = std::max(1, stepCount.load());
         const int nextGlobal = (forcedStep >= 0) ? (forcedStep % sc) : ((currentStep.load() + 1) % sc);
@@ -336,19 +361,36 @@ public:
         for (int t = 0; t < 4; ++t)
             if (trackSolo[t].load()) { anySolo = true; break; }
 
+        const bool fillOn = fillMode.load();
+        const double curBpm = static_cast<double>(juce::jlimit(30.0f, 300.0f, bpm.load()));
+        const double effectiveStep = (stepDurationSamples > 64.0) ? stepDurationSamples : (sr * (60.0 / curBpm) * 0.25);
+
         for (int t = 0; t < 4; ++t)
         {
             const int tsc = juce::jlimit(1, 64, trackSteps[t].load());
             const int tStep = (forcedStep >= 0) ? (forcedStep % tsc) : ((trackCurrentStep[t].load() + 1) % tsc);
             trackCurrentStep[t].store(tStep);
+            ratchetRemaining[t] = 0;
+            ratchetAccSamples[t] = 0.0;
 
             if (trackMute[t].load() || (anySolo && !trackSolo[t].load()))
                 continue;
 
-            if (grid[t][tStep].load())
+            bool activeHit = grid[t][tStep].load();
+            float hitVel = stepVel[t][tStep].load();
+            int ratchet = stepRatchet[t][tStep].load();
+
+            if (fillOn)
+            {
+                if (t == 1 && (tStep % 2 == 0)) { activeHit = true; hitVel = 0.85f; ratchet = std::max(ratchet, 2); }
+                else if (t == 3) { activeHit = true; hitVel = (tStep % 2 == 0) ? 0.92f : 0.72f; }
+                else if (t == 2 && (tStep % 4 == 3)) { activeHit = true; hitVel = 0.95f; }
+            }
+
+            if (activeHit)
             {
                 const float prob = stepProb[t][tStep].load();
-                bool fire = (prob >= 0.99f);
+                bool fire = (prob >= 0.99f) || fillOn;
                 if (!fire && prob > 0.01f)
                 {
                     rng = rng * 1664525u + 1013904223u;
@@ -357,8 +399,14 @@ public:
                 }
                 if (fire)
                 {
-                    trackTriggerVel[t].store(stepVel[t][tStep].load());
+                    trackTriggerVel[t].store(hitVel);
                     trackTriggers[t].store(true);
+                    if (ratchet > 1)
+                    {
+                        ratchetRemaining[t] = ratchet - 1;
+                        ratchetIntervalSamples[t] = std::max(32.0, effectiveStep / static_cast<double>(ratchet));
+                        ratchetVel[t] = std::max(0.25f, hitVel * 0.82f);
+                    }
                 }
             }
         }
@@ -390,6 +438,45 @@ public:
     void setTrackMuted(int t, bool m) noexcept { if (t >= 0 && t < 4) trackMute[t].store(m); }
     bool isTrackSolo(int t) const noexcept { return (t >= 0 && t < 4) ? trackSolo[t].load() : false; }
     void setTrackSolo(int t, bool s) noexcept { if (t >= 0 && t < 4) trackSolo[t].store(s); }
+
+    bool isFillMode() const noexcept { return fillMode.load(); }
+    void setFillMode(bool f) noexcept { fillMode.store(f); }
+
+    void auditionTrack(int t) noexcept
+    {
+        if (t >= 0 && t < 4)
+        {
+            trackTriggerVel[t].store(0.92f);
+            trackTriggers[t].store(true);
+        }
+    }
+
+    void shiftTrack(int t, int delta) noexcept
+    {
+        if (t < 0 || t >= 4) return;
+        const int n = juce::jlimit(1, 32, trackSteps[t].load());
+        if (n <= 1) return;
+        bool gTmp[32] {};
+        float vTmp[32] {};
+        float pTmp[32] {};
+        int rTmp[32] {};
+        for (int s = 0; s < n; ++s)
+        {
+            gTmp[s] = grid[t][s].load();
+            vTmp[s] = stepVel[t][s].load();
+            pTmp[s] = stepProb[t][s].load();
+            rTmp[s] = stepRatchet[t][s].load();
+        }
+        const int sh = ((delta % n) + n) % n;
+        for (int s = 0; s < n; ++s)
+        {
+            const int dst = (s + sh) % n;
+            grid[t][dst].store(gTmp[s]);
+            stepVel[t][dst].store(vTmp[s]);
+            stepProb[t][dst].store(pTmp[s]);
+            stepRatchet[t][dst].store(rTmp[s]);
+        }
+    }
 
     bool isStepActive(int track, int step) const noexcept
     {
@@ -430,6 +517,16 @@ public:
             stepProb[track][step].store(juce::jlimit(0.0f, 1.0f, p));
     }
 
+    int getStepRatchet(int track, int step) const noexcept
+    {
+        return (track >= 0 && track < 4 && step >= 0 && step < 64) ? stepRatchet[track][step].load() : 1;
+    }
+    void setStepRatchet(int track, int step, int ratchet) noexcept
+    {
+        if (track >= 0 && track < 4 && step >= 0 && step < 64)
+            stepRatchet[track][step].store(juce::jlimit(1, 4, ratchet));
+    }
+
     void applyEuclideanToTrack(int track, int pulses, int steps, int rot = 0) noexcept
     {
         if (track < 0 || track >= 4) return;
@@ -445,6 +542,7 @@ public:
             {
                 stepVel[track][s].store((s == 0) ? 0.98f : 0.82f);
                 stepProb[track][s].store(1.0f);
+                stepRatchet[track][s].store(1);
             }
         }
     }
@@ -461,6 +559,8 @@ public:
         {
             trackTriggers[t].store(false);
             trackCurrentStep[t].store(0);
+            ratchetRemaining[t] = 0;
+            ratchetAccSamples[t] = 0.0;
         }
     }
 
@@ -479,7 +579,7 @@ public:
         if (paramKey == "bpm" || paramKey == "rate")
             bpm.store(40.0f + v * 200.0f);
         else if (paramKey == "steps")
-            setSteps(1 + juce::roundToInt(v * 15.0f));
+            setSteps(1 + juce::roundToInt(v * 31.0f));
         else if (paramKey == "swing")
             swing.store(v * 0.40f);
     }
@@ -488,6 +588,22 @@ public:
     {
         if (!running.load() || numSamples <= 0)
             return;
+
+        for (int t = 0; t < 4; ++t)
+        {
+            if (ratchetRemaining[t] > 0 && ratchetIntervalSamples[t] > 16.0)
+            {
+                ratchetAccSamples[t] += static_cast<double>(numSamples);
+                if (ratchetAccSamples[t] >= ratchetIntervalSamples[t])
+                {
+                    ratchetAccSamples[t] -= ratchetIntervalSamples[t];
+                    --ratchetRemaining[t];
+                    trackTriggerVel[t].store(ratchetVel[t]);
+                    trackTriggers[t].store(true);
+                    ratchetVel[t] = std::max(0.20f, ratchetVel[t] * 0.88f);
+                }
+            }
+        }
 
         const double curBpm = static_cast<double>(juce::jlimit(30.0f, 300.0f, bpm.load()));
         const double baseStep = sr * (60.0 / curBpm) * 0.25;
@@ -500,7 +616,7 @@ public:
         if (samplesElapsed >= stepSamples)
         {
             samplesElapsed -= stepSamples;
-            advanceGridStep(-1);
+            advanceGridStep(-1, stepSamples);
         }
     }
 
@@ -513,6 +629,7 @@ private:
     std::atomic<int> currentStep { 0 };
     std::atomic<int> stepCount { 16 };
     std::atomic<bool> running { true };
+    std::atomic<bool> fillMode { false };
     std::array<std::atomic<int>, 4> trackSteps;
     std::array<std::atomic<int>, 4> trackCurrentStep;
     std::array<std::atomic<bool>, 4> trackMute;
@@ -520,8 +637,13 @@ private:
     std::array<std::array<std::atomic<bool>, 64>, 4> grid;
     std::array<std::array<std::atomic<float>, 64>, 4> stepVel;
     std::array<std::array<std::atomic<float>, 64>, 4> stepProb;
+    std::array<std::array<std::atomic<int>, 64>, 4> stepRatchet;
     std::array<std::atomic<bool>, 4> trackTriggers;
     std::array<std::atomic<float>, 4> trackTriggerVel;
+    int ratchetRemaining[4] = { 0, 0, 0, 0 };
+    double ratchetIntervalSamples[4] = { 0.0, 0.0, 0.0, 0.0 };
+    double ratchetAccSamples[4] = { 0.0, 0.0, 0.0, 0.0 };
+    float ratchetVel[4] = { 0.85f, 0.85f, 0.85f, 0.85f };
 };
 
 // ============================================================================
@@ -533,9 +655,14 @@ class PianoRollNode : public mimo::audio::NodeAudioProcessor
 public:
     PianoRollNode()
     {
+        for (int s = 0; s < 64; ++s)
+            stepVel[s].store(0.88f);
         for (int n = 0; n < 12; ++n)
             for (int s = 0; s < 64; ++s)
+            {
                 notes[n][s].store(false);
+                noteLength[n][s].store(1);
+            }
 
         // Pattern melodico pentatonico di default
         for (int base = 0; base < 64; base += 16)
@@ -558,6 +685,7 @@ public:
         currentStep.store(0);
         currentMidiNote.store(60);
         triggerFired.store(false);
+        gateSustainSteps = 0;
     }
 
     void trigger(int subVoice, float /*velocity*/) noexcept override
@@ -582,6 +710,8 @@ public:
                 currentPitchCv.store(juce::jlimit(0.0f, 1.0f, cv));
                 const int midiN = juce::jlimit(0, 127, 36 + octaveOffset.load() * 12 + n + rootShift);
                 currentMidiNote.store(midiN, std::memory_order_release);
+                currentVel.store(stepVel[next].load(), std::memory_order_release);
+                gateSustainSteps = std::max(0, noteLength[n][next].load() - 1);
                 triggerFired.store(true);
                 gateActive.store(true);
                 found = true;
@@ -589,10 +719,34 @@ public:
             }
         }
         if (!found)
-            gateActive.store(false);
+        {
+            if (gateSustainSteps > 0)
+            {
+                --gateSustainSteps;
+                gateActive.store(true);
+            }
+            else
+            {
+                gateActive.store(false);
+            }
+        }
+    }
+
+    void auditionNote(int noteIdx) noexcept
+    {
+        if (noteIdx < 0 || noteIdx >= 12) return;
+        const int rootShift = chordRoot.load(std::memory_order_acquire) % 12;
+        const int midiN = juce::jlimit(0, 127, 36 + octaveOffset.load() * 12 + noteIdx + rootShift);
+        const float cv = (static_cast<float>(noteIdx + rootShift) + static_cast<float>(octaveOffset.load() * 12)) / 48.0f;
+        currentPitchCv.store(juce::jlimit(0.0f, 1.0f, cv));
+        currentMidiNote.store(midiN, std::memory_order_release);
+        currentVel.store(0.90f, std::memory_order_release);
+        gateActive.store(true);
+        triggerFired.store(true);
     }
 
     int getCurrentMidiNote() const noexcept { return currentMidiNote.load(std::memory_order_acquire); }
+    float getCurrentVel() const noexcept { return currentVel.load(std::memory_order_acquire); }
     bool pullTrigger() noexcept { return triggerFired.exchange(false); }
     int getCurrentStep() const noexcept { return currentStep.load(); }
     float getCurrentPitchCv() const noexcept { return currentPitchCv.load(); }
@@ -611,6 +765,46 @@ public:
             notes[noteIdx][step].store(!notes[noteIdx][step].load());
     }
 
+    void setNoteActive(int noteIdx, int step, bool active) noexcept
+    {
+        if (noteIdx >= 0 && noteIdx < 12 && step >= 0 && step < 64)
+            notes[noteIdx][step].store(active);
+    }
+
+    int getNoteLength(int noteIdx, int step) const noexcept
+    {
+        return (noteIdx >= 0 && noteIdx < 12 && step >= 0 && step < 64) ? noteLength[noteIdx][step].load() : 1;
+    }
+    void setNoteLength(int noteIdx, int step, int len) noexcept
+    {
+        if (noteIdx >= 0 && noteIdx < 12 && step >= 0 && step < 64)
+            noteLength[noteIdx][step].store(juce::jlimit(1, 4, len));
+    }
+
+    float getStepVelocity(int step) const noexcept
+    {
+        return (step >= 0 && step < 64) ? stepVel[step].load() : 0.88f;
+    }
+    void setStepVelocity(int step, float vel) noexcept
+    {
+        if (step >= 0 && step < 64)
+            stepVel[step].store(juce::jlimit(0.15f, 1.0f, vel));
+    }
+
+    void clearAllNotes() noexcept
+    {
+        for (int n = 0; n < 12; ++n)
+            for (int s = 0; s < 64; ++s)
+            {
+                notes[n][s].store(false);
+                noteLength[n][s].store(1);
+            }
+    }
+
+    int getOctaveOffset() const noexcept { return octaveOffset.load(); }
+    void setOctaveOffset(int oct) noexcept { octaveOffset.store(juce::jlimit(0, 3, oct)); }
+    void setStepCount(int sc) noexcept { stepCount.store(juce::jlimit(1, 64, sc)); }
+
     void setBpm(float newBpm) override { bpm.store(juce::jlimit(30.0f, 300.0f, newBpm)); }
     float getBpm() const noexcept override { return bpm.load(); }
 
@@ -626,6 +820,7 @@ public:
         currentStep.store(0);
         gateActive.store(false);
         triggerFired.store(false);
+        gateSustainSteps = 0;
     }
 
     void setSteps(int newSteps) override { stepCount.store(juce::jlimit(1, 64, newSteps)); }
@@ -663,7 +858,7 @@ public:
             samplesElapsed -= stepSamples;
             advanceRollStep(-1);
         }
-        else if (samplesElapsed >= stepSamples * 0.65)
+        else if (gateSustainSteps == 0 && samplesElapsed >= stepSamples * 0.65)
         {
             gateActive.store(false);
         }
@@ -672,16 +867,20 @@ public:
 private:
     double sr = 48000.0;
     double samplesElapsed = 0.0;
+    int gateSustainSteps = 0;
     std::atomic<float> bpm { 120.0f };
     std::atomic<int> octaveOffset { 1 };
     std::atomic<int> currentStep { 0 };
     std::atomic<int> stepCount { 16 };
     std::atomic<float> currentPitchCv { 0.25f };
+    std::atomic<float> currentVel { 0.88f };
     std::atomic<int> currentMidiNote { 60 };
     std::atomic<bool> gateActive { false };
     std::atomic<bool> triggerFired { false };
     std::atomic<bool> running { true };
+    std::array<std::atomic<float>, 64> stepVel;
     std::array<std::array<std::atomic<bool>, 64>, 12> notes;
+    std::array<std::array<std::atomic<int>, 64>, 12> noteLength;
 };
 
 // ============================================================================

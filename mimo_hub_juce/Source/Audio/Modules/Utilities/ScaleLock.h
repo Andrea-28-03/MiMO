@@ -50,6 +50,45 @@ public:
         return (outNote >= 0);
     }
 
+    int getRootNote() const noexcept { return rootNote; }
+    int getScaleTypeIdx() const noexcept { return static_cast<int>(currentScale); }
+    bool isCustomMode() const noexcept { return customScaleMode.load(); }
+    void setCustomMode(bool on) noexcept { customScaleMode.store(on); updateQuantizedOutput(); }
+
+    bool isPitchClassAllowed(int pc) const noexcept
+    {
+        const int p = ((pc % 12) + 12) % 12;
+        if (customScaleMode.load())
+            return (customNoteMask.load() & (1u << p)) != 0;
+        if (currentScale == ScaleType::Chromatic)
+            return true;
+        const auto intervals = getScaleIntervals(currentScale);
+        for (int deg : intervals)
+            if (((rootNote + deg) % 12) == p)
+                return true;
+        return false;
+    }
+
+    void togglePitchClass(int pc) noexcept
+    {
+        const int p = ((pc % 12) + 12) % 12;
+        if (!customScaleMode.load())
+        {
+            uint16_t mask = 0;
+            for (int i = 0; i < 12; ++i)
+                if (isPitchClassAllowed(i))
+                    mask |= static_cast<uint16_t>(1u << i);
+            customNoteMask.store(mask);
+            customScaleMode.store(true);
+        }
+        uint16_t m = customNoteMask.load();
+        m ^= static_cast<uint16_t>(1u << p);
+        if (m == 0)
+            m = static_cast<uint16_t>(1u << p);
+        customNoteMask.store(m);
+        updateQuantizedOutput();
+    }
+
     void setParameter(const juce::String& paramKey, float normalizedValue) override
     {
         const float v = juce::jlimit(0.0f, 1.0f, normalizedValue);
@@ -57,6 +96,7 @@ public:
         {
             const int idx = juce::roundToInt(v * 6.0f);
             currentScale = static_cast<ScaleType>(juce::jlimit(0, 6, idx));
+            customScaleMode.store(false);
             updateQuantizedOutput();
         }
         else if (paramKey == "root")
@@ -91,11 +131,14 @@ public:
     void setRootNote(int rootMidiPitchClass) noexcept
     {
         rootNote = (rootMidiPitchClass % 12 + 12) % 12;
+        updateQuantizedOutput();
     }
 
     void setScaleType(ScaleType type) noexcept
     {
         currentScale = type;
+        customScaleMode.store(false);
+        updateQuantizedOutput();
     }
 
     void setOctaveRange(int minOctave, int numOctaves) noexcept
@@ -124,6 +167,7 @@ public:
                 currentScale = ScaleType::Major;
                 break;
         }
+        customScaleMode.store(false);
         updateQuantizedOutput();
     }
 
@@ -137,12 +181,27 @@ public:
 
     float quantizeMidi(float continuousMidi) const noexcept
     {
-        if (currentScale == ScaleType::Chromatic)
+        if (!customScaleMode.load() && currentScale == ScaleType::Chromatic)
             return std::round(continuousMidi);
 
         const int rounded = juce::roundToInt(continuousMidi);
         const int octave = rounded / 12;
         const int pc = (rounded % 12 + 12) % 12;
+
+        if (customScaleMode.load())
+        {
+            const uint16_t mask = customNoteMask.load();
+            int closestPc = pc;
+            int minDist = 999;
+            for (int p = 0; p < 12; ++p)
+            {
+                if ((mask & (1u << p)) == 0) continue;
+                int dist = std::abs(pc - p);
+                dist = std::min(dist, 12 - dist);
+                if (dist < minDist) { minDist = dist; closestPc = p; }
+            }
+            return static_cast<float>(octave * 12 + closestPc);
+        }
 
         const auto intervals = getScaleIntervals(currentScale);
         int closestDegree = intervals[0];
@@ -151,7 +210,8 @@ public:
         for (int degree : intervals)
         {
             const int noteInKey = (rootNote + degree) % 12;
-            const int dist = std::abs(pc - noteInKey);
+            int dist = std::abs(pc - noteInKey);
+            dist = std::min(dist, 12 - dist);
             if (dist < minDist)
             {
                 minDist = dist;
@@ -193,6 +253,8 @@ private:
     int octaveSpan = 4; // 4 ottave
     float lastInputNorm = 0.5f;
     float lastQuantizedHz = 220.0f;
+    std::atomic<bool> customScaleMode { false };
+    std::atomic<uint16_t> customNoteMask { 0x0AB5u };
     std::atomic<float> lastQuantizedCv { 0.5f };
     std::atomic<int> pendingQuantizedMidi { -1 };
     std::atomic<float> pendingQuantizedVel { 0.85f };

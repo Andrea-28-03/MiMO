@@ -118,6 +118,10 @@ target_sources(MiMOHub PRIVATE
     Source/Audio/Modules/Utilities/MarblesMelodyNode.h
     Source/Audio/Modules/Utilities/StochasSequencerNode.h
     Source/Audio/Modules/Utilities/ParsimoniousChordNode.h
+    Source/Audio/Modules/Utilities/VocalSketchBuddyNode.h
+    Source/Audio/Modules/Utilities/VocalSketchBuddyNode.cpp
+    Source/Audio/Modules/Utilities/VocalOnnxTranscriber.h
+    Source/Audio/Modules/Utilities/VocalOnnxTranscriber.cpp
     Source/Audio/Modules/Utilities/SequencerUnits.h
     Source/Audio/Modules/Utilities/AdvancedSequencerUnits.h
     Source/Audio/Modules/Utilities/BuddyBpmNode.h
@@ -138,7 +142,11 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/CanvasNodeRenderer.cpp
     Source/GUI/RhythmSeqModuleUi.h
     Source/GUI/RhythmSeqModuleUi.cpp
+    Source/GUI/RhythmSeqMelodicUi.cpp
     Source/GUI/RhythmSeqGenerativeUi.cpp
+    Source/GUI/BuddyMathUi.cpp
+    Source/GUI/VocalSketchModuleUi.h
+    Source/GUI/VocalSketchModuleUi.cpp
     Source/GUI/CanvasHardwareRenderer.cpp
     Source/GUI/CanvasInstrumentRenderer.cpp
     Source/GUI/AutoModuleRenderer.h
