@@ -46,6 +46,22 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
 
     const int safeSamples = std::min(numSamples, 2048);
 
+    // V4.8.2/V4.8.3: Alimenta buffer circolare Cattura Retrospettiva 30s (Audio Input)
+    if (!retroAudioL.empty())
+    {
+        const float* in0 = (inputChannelData != nullptr && numInputChannels > 0) ? inputChannelData[0] : nullptr;
+        const float* in1 = (inputChannelData != nullptr && numInputChannels > 1) ? inputChannelData[1] : in0;
+        int wr = retroAudioWriteIdx.load(std::memory_order_relaxed);
+        for (int i = 0; i < safeSamples; ++i)
+        {
+            retroAudioL[static_cast<size_t>(wr)] = (in0 != nullptr) ? in0[i] : 0.0f;
+            retroAudioR[static_cast<size_t>(wr)] = (in1 != nullptr) ? in1[i] : 0.0f;
+            wr = (wr + 1) % kRetroAudioMaxSamples;
+        }
+        retroAudioWriteIdx.store(wr, std::memory_order_release);
+    }
+    totalSamplesProcessed.fetch_add(static_cast<uint64_t>(safeSamples), std::memory_order_relaxed);
+
     if (panicPending.exchange(false, std::memory_order_acq_rel))
     {
         {
@@ -119,13 +135,24 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     }
 
     // 2. Rendering degli Strumenti
+    const int curBarForRec = transport.getSnapshot().currentBar;
+    const bool globalRecActive = transport.isRecording();
+    const float* recInL = (inputChannelData != nullptr && numInputChannels > 0) ? inputChannelData[0] : nullptr;
+    const float* recInR = (inputChannelData != nullptr && numInputChannels > 1) ? inputChannelData[1] : recInL;
     for (auto& node : graphNodes)
     {
         if (node->isInstrument && node->processor != nullptr)
         {
+            if (auto* vt = dynamic_cast<dsp::VocalAudioTrackNode*>(node->processor.get()))
+            {
+                vt->setGlobalRecording(globalRecActive, curBarForRec);
+                vt->feedAudioInput(recInL, recInR, safeSamples);
+            }
             juce::FloatVectorOperations::clear(node->bufferL.data(), safeSamples);
             juce::FloatVectorOperations::clear(node->bufferR.data(), safeSamples);
             node->processor->processNode(node->bufferL.data(), node->bufferR.data(), safeSamples, false);
+            if (node->subGraphDsp != nullptr && node->subGraphDsp->hasActiveBlocks() && !node->isBypassed.load())
+                node->subGraphDsp->processBlock(node->bufferL.data(), node->bufferR.data(), safeSamples);
             node->realtimePeak.store(node->processor->getPeakLevel());
         }
     }
@@ -353,12 +380,14 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
             }
             else if (auto* pr = dynamic_cast<dsp::PianoRollNode*>(node->processor.get()))
             {
-                if (pr->pullTrigger())
+                int polyNotes[dsp::PianoRollNode::kMaxPolyOut] {};
+                float polyVels[dsp::PianoRollNode::kMaxPolyOut] {};
+                int polyCount = 0;
+                if (pr->pullPolyTrigger(polyNotes, polyVels, polyCount, dsp::PianoRollNode::kMaxPolyOut) && polyCount > 0)
                 {
-                    const int midiNote = pr->getCurrentMidiNote();
                     const float pitchCv = pr->getCurrentPitchCv();
-                    sendMidiNotesToTargets(*node, &midiNote, 1, 0.90f);
-                    dispatchTriggerPin(node->id, "trigger:out", 0, 0.90f, pitchCv);
+                    sendMidiNotesToTargets(*node, polyNotes, polyCount, polyVels[0]);
+                    dispatchTriggerPin(node->id, "trigger:out", 0, polyVels[0], pitchCv);
                 }
                 else if (!pr->isGateActive() && node->lastSentMidiCount > 0)
                 {

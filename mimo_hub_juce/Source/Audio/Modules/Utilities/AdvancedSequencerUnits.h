@@ -715,34 +715,43 @@ private:
 };
 
 // ============================================================================
-// Note Canvas / Piano Roll Libero (util-piano-roll) - Fase 12.3.3
-// Griglia melodica interattiva a 16 step con uscite Pitch CV e Gate/Trigger.
+// Note Canvas / Piano Roll Polifonico Multi-Ottava (util-piano-roll) - V4.8.1
+// Griglia melodica polifonica 3 ottave x 64 step con Scale Lock, durata & vel.
 // ============================================================================
 class PianoRollNode : public mimo::audio::NodeAudioProcessor
 {
 public:
+    static constexpr int kNumPitches = 36; // 3 ottave complete (C2..B4 base + octaveOffset)
+    static constexpr int kMaxSteps = 64;
+    static constexpr int kMaxPolyOut = 12;
+
     PianoRollNode()
     {
-        for (int s = 0; s < 64; ++s)
+        for (int s = 0; s < kMaxSteps; ++s)
             stepVel[s].store(0.88f);
-        for (int n = 0; n < 12; ++n)
-            for (int s = 0; s < 64; ++s)
-            {
-                notes[n][s].store(false);
-                noteLength[n][s].store(1);
-            }
-
-        // Pattern melodico pentatonico di default
-        for (int base = 0; base < 64; base += 16)
+        for (int p = 0; p < kNumPitches; ++p)
         {
-            notes[0][base + 0].store(true);  // C
-            notes[4][base + 2].store(true);  // E
-            notes[7][base + 4].store(true);  // G
-            notes[9][base + 6].store(true);  // A
-            notes[7][base + 8].store(true);  // G
-            notes[4][base + 10].store(true); // E
-            notes[2][base + 12].store(true); // D
-            notes[0][base + 14].store(true); // C
+            activeSustain[p] = 0;
+            for (int s = 0; s < kMaxSteps; ++s)
+            {
+                notes[p][s].store(false);
+                noteLength[p][s].store(1);
+                noteVel[p][s].store(0.88f);
+                noteMicro[p][s].store(0.0f);
+            }
+        }
+
+        // Pattern melodico pentatonico di default sull'ottava centrale (pitch 12..23)
+        for (int base = 0; base < kMaxSteps; base += 16)
+        {
+            notes[12 + 0][base + 0].store(true);  // C
+            notes[12 + 4][base + 2].store(true);  // E
+            notes[12 + 7][base + 4].store(true);  // G
+            notes[12 + 9][base + 6].store(true);  // A
+            notes[12 + 7][base + 8].store(true);  // G
+            notes[12 + 4][base + 10].store(true); // E
+            notes[12 + 2][base + 12].store(true); // D
+            notes[12 + 0][base + 14].store(true); // C
         }
     }
 
@@ -753,7 +762,10 @@ public:
         currentStep.store(0);
         currentMidiNote.store(60);
         triggerFired.store(false);
-        gateSustainSteps = 0;
+        polyTriggerReady.store(false);
+        polyOutCount.store(0);
+        for (int p = 0; p < kNumPitches; ++p)
+            activeSustain[p] = 0;
     }
 
     void trigger(int subVoice, float /*velocity*/) noexcept override
@@ -762,55 +774,162 @@ public:
         advanceRollStep((subVoice == 99 || isTriggerResetMode()) ? 0 : -1);
     }
 
+    int snapPitchToScale(int pitch36) const noexcept
+    {
+        static constexpr int kScaleIntervals[8][7] = {
+            { 0, 2, 4, 5, 7, 9, 11 }, // Major
+            { 0, 2, 3, 5, 7, 8, 10 }, // Minor
+            { 0, 2, 4, 5, 7, 9, 10 }, // Mixolydian
+            { 0, 2, 4, 5, 7, 9, 11 }, // Lydian-ish
+            { 0, 2, 3, 5, 7, 9, 10 }, // Dorian
+            { 0, 2, 5, 7, 9, 10, 0 }, // Pentatonic
+            { 0, 3, 6, 9, 0, 3, 6 },  // Dim
+            { 0, 4, 8, 0, 4, 8, 0 }   // Aug
+        };
+        const int root = chordRoot.load(std::memory_order_acquire) % 12;
+        const int type = juce::jlimit(0, 7, chordType.load(std::memory_order_acquire));
+        const int pc = ((pitch36 % 12) + 12) % 12;
+        int bestDist = 99;
+        int bestPc = pc;
+        for (int deg : kScaleIntervals[type])
+        {
+            const int targetPc = (root + deg) % 12;
+            const int d = std::min(std::abs(pc - targetPc), 12 - std::abs(pc - targetPc));
+            if (d < bestDist)
+            {
+                bestDist = d;
+                bestPc = targetPc;
+            }
+        }
+        const int octave = pitch36 / 12;
+        return juce::jlimit(0, kNumPitches - 1, octave * 12 + bestPc);
+    }
+
     void advanceRollStep(int forcedStep = -1) noexcept
     {
         const int sc = std::max(1, stepCount.load());
         const int next = (forcedStep >= 0) ? (forcedStep % sc) : ((currentStep.load() + 1) % sc);
         currentStep.store(next);
 
-        bool found = false;
-        for (int n = 0; n < 12; ++n)
+        bool anySustain = false;
+        for (int p = 0; p < kNumPitches; ++p)
         {
-            if (notes[n][next].load())
+            if (activeSustain[p] > 0)
             {
-                const int rootShift = chordRoot.load(std::memory_order_acquire) % 12;
-                const float cv = (static_cast<float>(n + rootShift) + static_cast<float>(octaveOffset.load() * 12)) / 48.0f;
-                currentPitchCv.store(juce::jlimit(0.0f, 1.0f, cv));
-                const int midiN = juce::jlimit(0, 127, 36 + octaveOffset.load() * 12 + n + rootShift);
-                currentMidiNote.store(midiN, std::memory_order_release);
-                currentVel.store(stepVel[next].load(), std::memory_order_release);
-                gateSustainSteps = std::max(0, noteLength[n][next].load() - 1);
-                triggerFired.store(true);
-                gateActive.store(true);
-                found = true;
-                break;
+                --activeSustain[p];
+                if (activeSustain[p] > 0)
+                    anySustain = true;
             }
         }
-        if (!found)
+
+        const int rootShift = chordRoot.load(std::memory_order_acquire) % 12;
+        const int baseOct = octaveOffset.load(std::memory_order_acquire);
+        const bool lock = scaleLock.load(std::memory_order_acquire);
+        const float hum = humanize.load(std::memory_order_acquire);
+
+        int count = 0;
+        int leadMidi = 60;
+        float leadVel = 0.88f;
+        float leadCv = 0.25f;
+
+        for (int p = 0; p < kNumPitches; ++p)
         {
-            if (gateSustainSteps > 0)
+            if (notes[p][next].load(std::memory_order_relaxed))
             {
-                --gateSustainSteps;
-                gateActive.store(true);
+                const int effPitch = lock ? snapPitchToScale(p) : p;
+                const int len = juce::jlimit(1, 16, noteLength[p][next].load(std::memory_order_relaxed));
+                float vel = noteVel[p][next].load(std::memory_order_relaxed);
+                if (hum > 0.01f)
+                {
+                    rng = rng * 1664525u + 1013904223u;
+                    const float jitter = (static_cast<float>(rng & 0xFFFFu) / 65535.0f - 0.5f) * 0.30f * hum;
+                    vel = juce::jlimit(0.15f, 1.0f, vel + jitter);
+                }
+
+                const int midiN = juce::jlimit(0, 127, 24 + baseOct * 12 + effPitch + rootShift);
+                const float cv = static_cast<float>(midiN - 36) / 48.0f;
+
+                if (count < kMaxPolyOut)
+                {
+                    polyOutNotes[count].store(midiN, std::memory_order_relaxed);
+                    polyOutVels[count].store(vel, std::memory_order_relaxed);
+                    ++count;
+                }
+                leadMidi = midiN;
+                leadVel = vel;
+                leadCv = juce::jlimit(0.0f, 1.0f, cv);
+                activeSustain[effPitch] = std::max(activeSustain[effPitch], len);
+                anySustain = true;
             }
-            else
-            {
-                gateActive.store(false);
-            }
+        }
+
+        if (count > 0)
+        {
+            currentPitchCv.store(leadCv);
+            currentMidiNote.store(leadMidi, std::memory_order_release);
+            currentVel.store(leadVel, std::memory_order_release);
+            polyOutCount.store(count, std::memory_order_release);
+            polyTriggerReady.store(true, std::memory_order_release);
+            triggerFired.store(true, std::memory_order_release);
+            gateActive.store(true, std::memory_order_release);
+        }
+        else
+        {
+            gateActive.store(anySustain, std::memory_order_release);
         }
     }
 
     void auditionNote(int noteIdx) noexcept
     {
-        if (noteIdx < 0 || noteIdx >= 12) return;
+        auditionPolyPitch(juce::jlimit(0, kNumPitches - 1, scrollPitch.load() + noteIdx));
+    }
+
+    void auditionPolyPitch(int pitch36) noexcept
+    {
+        if (pitch36 < 0 || pitch36 >= kNumPitches) return;
+        const int effPitch = scaleLock.load() ? snapPitchToScale(pitch36) : pitch36;
         const int rootShift = chordRoot.load(std::memory_order_acquire) % 12;
-        const int midiN = juce::jlimit(0, 127, 36 + octaveOffset.load() * 12 + noteIdx + rootShift);
-        const float cv = (static_cast<float>(noteIdx + rootShift) + static_cast<float>(octaveOffset.load() * 12)) / 48.0f;
+        const int midiN = juce::jlimit(0, 127, 24 + octaveOffset.load() * 12 + effPitch + rootShift);
+        const float cv = static_cast<float>(midiN - 36) / 48.0f;
         currentPitchCv.store(juce::jlimit(0.0f, 1.0f, cv));
         currentMidiNote.store(midiN, std::memory_order_release);
         currentVel.store(0.90f, std::memory_order_release);
+        polyOutNotes[0].store(midiN, std::memory_order_relaxed);
+        polyOutVels[0].store(0.90f, std::memory_order_relaxed);
+        polyOutCount.store(1, std::memory_order_release);
+        polyTriggerReady.store(true, std::memory_order_release);
         gateActive.store(true);
         triggerFired.store(true);
+    }
+
+    void recordLiveNote(int midiNote, float velocity, int durationSteps = 1) noexcept
+    {
+        const int step = juce::jlimit(0, std::max(1, stepCount.load()) - 1, currentStep.load());
+        const int rootShift = chordRoot.load(std::memory_order_acquire) % 12;
+        int pitch36 = midiNote - (24 + octaveOffset.load() * 12 + rootShift);
+        while (pitch36 < 0) pitch36 += 12;
+        while (pitch36 >= kNumPitches) pitch36 -= 12;
+        if (scaleLock.load())
+            pitch36 = snapPitchToScale(pitch36);
+        notes[pitch36][step].store(true, std::memory_order_relaxed);
+        noteLength[pitch36][step].store(juce::jlimit(1, 16, durationSteps), std::memory_order_relaxed);
+        noteVel[pitch36][step].store(juce::jlimit(0.15f, 1.0f, velocity), std::memory_order_relaxed);
+        stepVel[step].store(juce::jlimit(0.15f, 1.0f, velocity), std::memory_order_relaxed);
+    }
+
+    bool pullPolyTrigger(int* outNotes, float* outVels, int& outCount, int maxOut) noexcept
+    {
+        if (!polyTriggerReady.exchange(false, std::memory_order_acq_rel))
+            return false;
+        const int cnt = juce::jlimit(0, std::min(maxOut, kMaxPolyOut), polyOutCount.load(std::memory_order_acquire));
+        for (int i = 0; i < cnt; ++i)
+        {
+            outNotes[i] = polyOutNotes[i].load(std::memory_order_relaxed);
+            outVels[i] = polyOutVels[i].load(std::memory_order_relaxed);
+        }
+        outCount = cnt;
+        triggerFired.store(false, std::memory_order_relaxed);
+        return cnt > 0;
     }
 
     int getCurrentMidiNote() const noexcept { return currentMidiNote.load(std::memory_order_acquire); }
@@ -820,58 +939,116 @@ public:
     float getCurrentPitchCv() const noexcept { return currentPitchCv.load(); }
     bool isGateActive() const noexcept { return gateActive.load(); }
 
+    // Legacy 12-note window accessors (mapped via scrollPitch)
     bool isNoteActive(int noteIdx, int step) const noexcept
     {
-        if (noteIdx >= 0 && noteIdx < 12 && step >= 0 && step < 64)
-            return notes[noteIdx][step].load();
-        return false;
+        return isPolyNoteActive(scrollPitch.load() + noteIdx, step);
     }
-
     void toggleNote(int noteIdx, int step) noexcept
     {
-        if (noteIdx >= 0 && noteIdx < 12 && step >= 0 && step < 64)
-            notes[noteIdx][step].store(!notes[noteIdx][step].load());
+        const int p = scrollPitch.load() + noteIdx;
+        setPolyNoteActive(p, step, !isPolyNoteActive(p, step));
     }
-
     void setNoteActive(int noteIdx, int step, bool active) noexcept
     {
-        if (noteIdx >= 0 && noteIdx < 12 && step >= 0 && step < 64)
-            notes[noteIdx][step].store(active);
+        setPolyNoteActive(scrollPitch.load() + noteIdx, step, active);
     }
-
     int getNoteLength(int noteIdx, int step) const noexcept
     {
-        return (noteIdx >= 0 && noteIdx < 12 && step >= 0 && step < 64) ? noteLength[noteIdx][step].load() : 1;
+        return getPolyNoteLength(scrollPitch.load() + noteIdx, step);
     }
     void setNoteLength(int noteIdx, int step, int len) noexcept
     {
-        if (noteIdx >= 0 && noteIdx < 12 && step >= 0 && step < 64)
-            noteLength[noteIdx][step].store(juce::jlimit(1, 4, len));
+        setPolyNoteLength(scrollPitch.load() + noteIdx, step, len);
+    }
+
+    // Full 36-pitch polyphonic accessors
+    bool isPolyNoteActive(int pitch36, int step) const noexcept
+    {
+        if (pitch36 >= 0 && pitch36 < kNumPitches && step >= 0 && step < kMaxSteps)
+            return notes[pitch36][step].load(std::memory_order_relaxed);
+        return false;
+    }
+    void setPolyNoteActive(int pitch36, int step, bool active) noexcept
+    {
+        if (pitch36 >= 0 && pitch36 < kNumPitches && step >= 0 && step < kMaxSteps)
+            notes[pitch36][step].store(active, std::memory_order_relaxed);
+    }
+    int getPolyNoteLength(int pitch36, int step) const noexcept
+    {
+        if (pitch36 >= 0 && pitch36 < kNumPitches && step >= 0 && step < kMaxSteps)
+            return noteLength[pitch36][step].load(std::memory_order_relaxed);
+        return 1;
+    }
+    void setPolyNoteLength(int pitch36, int step, int len) noexcept
+    {
+        if (pitch36 >= 0 && pitch36 < kNumPitches && step >= 0 && step < kMaxSteps)
+            noteLength[pitch36][step].store(juce::jlimit(1, 16, len), std::memory_order_relaxed);
+    }
+    float getPolyNoteVelocity(int pitch36, int step) const noexcept
+    {
+        if (pitch36 >= 0 && pitch36 < kNumPitches && step >= 0 && step < kMaxSteps)
+            return noteVel[pitch36][step].load(std::memory_order_relaxed);
+        return 0.88f;
+    }
+    void setPolyNoteVelocity(int pitch36, int step, float vel) noexcept
+    {
+        if (pitch36 >= 0 && pitch36 < kNumPitches && step >= 0 && step < kMaxSteps)
+            noteVel[pitch36][step].store(juce::jlimit(0.15f, 1.0f, vel), std::memory_order_relaxed);
+    }
+    float getPolyNoteMicro(int pitch36, int step) const noexcept
+    {
+        if (pitch36 >= 0 && pitch36 < kNumPitches && step >= 0 && step < kMaxSteps)
+            return noteMicro[pitch36][step].load(std::memory_order_relaxed);
+        return 0.0f;
+    }
+    void setPolyNoteMicro(int pitch36, int step, float micro) noexcept
+    {
+        if (pitch36 >= 0 && pitch36 < kNumPitches && step >= 0 && step < kMaxSteps)
+            noteMicro[pitch36][step].store(juce::jlimit(-0.4f, 0.4f, micro), std::memory_order_relaxed);
     }
 
     float getStepVelocity(int step) const noexcept
     {
-        return (step >= 0 && step < 64) ? stepVel[step].load() : 0.88f;
+        return (step >= 0 && step < kMaxSteps) ? stepVel[step].load() : 0.88f;
     }
     void setStepVelocity(int step, float vel) noexcept
     {
-        if (step >= 0 && step < 64)
-            stepVel[step].store(juce::jlimit(0.15f, 1.0f, vel));
+        const float v = juce::jlimit(0.15f, 1.0f, vel);
+        if (step >= 0 && step < kMaxSteps)
+        {
+            stepVel[step].store(v);
+            for (int p = 0; p < kNumPitches; ++p)
+                if (notes[p][step].load(std::memory_order_relaxed))
+                    noteVel[p][step].store(v, std::memory_order_relaxed);
+        }
     }
 
     void clearAllNotes() noexcept
     {
-        for (int n = 0; n < 12; ++n)
-            for (int s = 0; s < 64; ++s)
+        for (int p = 0; p < kNumPitches; ++p)
+            for (int s = 0; s < kMaxSteps; ++s)
             {
-                notes[n][s].store(false);
-                noteLength[n][s].store(1);
+                notes[p][s].store(false);
+                noteLength[p][s].store(1);
+                noteVel[p][s].store(0.88f);
+                noteMicro[p][s].store(0.0f);
             }
     }
 
     int getOctaveOffset() const noexcept { return octaveOffset.load(); }
     void setOctaveOffset(int oct) noexcept { octaveOffset.store(juce::jlimit(0, 3, oct)); }
-    void setStepCount(int sc) noexcept { stepCount.store(juce::jlimit(1, 64, sc)); }
+    int getScrollPitch() const noexcept { return scrollPitch.load(); }
+    void setScrollPitch(int sp) noexcept { scrollPitch.store(juce::jlimit(0, kNumPitches - 12, sp)); }
+    bool isScaleLock() const noexcept { return scaleLock.load(); }
+    void setScaleLock(bool l) noexcept { scaleLock.store(l); }
+    float getHumanize() const noexcept { return humanize.load(); }
+    void setHumanize(float h) noexcept { humanize.store(juce::jlimit(0.0f, 1.0f, h)); }
+    float getElasticQuantize() const noexcept { return elasticQuantize.load(); }
+    void setElasticQuantize(float q) noexcept { elasticQuantize.store(juce::jlimit(0.0f, 1.0f, q)); }
+    bool isRecArmed() const noexcept { return recArmed.load(); }
+    void setRecArmed(bool armed) noexcept { recArmed.store(armed); }
+    void setStepCount(int sc) noexcept { stepCount.store(juce::jlimit(1, kMaxSteps, sc)); }
 
     void setBpm(float newBpm) override { bpm.store(juce::jlimit(30.0f, 300.0f, newBpm)); }
     float getBpm() const noexcept override { return bpm.load(); }
@@ -888,10 +1065,12 @@ public:
         currentStep.store(0);
         gateActive.store(false);
         triggerFired.store(false);
-        gateSustainSteps = 0;
+        polyTriggerReady.store(false);
+        for (int p = 0; p < kNumPitches; ++p)
+            activeSustain[p] = 0;
     }
 
-    void setSteps(int newSteps) override { stepCount.store(juce::jlimit(1, 64, newSteps)); }
+    void setSteps(int newSteps) override { stepCount.store(juce::jlimit(1, kMaxSteps, newSteps)); }
     int getSteps() const noexcept override { return stepCount.load(); }
 
     void setParameter(const juce::String& paramKey, float normalizedValue) override
@@ -900,9 +1079,11 @@ public:
         if (paramKey == "bpm" || paramKey == "rate")
             bpm.store(40.0f + v * 200.0f);
         else if (paramKey == "steps")
-            stepCount.store(1 + juce::roundToInt(v * 15.0f));
+            stepCount.store(1 + juce::roundToInt(v * 63.0f));
         else if (paramKey == "octave")
             octaveOffset.store(juce::roundToInt(v * 3.0f));
+        else if (paramKey == "humanize")
+            humanize.store(v);
     }
 
     float getModulationValue(const juce::String& pinId) const noexcept override
@@ -926,18 +1107,28 @@ public:
             samplesElapsed -= stepSamples;
             advanceRollStep(-1);
         }
-        else if (gateSustainSteps == 0 && samplesElapsed >= stepSamples * 0.65)
+        else
         {
-            gateActive.store(false);
+            bool anyLongSustain = false;
+            for (int p = 0; p < kNumPitches; ++p)
+                if (activeSustain[p] > 1) { anyLongSustain = true; break; }
+            if (!anyLongSustain && samplesElapsed >= stepSamples * 0.72)
+                gateActive.store(false);
         }
     }
 
 private:
     double sr = 48000.0;
     double samplesElapsed = 0.0;
-    int gateSustainSteps = 0;
+    uint32_t rng = 0x51A9011u;
+    int activeSustain[kNumPitches] {};
     std::atomic<float> bpm { 120.0f };
     std::atomic<int> octaveOffset { 1 };
+    std::atomic<int> scrollPitch { 12 };
+    std::atomic<bool> scaleLock { false };
+    std::atomic<float> humanize { 0.0f };
+    std::atomic<float> elasticQuantize { 1.0f };
+    std::atomic<bool> recArmed { false };
     std::atomic<int> currentStep { 0 };
     std::atomic<int> stepCount { 16 };
     std::atomic<float> currentPitchCv { 0.25f };
@@ -945,10 +1136,16 @@ private:
     std::atomic<int> currentMidiNote { 60 };
     std::atomic<bool> gateActive { false };
     std::atomic<bool> triggerFired { false };
+    std::atomic<bool> polyTriggerReady { false };
+    std::atomic<int> polyOutCount { 0 };
+    std::array<std::atomic<int>, kMaxPolyOut> polyOutNotes {};
+    std::array<std::atomic<float>, kMaxPolyOut> polyOutVels {};
     std::atomic<bool> running { true };
-    std::array<std::atomic<float>, 64> stepVel;
-    std::array<std::array<std::atomic<bool>, 64>, 12> notes;
-    std::array<std::array<std::atomic<int>, 64>, 12> noteLength;
+    std::array<std::atomic<float>, kMaxSteps> stepVel;
+    std::array<std::array<std::atomic<bool>, kMaxSteps>, kNumPitches> notes;
+    std::array<std::array<std::atomic<int>, kMaxSteps>, kNumPitches> noteLength;
+    std::array<std::array<std::atomic<float>, kMaxSteps>, kNumPitches> noteVel;
+    std::array<std::array<std::atomic<float>, kMaxSteps>, kNumPitches> noteMicro;
 };
 
 // ============================================================================

@@ -5,6 +5,8 @@ project(MiMOHub VERSION 1.0.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+option(MIMO_ENABLE_ONNX "Abilita ONNX Runtime per trascrizione neurale VocalSketch" OFF)
+
 # Scaricamento automatico JUCE 7.0.12 (Tag stabile e leggero)
 set(FETCHCONTENT_UPDATES_DISCONNECTED ON CACHE BOOL "Skip FetchContent git updates when already populated")
 include(FetchContent)
@@ -143,6 +145,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/RhythmSeqModuleUi.h
     Source/GUI/RhythmSeqModuleUi.cpp
     Source/GUI/RhythmSeqMelodicUi.cpp
+    Source/GUI/PianoRollDrawer.cpp
+    Source/GUI/AudioTrackModuleUi.cpp
     Source/GUI/RhythmSeqGenerativeUi.cpp
     Source/GUI/BuddyMathUi.cpp
     Source/GUI/VocalSketchModuleUi.h

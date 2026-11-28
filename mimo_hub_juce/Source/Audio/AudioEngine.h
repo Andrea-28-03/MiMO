@@ -1,6 +1,9 @@
 #pragma once
 
 #include "AudioDSP.h"
+#include "GlobalTransport.h"
+#include "SubGraphDspProcessor.h"
+#include "Modules/Instruments/VocalAudioTrackNode.h"
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <vector>
@@ -82,6 +85,10 @@ public:
         std::vector<juce::String> mixerAutoMimoSourceIds;
         int mixerTotalChannels = 1;
 
+        bool isBypassed_unused_placeholder = false;
+        bool hasExplicitBpmCable = false;
+        bool hasExplicitChordCable = false;
+
         std::unique_ptr<NodeAudioProcessor> processor;
         std::atomic<bool> isBypassed { false };
         std::atomic<float> outputGain { 1.0f };
@@ -96,8 +103,11 @@ public:
 
         // Tracking Note MIDI & Stato Gate senza allocazioni sul thread audio
         std::atomic<int> heldMidiNotes { 0 };
-        int lastSentMidiNotes[4] = { -1, -1, -1, -1 };
+        int lastSentMidiNotes[12] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
         uint8_t lastSentMidiCount = 0;
+
+        // V4.8.4: Sub-Graph Micro-DSP reale eseguibile per il Sub-Canvas del nodo
+        std::unique_ptr<dsp::SubGraphDspProcessor> subGraphDsp;
     };
 
     AudioEngine();
@@ -109,6 +119,7 @@ public:
     void resetDSP(double sampleRate);
     void syncGraph(const std::vector<NodeGraphDescriptor>& descriptors, const std::vector<NodeAudioRoute>& routes);
     void syncGraphRoutes(const std::vector<NodeAudioRoute>& routes);
+    void syncSubGraphDsp(const juce::String& nodeId, const std::vector<std::tuple<int, float, float>>& blocks);
 
     // Controlli Standard V2 per Nodo
     void setNodeBpm(const juce::String& nodeId, float newBpm);
@@ -155,7 +166,9 @@ public:
     };
 
     std::shared_ptr<GraphNode> findGraphNodeSafe(const juce::String& nodeId) const;
+    std::shared_ptr<GraphNode> findGraphNodeTryLock(const juce::String& nodeId) const;
     Vst3BridgeStatusSnapshot getVst3StatusSnapshot(const juce::String& nodeId) const;
+    bool tryGetVst3StatusSnapshot(const juce::String& nodeId, Vst3BridgeStatusSnapshot& outSnap) const;
     std::vector<dsp::Vst3ParamChoice> getVst3AvailableParameters(const juce::String& nodeId) const;
     void loadVst3OnNode(const juce::String& nodeId, const dsp::ExternalPluginDescriptor& desc);
     void unloadVst3OnNode(const juce::String& nodeId);
@@ -259,6 +272,36 @@ public:
     float getMasterPeak() const noexcept { return masterPeak.load(); }
     bool isRunning() const noexcept { return isAudioRunning; }
 
+    GlobalTransport& getGlobalTransport() noexcept { return transport; }
+    const GlobalTransport& getGlobalTransport() const noexcept { return transport; }
+    void triggerPanic() noexcept { panicPending.store(true, std::memory_order_release); }
+
+    // V4.7.4: Audio & MIDI Studio (Multi-Canale, Cue 3-4, CPU/XRuns, PDC & Audition)
+    struct AudioStudioStatus
+    {
+        juce::String deviceTypeName { "Windows Audio" };
+        juce::String deviceName { "Default" };
+        double sampleRate = 48000.0;
+        int bufferSize = 256;
+        int activeInputChannels = 2;
+        int activeOutputChannels = 2;
+        float cpuUsagePercent = 0.0f;
+        int xrunCount = 0;
+        bool cueOutputEnabled = false;
+        bool pdcEnabled = true;
+        int totalPdcSamples = 0;
+        std::array<float, 4> inputPeaks { 0.0f, 0.0f, 0.0f, 0.0f };
+    };
+    AudioStudioStatus getAudioStudioStatus() const;
+    void cycleAudioDeviceType();
+    void cycleSampleRate();
+    void cycleBufferSize();
+    void toggleMultiChannelStudioIo();
+    void setCueOutputEnabled(bool enabled) noexcept { cueOutputEnabled.store(enabled, std::memory_order_release); }
+    void setPdcEnabled(bool enabled) noexcept { pdcEnabled.store(enabled, std::memory_order_release); }
+    void resetXRunCounter() noexcept { xrunCounter.store(0, std::memory_order_release); }
+    void triggerAuditionTone(const juce::String& nameHint, bool isEffect) noexcept;
+
     void audioDeviceAboutToStart(juce::AudioIODevice* device) override;
     void audioDeviceStopped() override {}
     void audioDeviceIOCallbackWithContext(const float* const* inputChannelData,
@@ -273,8 +316,13 @@ public:
     void triggerSoundById(int soundId, float velocity);
 
 private:
+    void updateExplicitSyncFlagsLocked() noexcept;
+    void applyAmbientSyncLocked(bool forcePlayState, bool forceRewind, bool forceBpmKey) noexcept;
     void propagateBpmSyncLocked(const juce::String& sourceNodeId, float newBpm) noexcept;
     void propagateChordSyncLocked(const juce::String& sourceNodeId, int rootNote, int chordType) noexcept;
+
+    GlobalTransport transport;
+    std::atomic<bool> panicPending { false };
     static bool isAudioCableRoute(const NodeAudioRoute& r) noexcept;
     static const float* getRouteBufferL(const GraphNode& src, const juce::String& sourcePinId) noexcept;
     static const float* getRouteBufferR(const GraphNode& src, const juce::String& sourcePinId) noexcept;
@@ -372,6 +420,41 @@ private:
     std::array<float, micRingBufferSize> micRingBuffer {};
     std::atomic<int> micRingWriteIndex { 0 };
     std::atomic<int> micRingReadIndex { 0 };
+
+    // V4.8.2: Cattura Retrospettiva 30s (MIDI + Audio circolare sempre attivo)
+    struct RetroMidiEvent
+    {
+        uint64_t samplePos = 0;
+        int midiNote = 60;
+        float velocity = 0.85f;
+        bool isNoteOn = true;
+    };
+    static constexpr int kRetroMidiMaxEvents = 512;
+    static constexpr int kRetroAudioMaxSamples = 48000 * 30;
+    std::array<RetroMidiEvent, kRetroMidiMaxEvents> retroMidiRing {};
+    std::atomic<int> retroMidiWriteIdx { 0 };
+    std::vector<float> retroAudioL;
+    std::vector<float> retroAudioR;
+    std::atomic<int> retroAudioWriteIdx { 0 };
+    std::atomic<uint64_t> totalSamplesProcessed { 0 };
+
+public:
+    void pushRetroMidiEvent(int midiNote, float velocity, bool isNoteOn) noexcept;
+    std::vector<RetroMidiEvent> extractRecentRetroMidi(double secondsBack = 16.0) const;
+    void extractRecentRetroAudio(std::vector<float>& outL, std::vector<float>& outR, double secondsBack = 16.0) const;
+
+private:
+
+    // V4.7.4: Telemetria & Routing Cue/PDC/Audition
+    std::atomic<bool> cueOutputEnabled { false };
+    std::atomic<bool> pdcEnabled { true };
+    std::atomic<int> totalPdcSamples { 0 };
+    std::atomic<int> xrunCounter { 0 };
+    std::array<std::atomic<float>, 4> inputChPeaks {};
+    std::atomic<int> auditionSamplesRemaining { 0 };
+    std::atomic<float> auditionFreqHz { 261.63f };
+    std::atomic<bool> auditionIsPerc { false };
+    float auditionPhase = 0.0f;
 };
 
 } // namespace mimo::audio

@@ -59,6 +59,7 @@ public:
     friend class LibraryDeckUi;
     friend class VisualModuleUi;
     friend class RhythmSeqModuleUi;
+friend class VocalSketchModuleUi;
     friend class RockPiMacroBridge;
     friend class PluginBridgeUi;
     friend class ScriptNodeUi;
@@ -76,6 +77,8 @@ public:
     friend class LibrarySettingsModal;
     friend class ProjectBarHud;
     friend class AudioStudioModal;
+    friend class PianoRollDrawer;
+    friend class AudioTrackModuleUi;
     friend class QwertyKeyboardController;
     friend class mimo::data::SongProjectManager;
     friend struct MiMOEyeDrawerAccess;
@@ -176,6 +179,8 @@ private:
     bool shortcutsModalOpen = false;
     bool colorLegendModalOpen = false;
     bool audioStudioModalOpen = false;
+    juce::String pianoRollDrawerNodeId;
+    int settingsModalTab = 0; // 0: Ingressi & Audio Master, 1: Librerie & Plugin, 2: Studio & Aspetto
     bool qwertyKeyboardEnabled = false;
     int qwertyOctave = 3;
     bool sidebarAuditionEnabled = true;

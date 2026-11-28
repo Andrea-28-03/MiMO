@@ -4,6 +4,7 @@
 #include "Modules/Instruments/SamplerSuiteVoices.h"
 #include "Modules/Effects/ParallelLibraryModules.h"
 #include "Modules/Plugins/CmajorJitRuntime.h"
+#include "Modules/Instruments/VocalAudioTrackNode.h"
 
 namespace mimo::audio
 {
@@ -123,6 +124,9 @@ std::unique_ptr<NodeAudioProcessor> NodeProcessorFactory::createProcessorForNode
         cmaj->compileCmajorSource(dsp::CmajorJitNode::getDefaultTemplateSource(), dummyErr);
         return cmaj;
     }
+
+    if (id.startsWithIgnoreCase("inst-vocal-track") || full.contains("vocal & audio track") || full.contains("vocal track"))
+        return std::make_unique<dsp::VocalAudioTrackNode>();
 
     if (id.startsWithIgnoreCase("util-midi-player") || full.contains("midi groove"))
         return std::make_unique<dsp::MidiGroovePlayerNode>();

@@ -12,12 +12,25 @@ void AudioEngine::triggerInstrument(const juce::String& targetNodeId, int subVoi
 
 void AudioEngine::triggerMidiFromAllKeyboards(int midiNote, float velocity, bool isNoteOn)
 {
+    pushRetroMidiEvent(midiNote, velocity, isNoteOn);
+
     std::vector<juce::String> kbdIds;
     {
         const std::lock_guard<std::mutex> lock(graphMutex);
+        const bool globalRec = transport.isRecording();
         for (const auto& n : graphNodes)
+        {
             if (n->id.startsWith("hw-midi-keyboard") && !n->isBypassed.load())
                 kbdIds.push_back(n->id);
+            if (isNoteOn && n->processor != nullptr)
+            {
+                if (auto* pr = dynamic_cast<dsp::PianoRollNode*>(n->processor.get()))
+                {
+                    if (globalRec || pr->isRecArmed())
+                        pr->recordLiveNote(midiNote, velocity, 1);
+                }
+            }
+        }
     }
     for (const auto& id : kbdIds)
         triggerMidiFromSource(id, midiNote, velocity, isNoteOn);
@@ -393,7 +406,7 @@ void AudioEngine::releasePreviousMidiNotes(GraphNode& src) noexcept
 void AudioEngine::sendMidiNotesToTargets(GraphNode& src, const int* notes, int count, float velocity) noexcept
 {
     releasePreviousMidiNotes(src);
-    const int safeCount = std::min(count, 4);
+    const int safeCount = std::min(count, 12);
     if (safeCount <= 0)
         return;
 

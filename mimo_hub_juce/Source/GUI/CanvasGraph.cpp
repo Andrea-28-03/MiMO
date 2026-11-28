@@ -118,6 +118,8 @@ float CanvasGeometry::getNodeCalculatedHeight(const CanvasNode& node)
         return 236.0f;
     if (node.id.startsWithIgnoreCase("ins-single-sampler"))
         return 246.0f;
+    if (node.id.startsWithIgnoreCase("inst-vocal-track"))
+        return 204.0f;
     if (node.id.startsWithIgnoreCase("ins-folder-sampler"))
         return 256.0f;
     if (node.id.startsWithIgnoreCase("ins-pad-rack"))
@@ -1904,6 +1906,20 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
             { "start", "Start",  0.0f, 0.95f, 0.0f, 0.0f, "",    true },
             { "end",   "End",    0.05f, 1.0f, 1.0f, 1.0f, "",    true }
         };
+        return node;
+    }
+    if (item.id.startsWithIgnoreCase("inst-vocal-track"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name.isNotEmpty() ? item.name : "Vocal & Audio Track";
+        node.subtitle = "Sampler & Audio";
+        node.instrumentName = node.label;
+        node.instrumentEngine = "MiMO Vocal Track";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 330.0f, 204.0f };
+        node.crayonColour = item.colour.isTransparent() ? MiMOLookAndFeel::familyInstrument : item.colour;
+        node.hasInstrument = true;
         return node;
     }
     if (item.id.startsWithIgnoreCase("buddy-bpm"))

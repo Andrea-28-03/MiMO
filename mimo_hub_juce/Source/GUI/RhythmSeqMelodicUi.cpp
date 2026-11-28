@@ -55,9 +55,10 @@ bool RhythmSeqModuleUi::paintMelodicIfHandled(juce::Graphics& g,
         const juce::Rectangle<float> octDec(box.getX() + 12.0f, box.getY() + 34.0f, 22.0f, 18.0f);
         const juce::Rectangle<float> octLbl(octDec.getRight() + 2.0f, box.getY() + 34.0f, 36.0f, 18.0f);
         const juce::Rectangle<float> octInc(octLbl.getRight() + 2.0f, box.getY() + 34.0f, 22.0f, 18.0f);
-        const juce::Rectangle<float> foldBtn(octInc.getRight() + 8.0f, box.getY() + 34.0f, 64.0f, 18.0f);
-        const juce::Rectangle<float> stampBtn(foldBtn.getRight() + 6.0f, box.getY() + 34.0f, 64.0f, 18.0f);
-        const juce::Rectangle<float> clrBtn(stampBtn.getRight() + 6.0f, box.getY() + 34.0f, 44.0f, 18.0f);
+        const juce::Rectangle<float> foldBtn(octInc.getRight() + 6.0f, box.getY() + 34.0f, 58.0f, 18.0f);
+        const juce::Rectangle<float> stampBtn(foldBtn.getRight() + 4.0f, box.getY() + 34.0f, 58.0f, 18.0f);
+        const juce::Rectangle<float> clrBtn(stampBtn.getRight() + 4.0f, box.getY() + 34.0f, 38.0f, 18.0f);
+        const juce::Rectangle<float> expBtn(box.getRight() - 40.0f, box.getY() + 34.0f, 28.0f, 18.0f);
 
         MiMOLookAndFeel::drawSketchBox(g, octDec, seed + 1, MiMOLookAndFeel::paperBg, 0.55f);
         MiMOLookAndFeel::drawSketchBox(g, octLbl, seed + 2, MiMOLookAndFeel::crayonLilac, 0.35f);
@@ -65,15 +66,17 @@ bool RhythmSeqModuleUi::paintMelodicIfHandled(juce::Graphics& g,
         MiMOLookAndFeel::drawSketchBox(g, foldBtn, seed + 4, foldOn ? juce::Colour(0xFF34A853) : MiMOLookAndFeel::paperBg, foldOn ? 0.78f : 0.45f);
         MiMOLookAndFeel::drawSketchBox(g, stampBtn, seed + 5, stampOn ? melCol : MiMOLookAndFeel::paperBg, stampOn ? 0.80f : 0.45f);
         MiMOLookAndFeel::drawSketchBox(g, clrBtn, seed + 6, MiMOLookAndFeel::paperBg, 0.60f);
+        MiMOLookAndFeel::drawSketchBox(g, expBtn, seed + 7, MiMOLookAndFeel::crayonCyan, 0.68f);
 
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(8.5f, juce::Font::bold));
         g.drawText("-", octDec.toNearestInt(), juce::Justification::centred);
         g.drawText("C" + juce::String(2 + oct), octLbl.toNearestInt(), juce::Justification::centred);
         g.drawText("+", octInc.toNearestInt(), juce::Justification::centred);
-        g.drawText(foldOn ? "FOLD ON" : "FOLD", foldBtn.toNearestInt(), juce::Justification::centred);
+        g.drawText(foldOn ? "LOCK ON" : "LOCK", foldBtn.toNearestInt(), juce::Justification::centred);
         g.drawText(stampOn ? "CHORD" : "1x NOTE", stampBtn.toNearestInt(), juce::Justification::centred);
         g.drawText("CLR", clrBtn.toNearestInt(), juce::Justification::centred);
+        g.drawText("[+]", expBtn.toNearestInt(), juce::Justification::centred);
 
         static constexpr bool kBlack[12] = { false, true, false, true, false, false, true, false, true, false, true, false };
         static const char* kNoteNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
@@ -346,13 +349,15 @@ bool RhythmSeqModuleUi::handleMelodicMouseDown(MainComponent& comp,
         const juce::Rectangle<float> octDec(box.getX() + 12.0f, box.getY() + 34.0f, 22.0f, 18.0f);
         const juce::Rectangle<float> octLbl(octDec.getRight() + 2.0f, box.getY() + 34.0f, 36.0f, 18.0f);
         const juce::Rectangle<float> octInc(octLbl.getRight() + 2.0f, box.getY() + 34.0f, 22.0f, 18.0f);
-        const juce::Rectangle<float> foldBtn(octInc.getRight() + 8.0f, box.getY() + 34.0f, 64.0f, 18.0f);
-        const juce::Rectangle<float> stampBtn(foldBtn.getRight() + 6.0f, box.getY() + 34.0f, 64.0f, 18.0f);
-        const juce::Rectangle<float> clrBtn(stampBtn.getRight() + 6.0f, box.getY() + 34.0f, 44.0f, 18.0f);
+        const juce::Rectangle<float> foldBtn(octInc.getRight() + 6.0f, box.getY() + 34.0f, 58.0f, 18.0f);
+        const juce::Rectangle<float> stampBtn(foldBtn.getRight() + 4.0f, box.getY() + 34.0f, 58.0f, 18.0f);
+        const juce::Rectangle<float> clrBtn(stampBtn.getRight() + 4.0f, box.getY() + 34.0f, 38.0f, 18.0f);
+        const juce::Rectangle<float> expBtn(box.getRight() - 40.0f, box.getY() + 34.0f, 28.0f, 18.0f);
 
+        if (expBtn.contains(worldPt)) { comp.pianoRollDrawerNodeId = (comp.pianoRollDrawerNodeId == node.id) ? juce::String() : node.id; comp.repaint(); return true; }
         if (octDec.contains(worldPt) && pr != nullptr) { pr->setOctaveOffset(pr->getOctaveOffset() - 1); node.seqOctaveOffset = pr->getOctaveOffset(); comp.repaint(); return true; }
         if (octInc.contains(worldPt) && pr != nullptr) { pr->setOctaveOffset(pr->getOctaveOffset() + 1); node.seqOctaveOffset = pr->getOctaveOffset(); comp.repaint(); return true; }
-        if (foldBtn.contains(worldPt)) { node.pianoScaleFold = !node.pianoScaleFold; comp.repaint(); return true; }
+        if (foldBtn.contains(worldPt)) { node.pianoScaleFold = !node.pianoScaleFold; if (pr != nullptr) pr->setScaleLock(node.pianoScaleFold); comp.repaint(); return true; }
         if (stampBtn.contains(worldPt)) { node.pianoChordStamp = (node.pianoChordStamp == 0) ? 1 : 0; comp.repaint(); return true; }
         if (clrBtn.contains(worldPt) && pr != nullptr) { pr->clearAllNotes(); comp.pushUndoSnapshot(); comp.repaint(); return true; }
 

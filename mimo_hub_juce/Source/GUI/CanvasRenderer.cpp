@@ -822,7 +822,7 @@ bool CanvasRenderer::handleNestedModalMouseDown(MainComponent& comp, const juce:
         if (n.id != comp.expandedNodeId)
             continue;
 
-        auto syncExposedParamsToDirect = [](CanvasNode& node) {
+        auto syncExposedParamsToDirect = [&comp](CanvasNode& node) {
             if (node.type == NodeType::InstrumentNode)
             {
                 std::vector<KnobParam> exposed;
@@ -833,6 +833,27 @@ bool CanvasRenderer::handleNestedModalMouseDown(MainComponent& comp, const juce:
                 if (!exposed.empty())
                     node.directParams = exposed;
             }
+            // V4.8.4: Sincronizza catena Micro-DSP reale verso AudioEngine
+            std::vector<std::tuple<int, float, float>> dspBlocks;
+            for (const auto& blk : node.innerBlocks)
+            {
+                int kind = 0;
+                const auto lid = (blk.id + " " + blk.label).toLowerCase();
+                if (lid.contains("osc")) kind = 1;
+                else if (lid.contains("noise")) kind = 2;
+                else if (lid.contains("svf") || lid.contains("filtro")) kind = 3;
+                else if (lid.contains("env") || lid.contains("vca") || lid.contains("uscita")) kind = 4;
+                else if (lid.contains("sat") || lid.contains("tanh") || lid.contains("clip")) kind = 5;
+                else if (lid.contains("dly") || lid.contains("delay") || lid.contains("comb")) kind = 6;
+                else if (lid.contains("lfo")) kind = 7;
+                if (kind > 0)
+                {
+                    const float p0 = !blk.params.empty() ? blk.params[0].value : 0.5f;
+                    const float p1 = blk.params.size() > 1 ? blk.params[1].value : 0.5f;
+                    dspBlocks.emplace_back(kind, p0, p1);
+                }
+            }
+            comp.audioEngine.syncSubGraphDsp(node.id, dspBlocks);
         };
 
         // Fase 9.3: Salva Preset

@@ -2,7 +2,9 @@
 #include "AutoModuleRenderer.h"
 #include "CanvasNodeRenderer_Advanced.h"
 #include "CanvasStage14Modules.h"
+#include "VocalSketchModuleUi.h"
 #include "SamplerModuleUi.h"
+#include "AudioTrackModuleUi.h"
 #include "SamplerRackUi.h"
 #include "LibraryDeckUi.h"
 #include "VisualModuleUi.h"
@@ -93,9 +95,18 @@ void CanvasRenderer::paintCanvasNode(juce::Graphics& g, MainComponent& comp, con
     {
         return;
     }
+    else if (VocalSketchModuleUi::paintIfHandled(g, comp, node, box, seed, isNodeSelected, glow))
+    {
+        return;
+    }
     else if (SamplerModuleUi::isSingleSamplerId(node.id))
     {
         SamplerModuleUi::paintSingleSamplerNode(g, comp, node, box, seed, isNodeSelected, glow);
+        return;
+    }
+    else if (AudioTrackModuleUi::isVocalTrackId(node.id))
+    {
+        AudioTrackModuleUi::paintVocalTrackNode(g, comp, node, box, seed, isNodeSelected, glow);
         return;
     }
     else if (SamplerModuleUi::isFolderSamplerId(node.id))

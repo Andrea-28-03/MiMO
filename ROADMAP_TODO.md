@@ -311,12 +311,12 @@
 ## 🏛️ FASE 13: Ecosistema Moduli A (Core Nativi, Sintesi Headless DaisySP, Utility Bespoke & M-VAVE FM-1)
 *Obiettivo: Integrare i motori sonori di fabbrica ultra-rapidi, stabili a 60 FPS e a zero carico CPU sul PC, collegando anche il sintetizzatore tascabile economico M-VAVE FM-1.*
 
-- [x] **13.1. Integrazione DSP Headless da DaisySP (Batteria Analogica, Karplus Pluck, ReverbSC)** `[@AUDIO @STANDARDS]`
+- [x] **13.1. Integrazione DSP Headless da DaisySP (Batteria Analogica & Karplus Pluck)** `[@AUDIO @STANDARDS]`
   - **Sorgente Open Source:** [DaisySP (Electro-Smith)](https://github.com/electro-smith/DaisySP) (Licenza MIT).
   - **Implementazione:** Wrapper `NodeAudioProcessor` C++ nativo privo di dipendenze esterne:
     - *Analog Drums 808/909:* `daisysp::AnalogBassDrum`, `daisysp::AnalogSnareDrum`, `daisysp::HiHat` con macro One-Knob su card pastello salvia (`DaisyDrumVoice.h`).
     - *Acoustic Pluck Karplus-Strong:* `daisysp::StringVoice` per suoni di chitarre acustiche, arpe e koto pilotati da MediaPipe/Piezo.
-    - *Studio ReverbSC:* Algoritmo Dattorro/Costello stereo denso e privo di risonanze metalliche, con 3 macro pastello: `[Spazio]`, `[Colore]`, `[Mix]`.
+    - *Nota Riverbero (allineamento `TODO_REFACTOR_NODI_SUONO.md` 1.4):* `ReverbSC` omesso per evitare duplicazione con `Lush FDN Reverb` (`fx-riverbero-fdn`) e `Space / IR Convolver` (V4.4.5).
 - [x] **13.2. Modulo Hardware Bridge: M-VAVE FM-1 USB Pocket Synth** `[@COMMS @AUDIO @HARDWARE @HUB]`
   - **Sorgenti Open Source:** [m-vave/fm1_open](https://github.com/m-vave/fm1_open), [joakimeriksson/fm1-dock](https://github.com/joakimeriksson/fm1-dock), [aroum/fm1-custom-fw](https://github.com/aroum/fm1-custom-fw).
   - **Implementazione:**
@@ -620,6 +620,91 @@
 
 ---
 
+## 🎼 FASI V4.7 → V4.11: Flusso Integrale "Canzone Completa" (Pro Studio × Intuitività MiMO)
+*Principio guida: Portare un musicista dall'idea grezza al master finito senza trasformare MiMO in una DAW grigia: meccaniche anticonvenzionali native MiMO ("Aria Condivisa", Cattura Retrospettiva, Mappa della Canzone, Automazioni Gestuali, Spettro Anti-Mascheramento) + Progressive Disclosure (Base immediato / Esperto a 1 click), nel rispetto del vincolo Strangler Fig.*
+
+### ⏱️ FASE V4.7: Fondamenta da Studio — Trasporto Globale, "Aria Condivisa", Progetto `.mimosong` & Pulizia Nodi Suono
+*Obiettivo: Dare al musicista un cuore ritmico e tonale unico per tutto il brano, un salvataggio progetto affidabile e chiudere le ultime pulizie dei nodi esistenti.*
+
+- [x] **V4.7.1. Barra di Trasporto Globale, Metronomo/Count-in, Tasto `PANIC` & "Aria Condivisa" (*Ambient Sync*)** `[@LOGIC @AUDIO @HUB]`
+  - Slim bar superiore non invasiva: `▶ Play / ■ Stop` (`Spazio`), `⏮ Bar 1`, `● Rec` (`R`), `Loop A–B`, contatore `Battuta : Beat : 16°`, `BPM`, `Metrica` (`4/4, 3/4, 6/8, 5/4, 7/8`), `Tonalità & Scala Globale` di progetto, **Metronomo udibile con Count-in (1–2 battute)** instradabile sul bus Cuffie/Cue e pulsante rosso **`PANIC`** (*All Notes Off* + flush code audio).
+  - **Meccanica Anticonvenzionale "Aria Condivisa" (*Ambient Sync*):** tutti i sequencer, looper, Buddy ed effetti tempo-dipendenti nascono agganciati implicitamente a Play/Stop, fase Battuta 1, BPM e Scala del progetto (zero spaghetti di cavi ocra/verdi). Innestare un cavo fisico su `sync:bpm` o `sync:chord` fa scattare automaticamente l'*Override Locale* del singolo nodo per libertà modulare totale.
+- [x] **V4.7.2. Pulizia & Allineamento Nodi Suono Residui (da `TODO_REFACTOR_NODI_SUONO.md` 1.1, 2.2, 3.4)** `[@AUDIO @HUB @LOGIC]`
+  - **Clock Divider (`1.1`):** mantenere `buddy-bpm` (sincronizzato al Trasporto Globale) come riferimento tempo e convertire `util-clocked-master` in un **Clock Divider / Trigger Multiplier** (`sync:bpm` in, manopole `div1`, `div2`, `div3`, `swing` e 3 uscite `trigger:div1..3`).
+  - **Effetti Tempo-Dipendenti & Categorie (`2.2` + `3.4`):** dotare `fx-shuffler` e `fx-eco-nastro` di pin `sync:bpm` (più *Ambient Sync*), verificare lo scaling normalizzato `0..1` rispetto alle unità mostrate su `fx-autotune` e `fx-shuffler`, e collocare `ut-looper-tape` nella sottocartella chiara *Registrazione & Performance Audio*.
+- [x] **V4.7.3. Gestione Progetto Canzone (`.mimosong`), Auto-Save & *Collect All*** `[@DATA @HUB @LOGIC]`
+  - Ciclo completo *Nuovo / Apri / Salva / Salva Versione (`v1`, `v2_mix`)* con indicatore `dirty state` (`•`) e conferma anti-perdita alla chiusura.
+  - **Auto-Save periodico + Crash Recovery** al riavvio e funzione **"Raccogli Tutti i File" (*Collect All & Save*)** per impacchettare sample, registrazioni audio e IR dentro la cartella progetto senza mai rompere riferimenti.
+- [x] **V4.7.4. Audio I/O Multi-Canale, Precisione Controlli, Tastiera QWERTY & Audition Rapido** `[@AUDIO @HARDWARE @HUB]`
+  - Pannello *Impostazioni → 🎧 Audio & MIDI Studio*: driver ASIO/CoreAudio/WASAPI, Sample Rate, Buffer Size, **Ingressi Multi-Canale** (In 1 Voce, In 2 Chitarra, In 3–4 Synth) e **Uscite Separate** (`Main 1–2` + `Cuffie / Cue 3–4`), **CPU DSP % + contatore dropout (XRuns)** e **Compensazione Latenza (PDC)** automatica per VST3 e `IR Convolver`.
+  - **Tastiera Musicale QWERTY** attivabile con 1 shortcut per suonare lo strumento selezionato senza tastiera esterna + **Pre-ascolto Rapido (*Audition*)** cliccando sample/preset in sidebar.
+  - **Precisione da Studio universale:** `Shift + Drag` per micro-regolazioni, `Doppio Click` per reset o digitazione numerica diretta (`-3.5 dB`, `440 Hz`), e pulsante **`A/B`** su strumenti ed effetti.
+
+---
+
+### 🎹 FASE V4.8: Composizione Espressiva — Piano Roll Polifonico, Cattura Live (MIDI + Voce/Audio) & Micro-DSP Reale
+*Obiettivo: Permettere di scrivere accordi, melodie espressive, batterie dinamiche e registrare voce o strumenti reali direttamente a tempo nel progetto.*
+
+- [x] **V4.8.1. Upgrade `PianoRollNode` → Polifonico, Multi-Ottava & Editor a Cassetto Espandibile** `[@LOGIC @AUDIO @HUB]`
+  - Evolvere `PianoRollNode` da monofonico 1 ottava / gate fisso 65% a **polifonico completo** (accordi + melodie), multi-ottava scrollabile con **evidenziazione note della Scala di Progetto** (e toggle *Blocca in Scala* per principianti), **durata variabile delle note** (trascinamento coda), **corsia Velocity** e **Micro-Timing / Humanize**.
+  - Sul canvas resta una card pulita con anteprima delle note; il tasto `⤢` (o doppio click) apre un cassetto inferiore comodo per l'editing di precisione senza abbandonare il canvas.
+- [x] **V4.8.2. Registrazione MIDI Live (`● REC`), *Cattura Retrospettiva 30s* & Drum Grid Dinamica** `[@LOGIC @AUDIO @HUB]`
+  - Registrazione in tempo reale dentro `PianoRollNode` e `DrumGridSequencerNode` da Tastiera MIDI USB, QWERTY, Piezo o Modulo Occhio con **Overdub**, **Count-in** e **Quantize Elastico (0%–100%)** per correggere senza irrigidire il groove.
+  - **✨ Anticonvenzionale — *Cattura Retrospettiva* ("Salva gli Ultimi 30s"):** buffer circolare sempre attivo in background su MIDI e Audio; premendo il pulsante dedicato nella barra trasporto, l'improvvisazione appena fatta prima di premere REC diventa subito una clip `PianoRoll` o `Audio Track` già a tempo.
+  - **Upgrade `DrumGridSequencerNode`:** aggiungere **Velocity per colpo** (barra verticale in cella), **Probabilità %** e **Ratchet / Flam** (rullate in 1 gesto).
+- [x] **V4.8.3. Nuovo Modulo `🎙️ Vocal & Audio Track` (Registrazione Lineare Multi-Take)** `[@AUDIO @HUB @DATA]`
+  - Modulo dedicato (famiglia 🔴 *Strumenti → Sampler & Audio*) per incidere **voce, chitarra, fiati o synth hardware** sincronizzati alle battute dell'intera canzone (oltre i brevi loop del `Tape Looper`).
+  - Waveform agganciata alla griglia battute, **Monitoring a bassa latenza** (Direct/Auto), **Punch-in / Punch-out** su intervallo battute, taglio non-distruttivo con maniglie **Trim + Fade-in/out** e **Multi-Take rapido** (*Take 1..N* con switch istantaneo e scelta della migliore).
+- [x] **V4.8.4. Sub-Canvas Micro-DSP Reale (`TODO_REFACTOR_NODI_SUONO.md` 3.5)** `[@AUDIO @HUB @STANDARDS]`
+  - Trasformare il Sub-Canvas di sound design in un **Sub-Graph DSP realmente eseguibile** (completando i blocchi `Moog Ladder`, `Soft Clipper/VCA`, `Sommatore CV`, `S&H` e rimuovendo eventuali blocchi puramente decorativi), così ogni modifica ai micro-nodi produce suono reale ed è salvabile negli *User Presets*.
+
+---
+
+### 🗺️ FASE V4.9: Arrangiamento Organico MiMO — "Mappa della Canzone", Varianti Pattern & Automazioni Gestuali
+*Obiettivo: Trasformare un'idea o un loop di 4 battute in una canzone completa dall'Intro all'Outro senza duplicare moduli né riempire il canvas di cavi.*
+
+- [ ] **V4.9.1. Evoluzione `PhraseDirectorNode` → `🗺️ Song Map` (Sezioni Illimitate, Pattern `A–D` & Progressioni Armoniche)** `[@LOGIC @AUDIO @HUB]`
+  - Superare il limite di 8 blocchi, 5 scene e 1 solo accordo fisso: timeline a **blocchi/sezioni illimitati** (*Intro → Strofa 1 → Pre-Rit → Ritornello → Bridge → Outro*) trascinabili, duplicabili e colorabili, con **progressione di accordi multi-battuta** per sezione (editabile o generata da `Parsimonious` / `Harmonic Director`).
+  - **Varianti Pattern (`A / B / C / D`) & Matrice Presenza:** ogni sequencer/strumento ospita varianti leggere `A–D`; nella *Song Map* (apribile come vista inferiore o switch rapido `Canvas / Canzone / Mixer`) accendi/spegni tracce e scegli il pattern attivo per sezione **senza duplicare i moduli sul canvas**.
+  - **Transizioni Musicali Perfette:** cambio sezione quantizzato al battito 1 della battuta successiva + **Tail Spillover** (le code di delay e riverbero sfumano naturalmente nella nuova sezione senza tagli bruschi).
+- [ ] **V4.9.2. Automazioni "Dipinte & Gestuali" (*Motion Recording* su Manopole, MIDI & Webcam 3D)** `[@LOGIC @AUDIO @HUB @HARDWARE]`
+  - Premendo `● AUTO` in riproduzione, i movimenti su qualsiasi manopola, fader Mixer, controller MIDI o **mano davanti alla Webcam 3D** vengono registrati come curve fluide (con smoothing anti-gradino) legate alla sezione o all'intera *Song Map*.
+  - Corsia visuale ridisegnabile a mano libera o per punti di Bézier (build-up, filtri, fade) con bypass istantaneo per singolo parametro.
+- [ ] **V4.9.3. Anti-Spaghetti su Brani Complessi: Gruppi Collassabili ("Track Card") & Connessioni Bus Nominate** `[@HUB @STANDARDS]`
+  - Evolvere i Gruppi `Ctrl+G` in **Contenitori Collassabili**: con 1 click un'intera catena (Sequencer + Strumento + Effetti) si chiude in una **Track Card compatta** con VU-Meter, Mute, Solo, Volume e 4 Macro principali, mantenendo il canvas pulito anche con 16+ tracce.
+  - **Badge Bus Wireless (`→ Bus Spazio`):** opzione per rimpiazzare cavi ripetitivi (Mandate effetti / Sync) con tag cliccabili e leggibili sul pin.
+
+---
+
+### 🎚️ FASE V4.10: Mixing da Studio, Dinamica & "Spazio Condiviso" (`SongPartMixer` Pro)
+*Obiettivo: Dare agli strumenti e alla voce pulizia, profondità, punch e separazione frequenziale da studio professionale.*
+
+- [ ] **V4.10.1. Pack DSP Mixing Essenziale (Base a 3 Macro / Esperto Completo)** `[@AUDIO @HUB @STANDARDS]`
+  - **`Compressor & Sidechain` (`fx-compressor`):** vista Base (*Compatto, Punch, Mix Parallelo*) + Esperto (*Threshold, Ratio, Attack, Release, Knee, Auto-Makeup*) con **Gain Reduction Meter** visibile e pin dedicato **`audio:sidechain`** per ducking basso/pad sotto la cassa in 1 cavo.
+  - **`Parametric EQ + Spettro RTA` (`fx-parametric-eq`):** 4–6 bande parametriche trascinabili direttamente sullo spettro live + filtro **High-Pass / Low-Cut** fino a 24 dB/oct.
+  - **`Clean Gate & De-Esser` (`fx-gate-deesser`):** pulizia immediata di voce, microfoni e piezo da rientri, fruscii e sibilanti.
+- [ ] **V4.10.2. Upgrade `SongPartMixer` (Send/Return Aux, Low-Cut, Bus Gruppi & Vista Console Espansa)** `[@AUDIO @HUB]`
+  - Aggiungere a ogni striscia del `SongPartMixer`: **High-Pass Filter (Low-Cut)** istantaneo, **2–4 Mandate Aux (`Send A / B`)** pre/post-fader verso effetti condivisi di stanza/delay, **Inversione Fase (`Ø`)**, **Stereo Width** e **Bus Gruppi** (*Drum Bus, Vocal Bus, Music Bus*).
+  - **Vista Console Espansa a 1 Click:** apre il mixer a tutta larghezza con fader lunghi, scale dBFS e metering chiaro per il bilanciamento finale.
+- [ ] **V4.10.3. ✨ Anticonvenzionale — Assistente Visivo Anti-Mascheramento ("Spettro Sovrapposto")** `[@AUDIO @HUB]`
+  - Selezionando due canali nel Mixer (es. *Cassa + Basso* o *Voce + Chitarra*), l'EQ mostra entrambi gli spettri sovrapposti nei rispettivi colori e segnala dolcemente le zone di conflitto frequenziale (*"Sovrapposizione a 110 Hz — scava o usa Sidechain"*), rendendo il mixaggio trasparente sia per principianti sia per professionisti.
+
+---
+
+### 💿 FASE V4.11: Mastering, Export Multitraccia & Ponte con il Mondo Reale
+*Obiettivo: Portare la canzone fuori da MiMO finita, bilanciata per lo streaming o per collaborazioni esterne, e sincronizzabile con qualsiasi studio.*
+
+- [ ] **V4.11.1. Master Strip & Metering Broadcast (`MasterOut` Evoluto)** `[@AUDIO @HUB]`
+  - Catena finale modulare (bypassabile per stadio): **Master Glue Compressor**, **True-Peak Brickwall Limiter** trasparente (affiancato al `softClipTanh`), **Mono Check (`MONO`)** e **Metering Pro (`LUFS` Integrato/Momentaneo, `True Peak dBTP`, Correlazione di Fase `-1..+1`)** con preset target (*Streaming `-14 LUFS`*, *Club `-9 LUFS`*, *Dinamico `-18 LUFS`*).
+- [ ] **V4.11.2. Live Master Recorder (`● REC OUT`) & Esportazione Canzone / Stems / MIDI** `[@AUDIO @DATA @HUB]`
+  - **Live Master Recorder:** pulsante 1-click in barra trasporto per registrare su disco l'esecuzione dal vivo in **WAV 24-bit / 48 kHz** tramite `juce::AudioFormatWriter::ThreadedWriter` (zero allocazioni/lock nel callback audio).
+  - **Finestra `Esporta Canzone` (Bounce Offline dalla *Song Map*):** esportazione **Master Stereo** (`WAV 24-bit`, `FLAC`, `MP3/OGG`) con opzione normalizzazione LUFS e *Tail* finale + esportazione **Stems Multitraccia** (un WAV sincronizzato per ogni canale del `SongPartMixer`, opzione *Dry/Wet*) ed **Export `.mid`** delle tracce MIDI/Sequencer.
+- [ ] **V4.11.3. Sync Esterno & Collaborazione (`Ableton Link` & `MIDI Clock / Out`)** `[@COMMS @AUDIO @LOGIC]`
+  - Integrazione **`Ableton Link`** (open source) per suonare sincronizzati via Wi-Fi con altri musicisti, iPad o DAW in 1 click.
+  - **MIDI Clock In/Out** e **Virtual MIDI Out** per pilotare sintetizzatori hardware esterni o registrare le idee di MiMO in altre DAW.
+
+---
+
 ## 📊 Matrice di Auto-Routing Agenti Autonomo
 
 | Tipologia di Task / File Coinvolto | Agenti Responsabili Primari | Regole Architetturali Applicate |
@@ -630,4 +715,5 @@
 | **Sensori Fisici, Camera 3D, Microfono ADC, Piezo P1** | `[@HARDWARE @COMMS @AUDIO]` | Smoothing dati a 60 FPS; gestione soglie interattive; mapping espressivo continuo. |
 | **Cataloghi, Preset, Formati JSON, Undo/Redo, Serializzazione**| `[@DATA @HUB]` | Strutture dati immutabili o snapshot atomici; compatibilità schema V3 -> V4. |
 | **Visual, Shader ISF/GLSL, WLED/DMX, Theme Engine & Tab `DESIGN`** | `[@HUB @COMMS @DATA @STANDARDS]` | Binario 3 disaccoppiato dall'audio; 6 colori funzionali protetti + contrasto `>= 4.5:1`; griglia `8px`. |
+| **Trasporto Globale, Song Map, Mixing, Mastering & Export** | `[@AUDIO @LOGIC @DATA @HUB]` | Sync sample-accurate, ThreadedWriter lock-free per REC/Export, Base/Esperto progressivo, zero rotture su canvas. |
 | **Nuovi File, Refactoring, Header, Nomenclatura** | `[@STANDARDS @HUB]` | File sotto 1000 righe; 4 Pilastri (`Models`, `Core`, `Interaction`, `Components`). |

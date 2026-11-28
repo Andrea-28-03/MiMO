@@ -5,6 +5,7 @@
 #include "CanvasStage14Modules.h"
 #include "VocalSketchModuleUi.h"
 #include "SamplerModuleUi.h"
+#include "AudioTrackModuleUi.h"
 #include "SamplerRackUi.h"
 #include "LibraryDeckUi.h"
 #include "VisualModuleUi.h"
@@ -1045,6 +1046,8 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                 if (VocalSketchModuleUi::handleMouseDownIfHandled(comp, *it, worldPt))
                     return;
                 if (SamplerModuleUi::isSingleSamplerId(it->id) && SamplerModuleUi::handleMouseDown(comp, *it, worldPt))
+                    return;
+                if (AudioTrackModuleUi::isVocalTrackId(it->id) && AudioTrackModuleUi::handleMouseDown(comp, *it, worldPt, e))
                     return;
                 if (SamplerModuleUi::isFolderSamplerId(it->id) && SamplerModuleUi::handleFolderMouseDown(comp, *it, worldPt))
                     return;

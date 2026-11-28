@@ -11,6 +11,8 @@ namespace mimo::audio
 AudioEngine::AudioEngine()
 {
     masterGain.store(1.20f);
+    retroAudioL.assign(static_cast<size_t>(kRetroAudioMaxSamples), 0.0f);
+    retroAudioR.assign(static_cast<size_t>(kRetroAudioMaxSamples), 0.0f);
 }
 
 AudioEngine::~AudioEngine()
@@ -69,6 +71,7 @@ void AudioEngine::resetDSP(double sampleRate)
     svfFilterR.reset(currentSampleRate);
     tapeDelay.reset(currentSampleRate);
     reverb.reset(currentSampleRate);
+    transport.reset(currentSampleRate);
 
     for (auto& node : graphNodes)
     {
@@ -285,6 +288,24 @@ void AudioEngine::syncGraph(const std::vector<NodeGraphDescriptor>& descriptors,
     const std::lock_guard<std::mutex> lock(graphMutex);
     graphNodes = std::move(newNodes);
     activeRoutes = routes;
+    int pdcSum = 0;
+    for (const auto& gn : graphNodes)
+    {
+        if (gn->isBypassed.load(std::memory_order_relaxed) || gn->processor == nullptr)
+            continue;
+        if (auto* vst = dynamic_cast<dsp::Vst3BridgeProcessor*>(gn->processor.get()))
+        {
+            if (vst->getLoadedPluginPath().isNotEmpty() || vst->getLoadedPluginIdentifier().isNotEmpty())
+                pdcSum += 256;
+        }
+        else if (gn->id.containsIgnoreCase("convolver") || gn->id.containsIgnoreCase("ir-space"))
+        {
+            pdcSum += 512;
+        }
+    }
+    totalPdcSamples.store(pdcSum, std::memory_order_release);
+    updateExplicitSyncFlagsLocked();
+    applyAmbientSyncLocked(true, false, true);
     for (const auto& r : activeRoutes)
     {
         if (r.sourcePinId == "sync:bpm" || r.sourcePinId.startsWith("sync:bpm"))
@@ -321,6 +342,71 @@ void AudioEngine::syncGraphRoutes(const std::vector<NodeAudioRoute>& routes)
 {
     const std::lock_guard<std::mutex> lock(graphMutex);
     activeRoutes = routes;
+    updateExplicitSyncFlagsLocked();
+    applyAmbientSyncLocked(false, false, true);
+}
+
+void AudioEngine::updateExplicitSyncFlagsLocked() noexcept
+{
+    for (auto& node : graphNodes)
+    {
+        node->hasExplicitBpmCable = false;
+        node->hasExplicitChordCable = false;
+        for (const auto& r : activeRoutes)
+        {
+            if (r.targetNodeId == node->id)
+            {
+                if (r.targetPinId == "sync:bpm" || r.targetPinId.startsWith("sync:bpm"))
+                    node->hasExplicitBpmCable = true;
+                else if (r.targetPinId == "sync:chord" || r.targetPinId.startsWith("sync:chord"))
+                    node->hasExplicitChordCable = true;
+            }
+        }
+    }
+}
+
+void AudioEngine::applyAmbientSyncLocked(bool forcePlayState, bool forceRewind, bool forceBpmKey) noexcept
+{
+    if (!transport.isAmbientSyncEnabled())
+        return;
+
+    const float tBpm = transport.getBpm();
+    const int tRoot = transport.getProjectKeyRoot();
+    const int tChordType = GlobalTransport::mapScaleIdxToChordType(transport.getProjectScaleIdx());
+    const bool tPlaying = transport.isPlaying();
+
+    for (auto& node : graphNodes)
+    {
+        if (node->processor == nullptr)
+            continue;
+
+        if (forceBpmKey)
+        {
+            const bool isBpmGenerator = node->id.startsWithIgnoreCase("buddy-bpm");
+            const bool isFreeTimeDelay = node->id.startsWithIgnoreCase("fx-eco-nastro");
+            if (!node->hasExplicitBpmCable && !isBpmGenerator && !isFreeTimeDelay)
+                node->processor->setBpm(tBpm);
+
+            const bool isChordSource = node->id.startsWithIgnoreCase("buddy-chord")
+                                    || node->id.startsWithIgnoreCase("util-phrase-director")
+                                    || node->id.startsWithIgnoreCase("util-harmonic-brain");
+            if (!node->hasExplicitChordCable && !isChordSource)
+                node->processor->setChord(tRoot, tChordType);
+        }
+
+        if (forcePlayState)
+        {
+            node->processor->setTransportPlaying(tPlaying);
+            if (!tPlaying)
+            {
+                releasePreviousMidiNotes(*node);
+                node->processor->noteOff();
+            }
+        }
+
+        if (forceRewind)
+            node->processor->rewindTransport();
+    }
 }
 
 void AudioEngine::setNodeBpm(const juce::String& nodeId, float newBpm)
@@ -496,7 +582,9 @@ std::vector<std::shared_ptr<AudioEngine::GraphNode>> AudioEngine::getGraphNodesS
 
 float AudioEngine::getNodePeak(const juce::String& nodeId) const
 {
-    const std::lock_guard<std::mutex> lock(graphMutex);
+    std::unique_lock<std::mutex> lock(graphMutex, std::try_to_lock);
+    if (!lock.owns_lock())
+        return 0.0f;
     for (const auto& n : graphNodes) if (n->id == nodeId) return n->realtimePeak.load();
     return 0.0f;
 }
@@ -593,6 +681,16 @@ void AudioEngine::pushMicrophoneAudio(const float* monoIn, int numSamples) noexc
         wr++;
     }
     micRingWriteIndex.store(wr, std::memory_order_release);
+
+    if (graphMutex.try_lock())
+    {
+        for (const auto& n : graphNodes)
+        {
+            if (auto* vs = dynamic_cast<dsp::VocalSketchBuddyNode*>(n->processor.get()))
+                vs->pushMicBlock(monoIn, numSamples);
+        }
+        graphMutex.unlock();
+    }
 }
 
 void AudioEngine::captureMicRingSnippet(int startWriteIdx, const juce::String& sampleKey)
@@ -736,6 +834,172 @@ void AudioEngine::triggerSoundById(int soundId, float velocity)
         case 11: synthVoice.triggerNote(329.63f, v, false); break; case 12: subVoice.triggerNote(48.0f, v, true); break;
         case 13: drumKit.trigger(1, v); break; case 14: synthVoice.triggerNote(523.25f, v, false); break;
         default: drumKit.trigger(soundId % 4, v); break;
+    }
+}
+
+AudioEngine::AudioStudioStatus AudioEngine::getAudioStudioStatus() const
+{
+    AudioStudioStatus s;
+    s.sampleRate = currentSampleRate;
+    s.cueOutputEnabled = cueOutputEnabled.load(std::memory_order_acquire);
+    s.pdcEnabled = pdcEnabled.load(std::memory_order_acquire);
+    s.totalPdcSamples = s.pdcEnabled ? totalPdcSamples.load(std::memory_order_acquire) : 0;
+    s.xrunCount = xrunCounter.load(std::memory_order_acquire);
+    for (int i = 0; i < 4; ++i)
+        s.inputPeaks[static_cast<size_t>(i)] = inputChPeaks[static_cast<size_t>(i)].load(std::memory_order_relaxed);
+
+    if (deviceManager != nullptr)
+    {
+        s.deviceTypeName = deviceManager->getCurrentAudioDeviceType();
+        s.cpuUsagePercent = static_cast<float>(deviceManager->getCpuUsage() * 100.0);
+        if (auto* dev = deviceManager->getCurrentAudioDevice())
+        {
+            s.deviceName = dev->getName();
+            s.sampleRate = dev->getCurrentSampleRate();
+            s.bufferSize = dev->getCurrentBufferSizeSamples();
+            s.activeInputChannels = dev->getActiveInputChannels().countNumberOfSetBits();
+            s.activeOutputChannels = dev->getActiveOutputChannels().countNumberOfSetBits();
+        }
+    }
+    return s;
+}
+
+void AudioEngine::cycleAudioDeviceType()
+{
+    if (deviceManager == nullptr) return;
+    const auto& types = deviceManager->getAvailableDeviceTypes();
+    if (types.size() <= 1) return;
+    const auto cur = deviceManager->getCurrentAudioDeviceType();
+    int idx = 0;
+    for (int i = 0; i < types.size(); ++i)
+        if (types[i]->getTypeName() == cur) { idx = (i + 1) % types.size(); break; }
+    deviceManager->setCurrentAudioDeviceType(types[idx]->getTypeName(), true);
+}
+
+void AudioEngine::cycleSampleRate()
+{
+    if (deviceManager == nullptr) return;
+    auto* dev = deviceManager->getCurrentAudioDevice();
+    if (dev == nullptr) return;
+    const auto rates = dev->getAvailableSampleRates();
+    if (rates.isEmpty()) return;
+    const double cur = dev->getCurrentSampleRate();
+    int nextIdx = 0;
+    for (int i = 0; i < rates.size(); ++i)
+        if (std::abs(rates[i] - cur) < 1.0) { nextIdx = (i + 1) % rates.size(); break; }
+    auto setup = deviceManager->getAudioDeviceSetup();
+    setup.sampleRate = rates[nextIdx];
+    deviceManager->setAudioDeviceSetup(setup, true);
+}
+
+void AudioEngine::cycleBufferSize()
+{
+    if (deviceManager == nullptr) return;
+    auto* dev = deviceManager->getCurrentAudioDevice();
+    if (dev == nullptr) return;
+    const auto sizes = dev->getAvailableBufferSizes();
+    if (sizes.isEmpty()) return;
+    const int cur = dev->getCurrentBufferSizeSamples();
+    int nextIdx = 0;
+    for (int i = 0; i < sizes.size(); ++i)
+        if (sizes[i] == cur) { nextIdx = (i + 1) % sizes.size(); break; }
+    auto setup = deviceManager->getAudioDeviceSetup();
+    setup.bufferSize = sizes[nextIdx];
+    deviceManager->setAudioDeviceSetup(setup, true);
+}
+
+void AudioEngine::toggleMultiChannelStudioIo()
+{
+    if (deviceManager == nullptr) return;
+    auto setup = deviceManager->getAudioDeviceSetup();
+    const bool currentlyQuad = setup.outputChannels.countNumberOfSetBits() >= 4 || setup.inputChannels.countNumberOfSetBits() >= 4;
+    const int targetCh = currentlyQuad ? 2 : 4;
+    setup.useDefaultInputChannels = false;
+    setup.useDefaultOutputChannels = false;
+    setup.inputChannels.clear();
+    setup.outputChannels.clear();
+    setup.inputChannels.setRange(0, targetCh, true);
+    setup.outputChannels.setRange(0, targetCh, true);
+    deviceManager->setAudioDeviceSetup(setup, true);
+}
+
+void AudioEngine::triggerAuditionTone(const juce::String& nameHint, bool isEffect) noexcept
+{
+    const bool perc = nameHint.containsIgnoreCase("drum") || nameHint.containsIgnoreCase("kick")
+                      || nameHint.containsIgnoreCase("perc") || nameHint.containsIgnoreCase("808");
+    float freq = 261.63f;
+    if (nameHint.containsIgnoreCase("bass") || nameHint.containsIgnoreCase("sub")) freq = 110.0f;
+    else if (nameHint.containsIgnoreCase("pad") || nameHint.containsIgnoreCase("string")) freq = 329.63f;
+    else if (isEffect) freq = 440.0f;
+    auditionFreqHz.store(freq, std::memory_order_relaxed);
+    auditionIsPerc.store(perc, std::memory_order_relaxed);
+    auditionSamplesRemaining.store(static_cast<int>(currentSampleRate * (perc ? 0.18 : 0.34)), std::memory_order_release);
+}
+
+void AudioEngine::pushRetroMidiEvent(int midiNote, float velocity, bool isNoteOn) noexcept
+{
+    const int idx = retroMidiWriteIdx.fetch_add(1, std::memory_order_relaxed) % kRetroMidiMaxEvents;
+    retroMidiRing[static_cast<size_t>(idx)] = { totalSamplesProcessed.load(std::memory_order_relaxed), midiNote, velocity, isNoteOn };
+}
+
+std::vector<AudioEngine::RetroMidiEvent> AudioEngine::extractRecentRetroMidi(double secondsBack) const
+{
+    std::vector<RetroMidiEvent> out;
+    const uint64_t now = totalSamplesProcessed.load(std::memory_order_acquire);
+    const uint64_t lookback = static_cast<uint64_t>(std::max(1.0, secondsBack) * std::max(8000.0, currentSampleRate));
+    const uint64_t minSample = (now > lookback) ? (now - lookback) : 0;
+
+    const int wr = retroMidiWriteIdx.load(std::memory_order_acquire);
+    const int count = std::min(wr, kRetroMidiMaxEvents);
+    for (int i = 0; i < count; ++i)
+    {
+        const int idx = (wr - count + i) % kRetroMidiMaxEvents;
+        const auto& ev = retroMidiRing[static_cast<size_t>(idx)];
+        if (ev.samplePos >= minSample && ev.samplePos <= now)
+            out.push_back(ev);
+    }
+    return out;
+}
+
+void AudioEngine::extractRecentRetroAudio(std::vector<float>& outL, std::vector<float>& outR, double secondsBack) const
+{
+    outL.clear();
+    outR.clear();
+    if (retroAudioL.empty()) return;
+    const int maxWant = juce::jlimit(1024, kRetroAudioMaxSamples, static_cast<int>(secondsBack * std::max(8000.0, currentSampleRate)));
+    outL.resize(static_cast<size_t>(maxWant), 0.0f);
+    outR.resize(static_cast<size_t>(maxWant), 0.0f);
+    const int wr = retroAudioWriteIdx.load(std::memory_order_acquire);
+    for (int i = 0; i < maxWant; ++i)
+    {
+        const int idx = (wr - maxWant + i + kRetroAudioMaxSamples) % kRetroAudioMaxSamples;
+        outL[static_cast<size_t>(i)] = retroAudioL[static_cast<size_t>(idx)];
+        outR[static_cast<size_t>(i)] = retroAudioR[static_cast<size_t>(idx)];
+    }
+}
+
+void AudioEngine::syncSubGraphDsp(const juce::String& nodeId, const std::vector<std::tuple<int, float, float>>& blocks)
+{
+    const std::lock_guard<std::mutex> lock(graphMutex);
+    for (auto& gn : graphNodes)
+    {
+        if (gn->id == nodeId)
+        {
+            if (gn->subGraphDsp == nullptr)
+            {
+                gn->subGraphDsp = std::make_unique<dsp::SubGraphDspProcessor>();
+                gn->subGraphDsp->reset(currentSampleRate);
+            }
+            const int cnt = std::min(static_cast<int>(blocks.size()), dsp::SubGraphDspProcessor::kMaxMicroBlocks);
+            for (int i = 0; i < cnt; ++i)
+            {
+                gn->subGraphDsp->setBlock(i, static_cast<dsp::SubGraphDspProcessor::BlockKind>(std::get<0>(blocks[static_cast<size_t>(i)])),
+                                          std::get<1>(blocks[static_cast<size_t>(i)]),
+                                          std::get<2>(blocks[static_cast<size_t>(i)]));
+            }
+            gn->subGraphDsp->setBlockCount(cnt);
+            break;
+        }
     }
 }
 

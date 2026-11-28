@@ -1,5 +1,12 @@
 #include "MainComponent.h"
+#include "StudioUiPrimitives.h"
+#include "ProjectBarHud.h"
+#include "AudioStudioModal.h"
+#include "PianoRollDrawer.h"
+#include "QwertyKeyboardController.h"
+#include "../Data/SongProjectManager.h"
 #include "PresetCatalog.h"
+#include "TransportBarComponent.h"
 #include "CanvasStage14Modules.h"
 #include "SamplerModuleUi.h"
 #include "LibraryDeckUi.h"
@@ -163,6 +170,17 @@ MainComponent::MainComponent()
     syncVisionConfig();
 
     syncEyeNodeOutputsWithDetailSettings();
+    lastAutoSaveTimeSec = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    lastKnownTransportRev = audioEngine.getGlobalTransport().getSyncRevision();
+    projectDirty = false;
+
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    juce::MessageManager::callAsync([safeThis]()
+    {
+        if (auto* mc = safeThis.getComponent())
+            mimo::data::SongProjectManager::checkCrashRecoveryOnStartup(*mc);
+    });
+
     startTimerHz(60);
 }
 
@@ -235,12 +253,21 @@ void MainComponent::audioDeviceIOCallbackWithContext (const float* const* inputC
         micDynamicEnvelope.store(pres.envelopeCv);
         micIsVoiced.store(pres.isVoiced);
 
-        if (isMicInCanvas() || samplerRecordingActive.load(std::memory_order_relaxed))
+        const bool micConsumerPresent = std::any_of(nodes.begin(), nodes.end(), [](const CanvasNode& n) {
+            return n.id.startsWithIgnoreCase("buddy-vocal-sketch")
+                || n.id.startsWithIgnoreCase("ins-single-sampler")
+                || n.id.startsWithIgnoreCase("ins-beat-slicer")
+                || n.id.startsWithIgnoreCase("ins-granular-cloud");
+        });
+        if (isMicInCanvas() || samplerRecordingActive.load(std::memory_order_relaxed) || micConsumerPresent)
         {
             audioEngine.pushMicrophoneAudio(monoIn, numSamples);
-            audioEngine.setModulation("hw-mic", "pitch", pres.normalizedCv);
-            audioEngine.setModulation("hw-mic", "env", pres.envelopeCv);
-            audioEngine.setModulation("hw-mic", "gate", (level >= micThresholdAtomic.load()) ? 1.0f : 0.0f);
+            if (isMicInCanvas())
+            {
+                audioEngine.setModulation("hw-mic", "pitch", pres.normalizedCv);
+                audioEngine.setModulation("hw-mic", "env", pres.envelopeCv);
+                audioEngine.setModulation("hw-mic", "gate", (level >= micThresholdAtomic.load()) ? 1.0f : 0.0f);
+            }
         }
     }
 
@@ -1190,6 +1217,7 @@ void MainComponent::paint(juce::Graphics& g)
     {
         CanvasRenderer::paintStudioCanvas(g, *this);
         SidebarComponent::paintRightSidebar(g, *this);
+        ProjectBarHud::paint(g, *this);
     }
     else if (activeTab == ActiveTab::Live)
     {
@@ -1240,20 +1268,28 @@ void MainComponent::paint(juce::Graphics& g)
     }
     else if (dragMode == DragMode::DragPolaroid)
     {
-        juce::Rectangle<float> ghost(currentMousePos.x - 70.0f, currentMousePos.y - 45.0f, 140.0f, 90.0f);
-        MiMOLookAndFeel::drawSketchBox(g, ghost, 778, MiMOLookAndFeel::crayonOchre, 0.65f,
-                                       MiMOLookAndFeel::crayonOchre, 2.0f, false, MiMOLookAndFeel::polaroidWhite);
-        g.setColour(MiMOLookAndFeel::fountainInk);
-        g.setFont(juce::Font(13.0f, juce::Font::bold));
-        g.drawText(draggedPolaroid.title, ghost.toNearestInt(), juce::Justification::centred);
+        const juce::Rectangle<float> ghost(currentMousePos.x - 58.0f, currentMousePos.y - 71.0f, 116.0f, 142.0f);
+        juce::Graphics::ScopedSaveState gs(g);
+        g.addTransform(juce::AffineTransform::rotation(-0.04f, ghost.getCentreX(), ghost.getCentreY()));
+        ui::drawPolaroidPaper(g, ghost, 4.5f, MiMOLookAndFeel::familyTempo, 1.8f, 1.35f);
+        ui::drawPolaroidPhotoWell(g, { ghost.getX() + 8.0f, ghost.getY() + 8.0f, 100.0f, 92.0f }, draggedPolaroid.previewImage);
+        ui::drawMarkerHandwriting(g, { ghost.getX() + 6.0f, ghost.getY() + 104.0f, 104.0f, 30.0f },
+                                  draggedPolaroid.title, 12.5f);
     }
 
     BottomDock::paintBottomDockAndSlots(g, *this);
+    QwertyKeyboardController::paintFloatingHud(g, *this);
 
     if (visionFullMonitorOpen)
         MiMOEyeDrawer::drawFullCameraMonitor(g, *this);
     else if (eyeDrawerOpen)
         MiMOEyeDrawer::drawModernFlatEyeModal(g, *this);
+
+    if (audioStudioModalOpen)
+        AudioStudioModal::paint(g, *this);
+
+    if (pianoRollDrawerNodeId.isNotEmpty())
+        PianoRollDrawer::paint(g, *this);
 
     if (shortcutsModalOpen)
         ShortcutsModal::paint(g, *this);
@@ -1298,6 +1334,18 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
             return;
     }
 
+    if (audioStudioModalOpen)
+    {
+        if (AudioStudioModal::handleMouseDown(*this, e.position))
+            return;
+    }
+
+    if (pianoRollDrawerNodeId.isNotEmpty())
+    {
+        if (PianoRollDrawer::handleMouseDown(*this, e.position, e))
+            return;
+    }
+
     if (visionFullMonitorOpen)
     {
         if (MiMOEyeDrawer::handleFullMonitorMouseDown(*this, e.position))
@@ -1328,9 +1376,9 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
         }
     }
 
-    if (e.position.y >= getHeight() - 110)
+    if (e.position.y >= static_cast<float>(getHeight() - 136))
     {
-        if (BottomDock::handleDockMouseDown(*this, e.position))
+        if (BottomDock::handleDockMouseDown(*this, e.position, e))
             return;
     }
 
@@ -1360,6 +1408,9 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
                 return;
         }
 
+        if (ProjectBarHud::handleMouseDown(*this, e.position))
+            return;
+
         if (sidebarOpen)
         {
             if (SidebarComponent::handleMouseDown(*this, e.position, e))
@@ -1383,11 +1434,46 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
 void MainComponent::mouseMove(const juce::MouseEvent& e)
 {
     currentMousePos = e.position;
+
+    const bool modalOpen = libraryWizardOpen || libraryModalOpen || colorLegendModalOpen ||
+                           shortcutsModalOpen || visionFullMonitorOpen || eyeDrawerOpen ||
+                           expandedNodeId.isNotEmpty();
+    if (!modalOpen && BottomDock::handleDockMouseMove(*this, e.position))
+    {
+        liveHoveredTip.clear();
+        liveHoveredRect = {};
+        communityState.hoveredTip.clear();
+        communityState.hoveredTipRect = {};
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        repaint();
+        return;
+    }
+    if (dockHoveredTabIdx != -1 || dockHoveredKey.isNotEmpty())
+    {
+        dockHoveredTabIdx = -1;
+        dockHoveredKey.clear();
+        dockHoveredTip.clear();
+        dockHoveredRect = {};
+        repaint();
+    }
+
+    if (!modalOpen && activeTab == ActiveTab::Live)
+    {
+        LiveAlbumView::handleLiveMouseMove(*this, e.position);
+        return;
+    }
+    if (!modalOpen && activeTab == ActiveTab::Community)
+    {
+        CommunityView::handleMouseMove(*this, e.position);
+        return;
+    }
     if (activeTab == ActiveTab::Design)
     {
         DesignWorkbenchView::handleMouseMove(*this, e.position);
         return;
     }
+    if (activeTab == ActiveTab::Studio && ProjectBarHud::handleMouseMove(*this, e.position))
+        return;
     if (activeTab == ActiveTab::Studio && (!sidebarOpen || e.position.x < static_cast<float>(getWidth() - 308)))
         CanvasInteraction::handleMouseMove(*this, e);
     else
@@ -1397,6 +1483,10 @@ void MainComponent::mouseMove(const juce::MouseEvent& e)
 void MainComponent::mouseDrag(const juce::MouseEvent& e)
 {
     currentMousePos = e.position;
+    if (pianoRollDrawerNodeId.isNotEmpty() && PianoRollDrawer::handleMouseDrag(*this, e.position, e))
+        return;
+    if (TransportBarComponent::handleMouseDrag(*this, e.position, e))
+        return;
     if (activeTab == ActiveTab::Design)
     {
         DesignWorkbenchView::handleMouseDrag(*this, e.position);
@@ -1413,6 +1503,10 @@ void MainComponent::mouseDrag(const juce::MouseEvent& e)
 void MainComponent::mouseUp(const juce::MouseEvent& e)
 {
     currentMousePos = e.position;
+    if (pianoRollDrawerNodeId.isNotEmpty() && PianoRollDrawer::handleMouseUp(*this))
+        return;
+    if (TransportBarComponent::handleMouseUp(*this))
+        return;
     if (activeTab == ActiveTab::Design)
     {
         DesignWorkbenchView::handleMouseUp(*this, e.position);
@@ -1429,8 +1523,12 @@ void MainComponent::mouseDoubleClick(const juce::MouseEvent& e)
 
 void MainComponent::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
+    if (pianoRollDrawerNodeId.isNotEmpty() && PianoRollDrawer::handleMouseWheel(*this, wheel))
+        return;
     if (activeTab == ActiveTab::Studio && sidebarOpen && e.position.x >= static_cast<float>(getWidth() - 308))
         SidebarComponent::handleMouseWheel(*this, e, wheel);
+    else if (activeTab == ActiveTab::Live)
+        LiveAlbumView::handleLiveMouseWheel(*this, e.position, wheel.deltaY);
     else if (activeTab == ActiveTab::Community)
         CommunityView::handleMouseWheel(*this, e.position, wheel.deltaY);
     else if (activeTab == ActiveTab::Design)
@@ -1447,9 +1545,35 @@ void MainComponent::mouseMagnify(const juce::MouseEvent& e, float scaleFactor)
 
 bool MainComponent::keyPressed(const juce::KeyPress& key)
 {
+    if (key.getModifiers().isCommandDown() || key.getModifiers().isCtrlDown())
+    {
+        const auto ch = juce::CharacterFunctions::toLowerCase(key.getTextCharacter());
+        if (ch == 's' || key.getKeyCode() == 'S' || key.getKeyCode() == 's')
+        {
+            const bool saveAs = key.getModifiers().isShiftDown();
+            mimo::data::SongProjectManager::saveCurrentOrPrompt(*this, saveAs);
+            return true;
+        }
+        if (ch == 'o' || key.getKeyCode() == 'O' || key.getKeyCode() == 'o')
+        {
+            mimo::data::SongProjectManager::promptOpenSong(*this);
+            return true;
+        }
+        if (ch == 'n' || key.getKeyCode() == 'N' || key.getKeyCode() == 'n')
+        {
+            mimo::data::SongProjectManager::promptNewSong(*this);
+            return true;
+        }
+    }
+
+    if (QwertyKeyboardController::handleKeyPressed(*this, key))
+        return true;
+
     if (activeTab == ActiveTab::Community && CommunityView::handleKeyPressed(*this, key))
         return true;
     if (activeTab == ActiveTab::Design && DesignWorkbenchView::handleKeyPressed(*this, key))
+        return true;
+    if (TransportBarComponent::handleKeyPressed(*this, key))
         return true;
     if (activeTab == ActiveTab::Studio && sidebarOpen && SidebarComponent::handleKeyPressed(*this, key))
         return true;
@@ -1886,7 +2010,7 @@ void MainComponent::openVst3EditorWindowForNode(const juce::String& nodeId)
 
 void MainComponent::setVst3NodeMacroCount(const juce::String& nodeId, int count)
 {
-    const int clamped = juce::jlimit(4, dsp::Vst3BridgeProcessor::kMaxMacros, count);
+    const int clamped = juce::jlimit(1, dsp::Vst3BridgeProcessor::kMaxMacros, count);
     pushUndoSnapshot();
     audioEngine.setVst3NodeMacroCount(nodeId, clamped);
 
@@ -1918,11 +2042,72 @@ void MainComponent::setVst3NodeMacroCount(const juce::String& nodeId, int count)
                 rebuilt.push_back({ k, "Macro " + juce::String(i + 1), 0.0f, 1.0f, 0.5f, 0.5f, "", true });
         }
         n.directParams = std::move(rebuilt);
-        n.size.x = (clamped >= 8) ? 590.0f : 420.0f;
+        n.size.x = (clamped <= 4) ? 420.0f : std::min(620.0f, 420.0f + static_cast<float>(clamped - 4) * 44.0f);
         break;
     }
 
     syncAudioRoutes();
+    repaint();
+}
+
+void MainComponent::addVst3MacroControlAndLearn(const juce::String& nodeId, KnobParam::ControlStyle style, bool startLearn)
+{
+    int targetSlot = -1;
+    int nextCount = 0;
+    for (const auto& n : nodes)
+    {
+        if (n.id != nodeId)
+            continue;
+        if (n.vst3MacroCount < dsp::Vst3BridgeProcessor::kMaxMacros)
+        {
+            targetSlot = n.vst3MacroCount;
+            nextCount = n.vst3MacroCount + 1;
+        }
+        else
+        {
+            targetSlot = 0;
+            for (int i = 0; i < dsp::Vst3BridgeProcessor::kMaxMacros; ++i)
+            {
+                if (n.vst3MacroParamIndices[static_cast<size_t>(i)] < 0)
+                {
+                    targetSlot = i;
+                    break;
+                }
+            }
+            nextCount = n.vst3MacroCount;
+        }
+        break;
+    }
+
+    if (targetSlot < 0)
+        return;
+
+    if (nextCount > 0)
+        setVst3NodeMacroCount(nodeId, nextCount);
+
+    const juce::String key = "macro" + juce::String(targetSlot + 1);
+    setVst3MacroControlStyle(nodeId, key, style);
+
+    if (startLearn)
+        toggleVst3NodeLearnSlot(nodeId, targetSlot);
+}
+
+void MainComponent::setVst3MacroControlStyle(const juce::String& nodeId, const juce::String& paramKey, KnobParam::ControlStyle style)
+{
+    for (auto& n : nodes)
+    {
+        if (n.id != nodeId)
+            continue;
+        for (auto& dp : n.directParams)
+        {
+            if (dp.key == paramKey)
+            {
+                dp.controlStyle = style;
+                break;
+            }
+        }
+        break;
+    }
     repaint();
 }
 
