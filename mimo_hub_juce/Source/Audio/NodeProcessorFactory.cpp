@@ -74,6 +74,10 @@ std::unique_ptr<NodeAudioProcessor> NodeProcessorFactory::createProcessorForNode
         return std::make_unique<dsp::StochasSequencerNode>();
     if (id.startsWithIgnoreCase("buddy-parsimonious") || full.contains("parsimonious") || full.contains("voice leading"))
         return std::make_unique<dsp::ParsimoniousChordNode>();
+    if (id.startsWithIgnoreCase("buddy-euclidean"))
+        return std::make_unique<dsp::EuclideanTriggerNode>();
+    if (id.startsWithIgnoreCase("util-trig-router"))
+        return std::make_unique<dsp::TriggerRouterNode>();
 
     // 3. Moduli Mixer / Traccia Canzone / Sequencer / Arpeggiatore / Accordi / Master Clock
     if (id.startsWithIgnoreCase("node-song-mixer") || id.startsWithIgnoreCase("mixer") || full.contains("song part mixer") || full.contains("mixer"))

@@ -28,6 +28,8 @@
 #include <atomic>
 #include <memory>
 
+namespace mimo::data { class SongProjectManager; }
+
 namespace mimo
 {
 
@@ -56,11 +58,13 @@ public:
     friend class SamplerRackUi;
     friend class LibraryDeckUi;
     friend class VisualModuleUi;
+    friend class RhythmSeqModuleUi;
     friend class RockPiMacroBridge;
     friend class PluginBridgeUi;
     friend class ScriptNodeUi;
     friend class SidebarComponent;
     friend class BottomDock;
+    friend class TransportBarComponent;
     friend class LiveAlbumView;
     friend class CommunityView;
     friend class DesignWorkbenchView;
@@ -70,6 +74,10 @@ public:
     friend class ShortcutsModal;
     friend class ColorLegendModal;
     friend class LibrarySettingsModal;
+    friend class ProjectBarHud;
+    friend class AudioStudioModal;
+    friend class QwertyKeyboardController;
+    friend class mimo::data::SongProjectManager;
     friend struct MiMOEyeDrawerAccess;
     friend void MiMOEyeDrawer::paintCanvasDropdowns(juce::Graphics& g, MainComponent& comp);
     friend void MiMOEyeDrawer::drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp);
@@ -167,6 +175,12 @@ private:
     bool settingsOpen = false;
     bool shortcutsModalOpen = false;
     bool colorLegendModalOpen = false;
+    bool audioStudioModalOpen = false;
+    bool qwertyKeyboardEnabled = false;
+    int qwertyOctave = 3;
+    bool sidebarAuditionEnabled = true;
+    juce::String qwertyTargetNodeId;
+    int qwertyActiveNotes[16] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
     bool libraryModalOpen = false;
     bool libraryWizardOpen = false;
     int selectedLibraryKindIdx = 0;
@@ -430,6 +444,26 @@ private:
     void pushUndoSnapshot()
     {
         undoManager.pushSnapshot(nodes, cables, groups);
+        markProjectDirty();
+    }
+
+    // Stato Progetto Canzone (.mimosong, Auto-Save & Collect All - Fase V4.7.3)
+    bool projectDirty = false;
+    juce::File currentProjectFile;
+    juce::String currentProjectName = "Nuova Canzone";
+    int projectVersionCounter = 1;
+    double lastAutoSaveTimeSec = 0.0;
+    uint64_t lastKnownTransportRev = 0;
+    bool projectPillHovered = false;
+    bool projectSaveHovered = false;
+    juce::String projectToastText;
+    double projectToastExpireSec = 0.0;
+    std::unique_ptr<juce::FileChooser> projectFileChooser;
+    void markProjectDirty() noexcept { projectDirty = true; }
+    void showProjectToast(const juce::String& msg) noexcept
+    {
+        projectToastText = msg;
+        projectToastExpireSec = juce::Time::getMillisecondCounterHiRes() * 0.001 + 4.0;
     }
     void undo();
     void redo();
@@ -458,6 +492,21 @@ private:
     double looperStartTime = 0.0;
     double looperDurationSec = 4.0;
     LooperState looperState = LooperState::Idle;
+
+    // Stato Animazioni & Hover Workspace LIVE (V4.7 Studio Console)
+    int liveHoveredAlbumIndex = -1;
+    int liveHoveredFilterIndex = -1;
+    bool liveHoveredLooper = false;
+    bool liveHoveredEmptyReset = false;
+    juce::String liveHoveredTip;
+    juce::Rectangle<float> liveHoveredRect;
+    float liveSlotHoverAnim[5] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+    float liveFilterAnimX = 0.0f;
+    float liveFilterAnimW = 0.0f;
+    bool liveFilterAnimInit = false;
+    float liveAlbumScrollY = 0.0f;
+    float liveAlbumTargetScrollY = 0.0f;
+    float livePulsePhase = 0.0f;
 
     void initDefaultLivePresets();
     void toggleLooper();
@@ -504,6 +553,22 @@ private:
     int editingMixerChannelIdx = -1;
     juce::String editingMixerText;
     bool isEditingMixerChannel() const noexcept { return editingMixerNodeId.isNotEmpty() && editingMixerChannelIdx >= 0; }
+    bool isEditingAnyText() const noexcept { return isEditingBpm() || isEditingSteps() || isEditingGroup() || isEditingMixerChannel(); }
+
+    // Stato Barra Trasporto Globale & Console Dock Inferiore Unificata (V4.7.1)
+    bool transportBpmEditing = false;
+    juce::String transportBpmEditText;
+    bool transportBpmDragging = false;
+    float transportBpmDragStartY = 0.0f;
+    float transportBpmDragStartVal = 120.0f;
+    float dockAnimTabX = 0.0f;
+    float dockAnimTabW = 0.0f;
+    bool dockAnimInitialized = false;
+    int dockHoveredTabIdx = -1;
+    juce::String dockHoveredKey;
+    juce::String dockHoveredTip;
+    juce::Rectangle<float> dockHoveredRect;
+    float dockTapFlash = 0.0f;
 
     juce::String draggedGroupId;
     juce::Point<float> dragStartGroupMouse;
@@ -577,6 +642,8 @@ private:
     void setVst3NodeMacroCount(const juce::String& nodeId, int count);
     void toggleVst3NodeLearnSlot(const juce::String& nodeId, int slot);
     void assignVst3NodeMacroParam(const juce::String& nodeId, int macroSlot, int paramIndex);
+    void addVst3MacroControlAndLearn(const juce::String& nodeId, KnobParam::ControlStyle style, bool startLearn);
+    void setVst3MacroControlStyle(const juce::String& nodeId, const juce::String& paramKey, KnobParam::ControlStyle style);
 
     void refreshMidiInputDevices();
     void connectMidiInputDevice(const juce::String& deviceId, const juce::String& deviceName);
@@ -699,7 +766,7 @@ private:
     float getSidebarContentHeight() const { return SidebarComponent::getSidebarContentHeight(*this); }
     float getSidebarMaxScroll() const { return SidebarComponent::getSidebarMaxScroll(getHeight(), getSidebarContentHeight()); }
     juce::Rectangle<float> getSidebarViewportBounds() const { return SidebarComponent::getSidebarViewportBounds(getWidth(), getHeight()); }
-    juce::Rectangle<float> getPolaroidCardBounds() const { return { static_cast<float>(getWidth()) * 0.5f - 175.0f, static_cast<float>(getHeight()) * 0.5f - 210.0f, 350.0f, 390.0f }; }
+    juce::Rectangle<float> getPolaroidCardBounds() const { return { static_cast<float>(getWidth()) * 0.5f - 168.0f, static_cast<float>(getHeight()) * 0.5f - 208.0f, 336.0f, 412.0f }; }
 
     // Gestione Modalità Notte
     bool isDarkMode = true;

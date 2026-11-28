@@ -1,5 +1,6 @@
 #include "CanvasInteraction.h"
 #include "AutoModuleRenderer.h"
+#include "RhythmSeqModuleUi.h"
 #include "CanvasContextMenu.h"
 #include "CanvasStage14Modules.h"
 #include "SamplerModuleUi.h"
@@ -707,10 +708,19 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                 {
                     if (!n.directParams.empty() && kh.blockId == "direct")
                     {
-                        for (const auto& p : n.directParams)
+                        for (auto& p : n.directParams)
                         {
                             if (p.key == kh.paramKey)
                             {
+                                if (p.controlStyle == KnobParam::ControlStyle::ToggleButton && !e.mods.isRightButtonDown())
+                                {
+                                    const float nextNorm = (p.getNormalized() >= 0.5f) ? 0.0f : 1.0f;
+                                    p.setFromNormalized(nextNorm);
+                                    comp.audioEngine.setModulation(n.id, p.key, nextNorm);
+                                    comp.pushUndoSnapshot();
+                                    comp.repaint();
+                                    return;
+                                }
                                 comp.dragMode = MainComponent::DragMode::TurnKnob;
                                 comp.draggedNodeId = n.id; comp.draggedBlockId = "direct"; comp.draggedParamKey = p.key;
                                 comp.dragStartMouse = pt; comp.dragStartKnobNorm = p.getNormalized();
@@ -763,9 +773,18 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                 }
                 else
                 {
-                    for (const auto& p : n.directParams)
+                    for (auto& p : n.directParams)
                         if (p.key == kh.paramKey)
                         {
+                            if (p.controlStyle == KnobParam::ControlStyle::ToggleButton && !e.mods.isRightButtonDown())
+                            {
+                                const float nextNorm = (p.getNormalized() >= 0.5f) ? 0.0f : 1.0f;
+                                p.setFromNormalized(nextNorm);
+                                comp.audioEngine.setModulation(n.id, p.key, nextNorm);
+                                comp.pushUndoSnapshot();
+                                comp.repaint();
+                                return;
+                            }
                             comp.dragMode = MainComponent::DragMode::TurnKnob;
                             comp.draggedNodeId = n.id; comp.draggedBlockId = "direct"; comp.draggedParamKey = p.key;
                             comp.dragStartMouse = pt; comp.dragStartKnobNorm = p.getNormalized();
@@ -1032,6 +1051,8 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                     return;
                 if (VisualModuleUi::handleMouseDownIfHandled(comp, *it, worldPt))
                     return;
+                if (RhythmSeqModuleUi::handleMouseDownIfHandled(comp, *it, worldPt, e))
+                    return;
 
                 const bool isLfo = it->id.containsIgnoreCase("lfo") || it->id.containsIgnoreCase("mod_lfo");
                 const bool isCircleSeq = it->id.containsIgnoreCase("circle-sequencer") || it->id.containsIgnoreCase("circle_seq");
@@ -1105,6 +1126,30 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                     {
                         comp.editingBpmNodeId = it->id;
                         comp.editingBpmText = juce::String(juce::roundToInt(curBpm));
+                        comp.repaint(); return;
+                    }
+                    const juce::Rectangle<float> playBtn(box.getX() + 98.0f, box.getY() + 118.0f, 52.0f, 20.0f);
+                    const juce::Rectangle<float> tapBtn(playBtn.getRight() + 5.0f, box.getY() + 118.0f, 52.0f, 20.0f);
+                    if (playBtn.contains(worldPt))
+                    {
+                        for (const auto& gn : comp.audioEngine.getGraphNodesSnapshot())
+                            if (gn->id == it->id)
+                                if (auto* bNode = dynamic_cast<dsp::BuddyBpmNode*>(gn->processor.get()))
+                                    bNode->setRunning(!bNode->isRunning());
+                        comp.repaint(); return;
+                    }
+                    if (tapBtn.contains(worldPt))
+                    {
+                        float tapped = curBpm;
+                        for (const auto& gn : comp.audioEngine.getGraphNodesSnapshot())
+                            if (gn->id == it->id)
+                                if (auto* bNode = dynamic_cast<dsp::BuddyBpmNode*>(gn->processor.get()))
+                                {
+                                    bNode->tapTempoFromUi(juce::Time::getMillisecondCounterHiRes());
+                                    tapped = bNode->getBpm();
+                                }
+                        for (auto& p : it->directParams) if (p.key == "bpm") p.value = tapped;
+                        comp.audioEngine.setNodeBpm(it->id, tapped);
                         comp.repaint(); return;
                     }
                 }
@@ -1738,6 +1783,7 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
 
             if (it->type != NodeType::RockPiCentral)
             {
+                comp.hoveredAudioCableId.clear();
                 comp.dragMode = MainComponent::DragMode::MoveNode;
                 comp.draggedNodeId = it->id;
                 comp.dragStartMouse = worldPt;
@@ -1860,6 +1906,54 @@ void CanvasInteraction::handleMouseDoubleClick(MainComponent& comp, const juce::
                     }
                     if (resetDone)
                     {
+                        if (e.mods.isShiftDown() || e.mods.isAltDown())
+                        {
+                            // Digitazione numerica diretta (V4.7.4)
+                            auto* aw = new juce::AlertWindow("Valore Parametro",
+                                                             "Inserisci il valore numerico per " + kh.paramKey + ":",
+                                                             juce::MessageBoxIconType::NoIcon);
+                            float curVal = 0.0f;
+                            for (const auto& dp : n.directParams) if (dp.key == kh.paramKey) curVal = dp.value;
+                            aw->addTextEditor("val", juce::String(curVal, 2), "Valore:");
+                            aw->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
+                            aw->addButton("Annulla", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+                            const juce::String nId = n.id, bId = kh.blockId, pKey = kh.paramKey;
+                            aw->enterModalState(true, juce::ModalCallbackFunction::create([&comp, aw, nId, bId, pKey](int res)
+                            {
+                                if (res == 1)
+                                {
+                                    const float typed = aw->getTextEditorContents("val").getFloatValue();
+                                    for (auto& nd : comp.nodes)
+                                    {
+                                        if (nd.id != nId) continue;
+                                        for (auto& dp : nd.directParams)
+                                        {
+                                            if (dp.key == pKey)
+                                            {
+                                                dp.value = juce::jlimit(dp.minVal, dp.maxVal, typed);
+                                                comp.audioEngine.setModulation(nd.id, dp.key, dp.getNormalized());
+                                            }
+                                        }
+                                        for (auto& blk : nd.innerBlocks)
+                                        {
+                                            if (blk.id != bId && bId != "direct") continue;
+                                            for (auto& prm : blk.params)
+                                            {
+                                                if (prm.key == pKey)
+                                                {
+                                                    prm.value = juce::jlimit(prm.minVal, prm.maxVal, typed);
+                                                    comp.audioEngine.setModulation(nd.id, prm.key, prm.getNormalized());
+                                                }
+                                            }
+                                        }
+                                    }
+                                    comp.pushUndoSnapshot();
+                                    comp.repaint();
+                                }
+                                delete aw;
+                            }), true);
+                            return;
+                        }
                         comp.pushUndoSnapshot();
                         comp.repaint();
                         return;
@@ -2306,6 +2400,41 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
     {
         CanvasContextMenu::showQuickAddMenu(comp, comp.currentMousePos);
         return true;
+    }
+
+    // V4.7.4: Confronto rapido A/B su Strumento o Effetto selezionato (tasto 'B')
+    if (!key.getModifiers().isCtrlDown() && !key.getModifiers().isCommandDown() && (key.getKeyCode() == 'B' || key.getKeyCode() == 'b'))
+    {
+        for (auto& n : comp.nodes)
+        {
+            if ((n.id == comp.selectedNodeId || comp.isNodeSelected(n.id))
+                && (n.type == NodeType::InstrumentNode || n.type == NodeType::NestedEffect))
+            {
+                if (!n.hasAbSnapshot)
+                {
+                    n.abAltDirectParams = n.directParams;
+                    n.abAltInnerBlocks = n.innerBlocks;
+                    n.hasAbSnapshot = true;
+                    n.abSlotBActive = true;
+                    comp.showProjectToast(n.label + ": Slot B salvato (Premi B per A/B)");
+                }
+                else
+                {
+                    std::swap(n.directParams, n.abAltDirectParams);
+                    std::swap(n.innerBlocks, n.abAltInnerBlocks);
+                    n.abSlotBActive = !n.abSlotBActive;
+                    for (const auto& dp : n.directParams)
+                        comp.audioEngine.setModulation(n.id, dp.key, dp.getNormalized());
+                    for (const auto& blk : n.innerBlocks)
+                        for (const auto& prm : blk.params)
+                            comp.audioEngine.setModulation(n.id, prm.key, prm.getNormalized());
+                    comp.showProjectToast(n.label + (n.abSlotBActive ? ": Confronto B" : ": Confronto A"));
+                }
+                comp.pushUndoSnapshot();
+                comp.repaint();
+                return true;
+            }
+        }
     }
 
     if (key.getTextCharacter() == 'n' || key.getTextCharacter() == 'N') { comp.toggleDarkMode(); return true; }

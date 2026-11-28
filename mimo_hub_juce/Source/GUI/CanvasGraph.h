@@ -66,6 +66,13 @@ enum class DragMode
 // =============================================================================
 struct KnobParam
 {
+    enum class ControlStyle : uint8_t
+    {
+        Knob = 0,
+        ToggleButton = 1,
+        Fader = 2
+    };
+
     juce::String key;
     juce::String label;
     float minVal = 0.0f;
@@ -74,6 +81,7 @@ struct KnobParam
     float defaultVal = 50.0f;
     juce::String unit;
     bool isExposed = true;
+    ControlStyle controlStyle = ControlStyle::Knob;
 
     float getNormalized() const;
     void setFromNormalized(float norm);
@@ -218,6 +226,9 @@ struct CanvasNode
     bool visualAutoBeat = true;
     float visualPulseValue = 0.0f;
     double visualLastBeatMs = 0.0;
+    int seqViewMode = 0;
+    int seqOctaveOffset = 1;
+    int seqSelectedTrack = 0;
 
     // Moduli B (15.1): Persistenza Plugin Esterni VST3 ("Plugin Bridge")
     juce::String vst3PluginId;
@@ -232,6 +243,12 @@ struct CanvasNode
     juce::String luaLastError;
     int luaSyncVersion = 0;
     int luaLastStep = -1;
+
+    // V4.7.4: Confronto rapido A/B su Strumenti ed Effetti
+    bool abSlotBActive = false;
+    bool hasAbSnapshot = false;
+    std::vector<KnobParam> abAltDirectParams;
+    std::vector<InnerFaustBlock> abAltInnerBlocks;
 
     static constexpr float kVisionCamBoxHeight = 104.0f;
     static constexpr float kVisionOutputsTopOffset = 180.0f;

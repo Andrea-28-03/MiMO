@@ -34,6 +34,8 @@ public:
         {
             stepPitch[i].store(defaultPitches[i % 16]);
             stepActive[i].store(true);
+            stepProb[i].store(1.0f);
+            stepVel[i].store(0.90f);
         }
     }
 
@@ -42,6 +44,7 @@ public:
         sr = std::max(8000.0, sampleRate);
         samplesElapsed = 0.0;
         currentStep.store(0);
+        pingDir = 1;
         gateActive.store(false);
     }
 
@@ -50,6 +53,7 @@ public:
         if (subVoice == 99 || isTriggerResetMode()) // Reset step
         {
             currentStep.store(0);
+            pingDir = 1;
             samplesElapsed = 0.0;
             const bool active = stepActive[0].load();
             gateActive.store(active);
@@ -67,14 +71,42 @@ public:
     void advanceStep() noexcept
     {
         const int count = std::max(1, stepCount.load());
-        const int next = (currentStep.load() + 1) % count;
+        const int dirMode = directionMode.load(); // 0=Fwd, 1=Rev, 2=PingPong, 3=Random
+        int next = currentStep.load();
+        if (dirMode == 1)
+            next = (next - 1 + count) % count;
+        else if (dirMode == 2)
+        {
+            if (count > 1)
+            {
+                next += pingDir;
+                if (next >= count) { next = count - 2; pingDir = -1; }
+                else if (next < 0) { next = 1; pingDir = 1; }
+            }
+        }
+        else if (dirMode == 3)
+        {
+            rng = rng * 1664525u + 1013904223u;
+            next = static_cast<int>((rng >> 16) % static_cast<uint32_t>(count));
+        }
+        else
+            next = (next + 1) % count;
+
         currentStep.store(next);
         const bool active = stepActive[next].load();
-        gateActive.store(active);
-        if (active)
+        const float prob = stepProb[next].load();
+        bool fire = active && (prob >= 0.99f);
+        if (active && !fire && prob > 0.01f)
+        {
+            rng = rng * 1664525u + 1013904223u;
+            fire = (static_cast<float>(rng & 0xFFFFu) / 65535.0f) <= prob;
+        }
+        gateActive.store(fire);
+        if (fire)
         {
             const float rootShiftNorm = static_cast<float>(chordRoot.load(std::memory_order_acquire) % 12) / 48.0f;
             currentPitchCv.store(juce::jlimit(0.0f, 1.0f, stepPitch[next].load() + rootShiftNorm));
+            currentVelCv.store(stepVel[next].load());
             stepTriggered.store(true);
         }
     }
@@ -82,7 +114,7 @@ public:
     int getCurrentMidiNote() const noexcept
     {
         const float cv = currentPitchCv.load();
-        return juce::jlimit(0, 127, 36 + juce::roundToInt(cv * 48.0f) + (chordRoot.load(std::memory_order_acquire) % 12));
+        return juce::jlimit(0, 127, 36 + juce::roundToInt(cv * 48.0f));
     }
 
     bool isGateActive() const noexcept { return gateActive.load(); }
@@ -111,10 +143,30 @@ public:
         return (idx >= 0 && idx < 64) ? stepActive[idx].load() : true;
     }
 
+    void setStepProbability(int idx, float p) noexcept { if (idx >= 0 && idx < 64) stepProb[idx].store(juce::jlimit(0.0f, 1.0f, p)); }
+    float getStepProbability(int idx) const noexcept { return (idx >= 0 && idx < 64) ? stepProb[idx].load() : 1.0f; }
+    void setStepVelocity(int idx, float v) noexcept { if (idx >= 0 && idx < 64) stepVel[idx].store(juce::jlimit(0.15f, 1.0f, v)); }
+    float getStepVelocity(int idx) const noexcept { return (idx >= 0 && idx < 64) ? stepVel[idx].load() : 0.9f; }
+    void setDirectionMode(int m) noexcept { directionMode.store(juce::jlimit(0, 3, m)); }
+    int getDirectionMode() const noexcept { return directionMode.load(); }
+
     int getCurrentStep() const noexcept { return currentStep.load(); }
     int getStepCount() const noexcept { return stepCount.load(); }
     bool isPlaying() const noexcept { return running.load(); }
     void setPlaying(bool on) noexcept { running.store(on); }
+    void setTransportPlaying(bool isPlaying) noexcept override
+    {
+        running.store(isPlaying);
+        if (!isPlaying)
+            gateActive.store(false);
+    }
+    void rewindTransport() noexcept override
+    {
+        samplesElapsed = 0.0;
+        currentStep.store(0);
+        gateActive.store(false);
+        stepTriggered.store(false);
+    }
 
     void setBpm(float newBpm) override { bpm.store(juce::jlimit(30.0f, 300.0f, newBpm)); }
     float getBpm() const noexcept override { return bpm.load(); }
@@ -165,23 +217,31 @@ public:
     {
         if (pinId == "mod:gate" || pinId == "gate")
             return gateActive.load() ? 1.0f : 0.0f;
+        if (pinId == "mod:vel" || pinId == "vel")
+            return currentVelCv.load();
         return currentPitchCv.load();
     }
 
 private:
     double sr = 48000.0;
     double samplesElapsed = 0.0;
+    int pingDir = 1;
+    uint32_t rng = 314159265u;
+    std::atomic<int> directionMode { 0 };
     std::atomic<float> bpm { 120.0f };
     std::atomic<int> stepCount { 8 };
     std::atomic<int> currentStep { 0 };
     std::atomic<float> swingAmount { 0.0f };
     std::atomic<float> gateLength { 0.5f };
     std::atomic<float> currentPitchCv { 0.5f };
+    std::atomic<float> currentVelCv { 0.9f };
     std::atomic<bool> stepTriggered { false };
     std::atomic<bool> gateActive { false };
     std::atomic<bool> running { true };
     std::array<std::atomic<float>, 64> stepPitch;
     std::array<std::atomic<bool>, 64> stepActive;
+    std::array<std::atomic<float>, 64> stepProb;
+    std::array<std::atomic<float>, 64> stepVel;
 };
 
 // ============================================================================
@@ -217,6 +277,14 @@ public:
         rateHz.store((clamped / 60.0f) * 2.0f);
     }
     float getBpm() const noexcept override { return bpmVal.load(); }
+    void setTransportPlaying(bool isPlaying) noexcept override { transportRunning.store(isPlaying); }
+    void rewindTransport() noexcept override
+    {
+        samplesElapsed = 0.0;
+        arpIndex = 0;
+        arpDir = 1;
+        arpTriggered.store(false);
+    }
 
     void triggerMidiNote(int midiNote, float /*velocity*/) noexcept override
     {
@@ -273,7 +341,7 @@ public:
 
     void processBlock(float* /*left*/, float* /*right*/, int numSamples) noexcept override
     {
-        if (numSamples <= 0)
+        if (numSamples <= 0 || !transportRunning.load(std::memory_order_acquire))
             return;
 
         const double intervalSamples = sr / static_cast<double>( std::max(0.5f, rateHz.load()) );
@@ -368,6 +436,7 @@ private:
     std::atomic<float> outPitchCv { 0.45f };
     std::atomic<int> currentMidiNote { 60 };
     std::atomic<bool> arpTriggered { false };
+    std::atomic<bool> transportRunning { true };
     std::array<std::atomic<bool>, 128> heldNotes;
 };
 

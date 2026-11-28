@@ -166,8 +166,37 @@ public:
         }
     }
 
+    void applyEuclideanToRing(int r, int pulses, int steps, int rot = 0) noexcept
+    {
+        if (r < 0 || r >= 4) return;
+        const int n = juce::jlimit(1, kMaxRingSteps, steps);
+        const int k = juce::jlimit(0, n, pulses);
+        ringSteps[r].store(n);
+        for (int s = 0; s < kMaxRingSteps; ++s)
+        {
+            if (s >= n) { stepActive[r][static_cast<size_t>(s)].store(false); continue; }
+            const int idx = ((s - rot) % n + n) % n;
+            stepActive[r][static_cast<size_t>(s)].store((k > 0) && (((idx * k) % n) < k));
+        }
+    }
+
+    int getDirectionMode() const noexcept { return directionMode.load(); }
+    void setDirectionMode(int m) noexcept { directionMode.store(juce::jlimit(0, 2, m)); }
+
     void setBpm(float newBpm) override { bpm.store(juce::jlimit(30.0f, 300.0f, newBpm)); }
     float getBpm() const noexcept override { return bpm.load(); }
+
+    void setTransportPlaying(bool isPlaying) noexcept override { running.store(isPlaying); }
+    void rewindTransport() noexcept override
+    {
+        phase = 0.0;
+        scanAngleNorm.store(0.0f);
+        for (int r = 0; r < 4; ++r)
+        {
+            lastStepIdx[r] = -1;
+            ringTriggers[r].store(false);
+        }
+    }
 
     void setParameter(const juce::String& paramKey, float normalizedValue) override
     {
@@ -192,9 +221,24 @@ public:
         const double cycleSamples = sr * (60.0 / curBpm) * 4.0;
         const double phaseInc = static_cast<double>(numSamples) / cycleSamples;
 
-        phase += phaseInc;
-        if (phase >= 1.0)
-            phase -= std::floor(phase);
+        const int dir = directionMode.load();
+        if (dir == 1) // CCW
+        {
+            phase -= phaseInc;
+            if (phase < 0.0) phase += std::ceil(-phase);
+        }
+        else if (dir == 2) // Pendulum
+        {
+            phase += phaseInc * static_cast<double>(pendulumDir);
+            if (phase >= 1.0) { phase = 1.0 - (phase - 1.0); pendulumDir = -1; }
+            else if (phase < 0.0) { phase = -phase; pendulumDir = 1; }
+        }
+        else
+        {
+            phase += phaseInc;
+            if (phase >= 1.0)
+                phase -= std::floor(phase);
+        }
 
         scanAngleNorm.store(static_cast<float>(phase));
 
@@ -215,6 +259,8 @@ public:
 private:
     double sr = 48000.0;
     double phase = 0.0;
+    int pendulumDir = 1;
+    std::atomic<int> directionMode { 0 };
     std::atomic<float> bpm { 120.0f };
     std::atomic<float> scanAngleNorm { 0.0f };
     std::atomic<bool> running { true };
@@ -236,8 +282,17 @@ public:
         for (int t = 0; t < 4; ++t)
         {
             trackTriggers[t].store(false);
+            trackTriggerVel[t].store(0.92f);
+            trackSteps[t].store(16);
+            trackCurrentStep[t].store(0);
+            trackMute[t].store(false);
+            trackSolo[t].store(false);
             for (int s = 0; s < 64; ++s)
+            {
                 grid[t][s].store(false);
+                stepVel[t][s].store(0.90f);
+                stepProb[t][s].store(1.0f);
+            }
         }
         // Pattern standard di fabbrica ripetuto fino a 64 step
         for (int base = 0; base < 64; base += 16)
@@ -245,7 +300,11 @@ public:
             grid[0][base + 0].store(true); grid[0][base + 4].store(true); grid[0][base + 8].store(true); grid[0][base + 12].store(true);
             grid[1][base + 4].store(true); grid[1][base + 12].store(true);
             grid[2][base + 12].store(true);
-            for (int s = 0; s < 16; s += 2) grid[3][base + s].store(true);
+            for (int s = 0; s < 16; s += 2)
+            {
+                grid[3][base + s].store(true);
+                stepVel[3][base + s].store((s % 4 == 0) ? 0.90f : 0.62f);
+            }
         }
     }
 
@@ -255,7 +314,10 @@ public:
         samplesElapsed = 0.0;
         currentStep.store(0);
         for (int t = 0; t < 4; ++t)
+        {
             trackTriggers[t].store(false);
+            trackCurrentStep[t].store(0);
+        }
     }
 
     void trigger(int subVoice, float /*vel*/) noexcept override
@@ -267,11 +329,39 @@ public:
     void advanceGridStep(int forcedStep = -1) noexcept
     {
         const int sc = std::max(1, stepCount.load());
-        const int next = (forcedStep >= 0) ? (forcedStep % sc) : ((currentStep.load() + 1) % sc);
-        currentStep.store(next);
+        const int nextGlobal = (forcedStep >= 0) ? (forcedStep % sc) : ((currentStep.load() + 1) % sc);
+        currentStep.store(nextGlobal);
+
+        bool anySolo = false;
         for (int t = 0; t < 4; ++t)
-            if (grid[t][next].load())
-                trackTriggers[t].store(true);
+            if (trackSolo[t].load()) { anySolo = true; break; }
+
+        for (int t = 0; t < 4; ++t)
+        {
+            const int tsc = juce::jlimit(1, 64, trackSteps[t].load());
+            const int tStep = (forcedStep >= 0) ? (forcedStep % tsc) : ((trackCurrentStep[t].load() + 1) % tsc);
+            trackCurrentStep[t].store(tStep);
+
+            if (trackMute[t].load() || (anySolo && !trackSolo[t].load()))
+                continue;
+
+            if (grid[t][tStep].load())
+            {
+                const float prob = stepProb[t][tStep].load();
+                bool fire = (prob >= 0.99f);
+                if (!fire && prob > 0.01f)
+                {
+                    rng = rng * 1664525u + 1013904223u;
+                    const float r = static_cast<float>(rng & 0xFFFFu) / 65535.0f;
+                    fire = (r <= prob);
+                }
+                if (fire)
+                {
+                    trackTriggerVel[t].store(stepVel[t][tStep].load());
+                    trackTriggers[t].store(true);
+                }
+            }
+        }
     }
 
     bool pullTrackTrigger(int trackIdx) noexcept
@@ -281,7 +371,25 @@ public:
         return false;
     }
 
+    bool pullTrackTriggerVel(int trackIdx, float& outVel) noexcept
+    {
+        if (trackIdx >= 0 && trackIdx < 4 && trackTriggers[trackIdx].exchange(false))
+        {
+            outVel = juce::jlimit(0.1f, 1.0f, trackTriggerVel[trackIdx].load());
+            return true;
+        }
+        return false;
+    }
+
     int getCurrentStep() const noexcept { return currentStep.load(); }
+    int getTrackCurrentStep(int t) const noexcept { return (t >= 0 && t < 4) ? trackCurrentStep[t].load() : 0; }
+    int getTrackSteps(int t) const noexcept { return (t >= 0 && t < 4) ? trackSteps[t].load() : stepCount.load(); }
+    void setTrackSteps(int t, int n) noexcept { if (t >= 0 && t < 4) trackSteps[t].store(juce::jlimit(1, 32, n)); }
+
+    bool isTrackMuted(int t) const noexcept { return (t >= 0 && t < 4) ? trackMute[t].load() : false; }
+    void setTrackMuted(int t, bool m) noexcept { if (t >= 0 && t < 4) trackMute[t].store(m); }
+    bool isTrackSolo(int t) const noexcept { return (t >= 0 && t < 4) ? trackSolo[t].load() : false; }
+    void setTrackSolo(int t, bool s) noexcept { if (t >= 0 && t < 4) trackSolo[t].store(s); }
 
     bool isStepActive(int track, int step) const noexcept
     {
@@ -296,10 +404,73 @@ public:
             grid[track][step].store(!grid[track][step].load());
     }
 
+    void setStepActive(int track, int step, bool on) noexcept
+    {
+        if (track >= 0 && track < 4 && step >= 0 && step < 64)
+            grid[track][step].store(on);
+    }
+
+    float getStepVelocity(int track, int step) const noexcept
+    {
+        return (track >= 0 && track < 4 && step >= 0 && step < 64) ? stepVel[track][step].load() : 0.9f;
+    }
+    void setStepVelocity(int track, int step, float vel) noexcept
+    {
+        if (track >= 0 && track < 4 && step >= 0 && step < 64)
+            stepVel[track][step].store(juce::jlimit(0.15f, 1.0f, vel));
+    }
+
+    float getStepProbability(int track, int step) const noexcept
+    {
+        return (track >= 0 && track < 4 && step >= 0 && step < 64) ? stepProb[track][step].load() : 1.0f;
+    }
+    void setStepProbability(int track, int step, float p) noexcept
+    {
+        if (track >= 0 && track < 4 && step >= 0 && step < 64)
+            stepProb[track][step].store(juce::jlimit(0.0f, 1.0f, p));
+    }
+
+    void applyEuclideanToTrack(int track, int pulses, int steps, int rot = 0) noexcept
+    {
+        if (track < 0 || track >= 4) return;
+        const int n = juce::jlimit(1, 32, steps);
+        const int k = juce::jlimit(0, n, pulses);
+        trackSteps[track].store(n);
+        for (int s = 0; s < n; ++s)
+        {
+            const int idx = ((s - rot) % n + n) % n;
+            const bool hit = (k > 0) && (((idx * k) % n) < k);
+            grid[track][s].store(hit);
+            if (hit)
+            {
+                stepVel[track][s].store((s == 0) ? 0.98f : 0.82f);
+                stepProb[track][s].store(1.0f);
+            }
+        }
+    }
+
     void setBpm(float newBpm) override { bpm.store(juce::jlimit(30.0f, 300.0f, newBpm)); }
     float getBpm() const noexcept override { return bpm.load(); }
 
-    void setSteps(int newSteps) override { stepCount.store(juce::jlimit(1, 64, newSteps)); }
+    void setTransportPlaying(bool isPlaying) noexcept override { running.store(isPlaying); }
+    void rewindTransport() noexcept override
+    {
+        samplesElapsed = 0.0;
+        currentStep.store(0);
+        for (int t = 0; t < 4; ++t)
+        {
+            trackTriggers[t].store(false);
+            trackCurrentStep[t].store(0);
+        }
+    }
+
+    void setSteps(int newSteps) override
+    {
+        const int s = juce::jlimit(1, 64, newSteps);
+        stepCount.store(s);
+        for (int t = 0; t < 4; ++t)
+            trackSteps[t].store(juce::jlimit(1, 32, s));
+    }
     int getSteps() const noexcept override { return stepCount.load(); }
 
     void setParameter(const juce::String& paramKey, float normalizedValue) override
@@ -308,7 +479,7 @@ public:
         if (paramKey == "bpm" || paramKey == "rate")
             bpm.store(40.0f + v * 200.0f);
         else if (paramKey == "steps")
-            stepCount.store(1 + juce::roundToInt(v * 15.0f));
+            setSteps(1 + juce::roundToInt(v * 15.0f));
         else if (paramKey == "swing")
             swing.store(v * 0.40f);
     }
@@ -319,8 +490,11 @@ public:
             return;
 
         const double curBpm = static_cast<double>(juce::jlimit(30.0f, 300.0f, bpm.load()));
-        // 1/16 note step interval
-        const double stepSamples = sr * (60.0 / curBpm) * 0.25;
+        const double baseStep = sr * (60.0 / curBpm) * 0.25;
+        const bool isOdd = (currentStep.load() % 2) != 0;
+        const double swingMul = isOdd ? (1.0 - static_cast<double>(swing.load()) * 0.5)
+                                      : (1.0 + static_cast<double>(swing.load()) * 0.5);
+        const double stepSamples = std::max(64.0, baseStep * swingMul);
 
         samplesElapsed += static_cast<double>(numSamples);
         if (samplesElapsed >= stepSamples)
@@ -333,13 +507,21 @@ public:
 private:
     double sr = 48000.0;
     double samplesElapsed = 0.0;
+    uint32_t rng = 135792468u;
     std::atomic<float> bpm { 120.0f };
     std::atomic<float> swing { 0.0f };
     std::atomic<int> currentStep { 0 };
     std::atomic<int> stepCount { 16 };
     std::atomic<bool> running { true };
+    std::array<std::atomic<int>, 4> trackSteps;
+    std::array<std::atomic<int>, 4> trackCurrentStep;
+    std::array<std::atomic<bool>, 4> trackMute;
+    std::array<std::atomic<bool>, 4> trackSolo;
     std::array<std::array<std::atomic<bool>, 64>, 4> grid;
+    std::array<std::array<std::atomic<float>, 64>, 4> stepVel;
+    std::array<std::array<std::atomic<float>, 64>, 4> stepProb;
     std::array<std::atomic<bool>, 4> trackTriggers;
+    std::array<std::atomic<float>, 4> trackTriggerVel;
 };
 
 // ============================================================================
@@ -431,6 +613,20 @@ public:
 
     void setBpm(float newBpm) override { bpm.store(juce::jlimit(30.0f, 300.0f, newBpm)); }
     float getBpm() const noexcept override { return bpm.load(); }
+
+    void setTransportPlaying(bool isPlaying) noexcept override
+    {
+        running.store(isPlaying);
+        if (!isPlaying)
+            gateActive.store(false);
+    }
+    void rewindTransport() noexcept override
+    {
+        samplesElapsed = 0.0;
+        currentStep.store(0);
+        gateActive.store(false);
+        triggerFired.store(false);
+    }
 
     void setSteps(int newSteps) override { stepCount.store(juce::jlimit(1, 64, newSteps)); }
     int getSteps() const noexcept override { return stepCount.load(); }

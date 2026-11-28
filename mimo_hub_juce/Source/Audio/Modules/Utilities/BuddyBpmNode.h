@@ -67,10 +67,47 @@ public:
 
     bool isRunning() const noexcept { return running.load(); }
     void setRunning(bool on) noexcept { running.store(on); }
+    void setTransportPlaying(bool isPlaying) noexcept override { running.store(isPlaying); }
+    void rewindTransport() noexcept override
+    {
+        phaseAcc = 0.0;
+        beatCounter = 0;
+        beatPhase.store(0.0f);
+        beatIndex.store(0);
+        beatTriggered.store(false);
+        barTriggered.store(false);
+    }
 
     bool pullBeatTrigger() noexcept
     {
         return beatTriggered.exchange(false);
+    }
+
+    bool pullBarTrigger() noexcept
+    {
+        return barTriggered.exchange(false);
+    }
+
+    int getBeatIndex() const noexcept { return beatIndex.load(); }
+
+    void tapTempoFromUi(double nowMs) noexcept
+    {
+        if (lastTapMs > 0.0)
+        {
+            const double delta = nowMs - lastTapMs;
+            if (delta >= 200.0 && delta <= 2000.0)
+            {
+                const float tappedBpm = juce::jlimit(30.0f, 300.0f, static_cast<float>(60000.0 / delta));
+                setBpm(tappedBpm);
+            }
+        }
+        lastTapMs = nowMs;
+        phaseAcc = 0.0;
+        beatCounter = 0;
+        beatIndex.store(0);
+        beatPhase.store(0.0f);
+        beatTriggered.store(true);
+        barTriggered.store(true);
     }
 
     float getBeatPhase() const noexcept
@@ -106,6 +143,10 @@ public:
         if (std::floor(phaseAcc) > std::floor(oldPhase))
         {
             beatTriggered.store(true);
+            beatCounter = (beatCounter + 1) % 4;
+            beatIndex.store(beatCounter);
+            if (beatCounter == 0)
+                barTriggered.store(true);
         }
 
         phaseAcc = std::fmod(phaseAcc, 1.0);
@@ -122,11 +163,15 @@ public:
 private:
     double sr = 48000.0;
     double phaseAcc = 0.0;
+    double lastTapMs = 0.0;
+    int beatCounter = 0;
     std::atomic<float> bpm { 120.0f };
     std::atomic<bool> running { true };
     std::atomic<bool> beatTriggered { false };
+    std::atomic<bool> barTriggered { false };
     std::atomic<bool> bpmSyncDirty { false };
     std::atomic<float> beatPhase { 0.0f };
+    std::atomic<int> beatIndex { 0 };
 };
 
 } // namespace mimo::dsp

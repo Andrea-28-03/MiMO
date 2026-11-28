@@ -13,8 +13,8 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     }
 }
 
-void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* /*inputChannelData*/,
-                                                   int /*numInputChannels*/,
+void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChannelData,
+                                                   int numInputChannels,
                                                    float* const* outputChannelData,
                                                    int numOutputChannels,
                                                    int numSamples,
@@ -22,12 +22,61 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* /*inputCh
 {
     if (outputChannelData == nullptr || numOutputChannels <= 0 || numSamples <= 0) return;
 
+    // Telemetria Ingressi Multi-Canale (In 1..4) senza allocazioni
+    for (int ch = 0; ch < 4; ++ch)
+    {
+        float inPk = 0.0f;
+        if (inputChannelData != nullptr && ch < numInputChannels && inputChannelData[ch] != nullptr)
+        {
+            const auto rng = juce::FloatVectorOperations::findMinAndMax(inputChannelData[ch], numSamples);
+            inPk = std::max(std::abs(rng.getStart()), std::abs(rng.getEnd()));
+        }
+        const float prev = inputChPeaks[static_cast<size_t>(ch)].load(std::memory_order_relaxed);
+        inputChPeaks[static_cast<size_t>(ch)].store(std::max(inPk, prev * 0.85f), std::memory_order_relaxed);
+    }
+
     float* outL = outputChannelData[0];
     float* outR = (numOutputChannels > 1) ? outputChannelData[1] : nullptr;
+    float* cueL = (numOutputChannels >= 4) ? outputChannelData[2] : nullptr;
+    float* cueR = (numOutputChannels >= 4) ? outputChannelData[3] : nullptr;
     if (outL != nullptr) juce::FloatVectorOperations::clear(outL, numSamples);
     if (outR != nullptr) juce::FloatVectorOperations::clear(outR, numSamples);
+    if (cueL != nullptr) juce::FloatVectorOperations::clear(cueL, numSamples);
+    if (cueR != nullptr) juce::FloatVectorOperations::clear(cueR, numSamples);
 
     const int safeSamples = std::min(numSamples, 2048);
+
+    if (panicPending.exchange(false, std::memory_order_acq_rel))
+    {
+        {
+            const std::lock_guard<std::mutex> lock(triggerMutex);
+            pendingTriggers.clear();
+        }
+        transport.notifyPanicTriggered();
+        const std::lock_guard<std::mutex> lock(graphMutex);
+        for (auto& node : graphNodes)
+        {
+            releasePreviousMidiNotes(*node);
+            if (node->processor != nullptr)
+            {
+                node->processor->allNotesOffPanic();
+                if (node->processor->shouldResetOnPanic())
+                    node->processor->reset(currentSampleRate);
+            }
+            node->heldMidiNotes.store(0, std::memory_order_release);
+            node->realtimePeak.store(0.0f);
+            juce::FloatVectorOperations::clear(node->bufferL.data(), static_cast<int>(node->bufferL.size()));
+            juce::FloatVectorOperations::clear(node->bufferR.data(), static_cast<int>(node->bufferR.size()));
+        }
+        drumKit.reset(currentSampleRate);
+        synthVoice.reset(currentSampleRate);
+        subVoice.reset(currentSampleRate);
+        tapeDelay.reset(currentSampleRate);
+        reverb.reset(currentSampleRate);
+        masterPeak.store(0.0f);
+        return;
+    }
+
     std::vector<TriggerEvent> triggersToProcess;
     {
         const std::lock_guard<std::mutex> lock(triggerMutex);
@@ -35,6 +84,15 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* /*inputCh
     }
 
     const std::lock_guard<std::mutex> lock(graphMutex);
+
+    {
+        const bool playDirty = transport.pullPlayStateDirty();
+        const bool rewDirty  = transport.pullRewindRequested();
+        const bool bpmDirty  = transport.pullBpmOrKeyDirty();
+        if (playDirty || rewDirty || bpmDirty)
+            applyAmbientSyncLocked(playDirty, rewDirty, bpmDirty);
+    }
+
     for (const auto& ev : triggersToProcess)
     {
         if (ev.targetNodeId.startsWithIgnoreCase("vis-") && !ev.isNoteOff)
@@ -231,6 +289,8 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* /*inputCh
                     propagateBpmSyncLocked(node->id, bpmNode->getBpm());
                 if (bpmNode->pullBeatTrigger())
                     dispatchTriggerPin(node->id, "trigger:clock", 0, 0.90f);
+                if (bpmNode->pullBarTrigger())
+                    dispatchTriggerPin(node->id, "trigger:bar", 0, 0.95f);
             }
             else if (auto* cs = dynamic_cast<dsp::CircleSequencerNode*>(node->processor.get()))
             {
@@ -249,8 +309,23 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* /*inputCh
                 static const int trkVoices[] = { 0, 1, 4, 2 };
                 for (int t = 0; t < 4; ++t)
                 {
-                    if (ds->pullTrackTrigger(t))
-                        dispatchTriggerPin(node->id, trkPins[t], trkVoices[t], 0.92f);
+                    float trkVel = 0.92f;
+                    if (ds->pullTrackTriggerVel(t, trkVel))
+                        dispatchTriggerPin(node->id, trkPins[t], trkVoices[t], trkVel);
+                }
+            }
+            else if (auto* euc = dynamic_cast<dsp::EuclideanTriggerNode*>(node->processor.get()))
+            {
+                if (euc->pullTrigger())
+                    dispatchTriggerPin(node->id, "trigger:out", 0, 0.92f);
+            }
+            else if (auto* tr = dynamic_cast<dsp::TriggerRouterNode*>(node->processor.get()))
+            {
+                for (int o = 0; o < 4; ++o)
+                {
+                    float ov = 0.90f;
+                    if (tr->pullOutTrigger(o, ov))
+                        dispatchTriggerPin(node->id, "trigger:" + juce::String(o + 1), 0, ov);
                 }
             }
             else if (auto* pr = dynamic_cast<dsp::PianoRollNode*>(node->processor.get()))
@@ -800,6 +875,37 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* /*inputCh
         }
     }
 
+    // 4b. Trasporto Globale, Loop A-B, Metronomo/Count-in & Cue 3-4 + Audition (V4.7.1 / V4.7.4)
+    const bool useSeparateCue = cueOutputEnabled.load(std::memory_order_acquire) && (cueL != nullptr && cueR != nullptr);
+    float* metL = useSeparateCue ? cueL : outL;
+    float* metR = useSeparateCue ? cueR : outR;
+
+    bool transportLoopWrapped = false;
+    transport.processBlock(metL, metR, safeSamples, currentSampleRate, transportLoopWrapped);
+    if (transportLoopWrapped)
+        applyAmbientSyncLocked(true, true, false);
+
+    // Audition Rapido lock-free (su Cue 3-4 se attivo, altrimenti Main 1-2)
+    int audRem = auditionSamplesRemaining.load(std::memory_order_acquire);
+    if (audRem > 0)
+    {
+        const float freq = auditionFreqHz.load(std::memory_order_relaxed);
+        const bool perc = auditionIsPerc.load(std::memory_order_relaxed);
+        const float dt = 1.0f / static_cast<float>(std::max(8000.0, currentSampleRate));
+        const int nAud = std::min(safeSamples, audRem);
+        for (int i = 0; i < nAud; ++i)
+        {
+            const float env = static_cast<float>(audRem - i) / static_cast<float>(std::max(1, audRem));
+            const float fInst = perc ? (freq * (0.4f + 1.4f * env)) : freq;
+            auditionPhase += fInst * dt;
+            if (auditionPhase >= 1.0f) auditionPhase -= 1.0f;
+            const float sig = std::sin(auditionPhase * juce::MathConstants<float>::twoPi) * 0.22f * env;
+            if (metL != nullptr) metL[i] += sig;
+            if (metR != nullptr) metR[i] += sig;
+        }
+        auditionSamplesRemaining.store(std::max(0, audRem - nAud), std::memory_order_release);
+    }
+
     // 5. Guadagno Master & Soft Limiter Anti-Clipping Tanh (Udo Zölzer)
     const float mg = masterGain.load();
     float peak = 0.0f;
@@ -815,6 +921,15 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* /*inputCh
         {
             outR[i] = dsp::softClipTanh(outR[i] * mg);
             peak = std::max(peak, std::abs(outR[i]));
+        }
+    }
+
+    if (deviceManager != nullptr)
+    {
+        if (auto* dev = deviceManager->getCurrentAudioDevice())
+        {
+            const int xruns = dev->getXRunCount();
+            if (xruns > 0) xrunCounter.store(xruns, std::memory_order_relaxed);
         }
     }
 

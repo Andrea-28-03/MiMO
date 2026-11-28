@@ -43,6 +43,7 @@
 #include "Modules/Utilities/EnvelopeFollower.h"
 #include "Modules/Utilities/TapeLooperProcessor.h"
 #include "Modules/Utilities/MultiWaveLFO.h"
+#include "Modules/Utilities/RhythmUtilityNodes.h"
 #include "Modules/Utilities/SequencerUnits.h"
 #include "Modules/Utilities/AdvancedSequencerUnits.h"
 #include "Modules/Utilities/GridsDrummerNode.h"

@@ -44,6 +44,8 @@ juce_add_binary_data(MiMOBinaryData
 target_sources(MiMOHub PRIVATE
     Source/Main.cpp
     Source/Audio/AudioDSP.h
+    Source/Audio/GlobalTransport.h
+    Source/Audio/GlobalTransport.cpp
     Source/Audio/AudioEngine.h
     Source/Audio/AudioEngine.cpp
     Source/Audio/AudioEngineBridges.cpp
@@ -134,6 +136,9 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/CanvasRenderer.h
     Source/GUI/CanvasRenderer.cpp
     Source/GUI/CanvasNodeRenderer.cpp
+    Source/GUI/RhythmSeqModuleUi.h
+    Source/GUI/RhythmSeqModuleUi.cpp
+    Source/GUI/RhythmSeqGenerativeUi.cpp
     Source/GUI/CanvasHardwareRenderer.cpp
     Source/GUI/CanvasInstrumentRenderer.cpp
     Source/GUI/AutoModuleRenderer.h
@@ -153,6 +158,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/SidebarComponent.cpp
     Source/GUI/BottomDock.h
     Source/GUI/BottomDock.cpp
+    Source/GUI/TransportBarComponent.h
+    Source/GUI/TransportBarComponent.cpp
     Source/GUI/LiveAlbumView.h
     Source/GUI/LiveAlbumView.cpp
     Source/Data/CommunityMarketplace.h
@@ -167,6 +174,14 @@ target_sources(MiMOHub PRIVATE
     Source/Data/ScopeLock.cpp
     Source/Data/MimoModSchema.h
     Source/Data/MimoModSchema.cpp
+    Source/Data/SongProjectManager.h
+    Source/Data/SongProjectManager.cpp
+    Source/GUI/ProjectBarHud.h
+    Source/GUI/ProjectBarHud.cpp
+    Source/GUI/AudioStudioModal.h
+    Source/GUI/AudioStudioModal.cpp
+    Source/GUI/QwertyKeyboardController.h
+    Source/GUI/QwertyKeyboardController.cpp
     Source/GUI/CommunityView.h
     Source/GUI/CommunityView.cpp
     Source/GUI/DesignWorkbenchView.h

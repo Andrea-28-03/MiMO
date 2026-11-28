@@ -739,7 +739,7 @@ void CanvasNodeRenderer_Advanced::paintBuddyBpmNode(juce::Graphics& g, MainCompo
     g.setFont(juce::Font(14.0f, juce::Font::bold));
     g.drawText(">", rightArrow.toNearestInt(), juce::Justification::centred);
 
-    // 4. Barra metronomo ritmico 4/4 a 4 pallini
+    // 4. Barra metronomo ritmico 4/4 + controlli [PLAY] e [TAP]
     const float dotRowY = box.getY() + 104.0f;
     const int activeBeat = static_cast<int>(beatPhase * 4.0f) % 4;
     for (int b = 0; b < 4; ++b)
@@ -760,14 +760,33 @@ void CanvasNodeRenderer_Advanced::paintBuddyBpmNode(juce::Graphics& g, MainCompo
         }
     }
 
-    // 5. Etichette direzionali verso le prese sul bordo destro
+    bool isRun = true;
+    for (const auto& gn : comp.audioEngine.getGraphNodesSnapshot())
+    {
+        if (gn->id == node.id)
+        {
+            if (auto* bNode = dynamic_cast<dsp::BuddyBpmNode*>(gn->processor.get()))
+                isRun = bNode->isRunning();
+            break;
+        }
+    }
+    const juce::Rectangle<float> playBtn(box.getX() + 98.0f, box.getY() + 118.0f, 52.0f, 20.0f);
+    const juce::Rectangle<float> tapBtn(playBtn.getRight() + 5.0f, box.getY() + 118.0f, 52.0f, 20.0f);
+    MiMOLookAndFeel::drawSketchBox(g, playBtn, seed + 13, isRun ? MiMOLookAndFeel::crayonMint : MiMOLookAndFeel::paperBg, isRun ? 0.55f : 0.70f);
+    MiMOLookAndFeel::drawSketchBox(g, tapBtn, seed + 14, MiMOLookAndFeel::crayonOchre, 0.40f);
+    g.setColour(MiMOLookAndFeel::fountainInk);
     g.setFont(juce::Font(9.0f, juce::Font::bold));
-    g.setColour(MiMOLookAndFeel::crayonOchre);
-    g.drawText("SYNC OUT >", static_cast<int>(box.getRight() - 88), static_cast<int>(box.getY() + 63), 78, 14, juce::Justification::centredRight);
+    g.drawText(isRun ? "RUN" : "PAUSE", playBtn.toNearestInt(), juce::Justification::centred);
+    g.drawText("TAP", tapBtn.toNearestInt(), juce::Justification::centred);
 
+    // 5. Etichette direzionali verso le prese sul bordo destro
     g.setFont(juce::Font(8.5f, juce::Font::bold));
+    g.setColour(MiMOLookAndFeel::crayonOchre);
+    g.drawText("SYNC >", static_cast<int>(box.getRight() - 66), static_cast<int>(box.getY() + 59), 56, 14, juce::Justification::centredRight);
+
     g.setColour(juce::Colour(0xFFFF7A18));
-    g.drawText("TRIG CLK >", static_cast<int>(box.getRight() - 88), static_cast<int>(box.getY() + 111), 78, 14, juce::Justification::centredRight);
+    g.drawText("CLK >", static_cast<int>(box.getRight() - 66), static_cast<int>(box.getY() + 103), 56, 14, juce::Justification::centredRight);
+    g.drawText("BAR >", static_cast<int>(box.getRight() - 66), static_cast<int>(box.getY() + 141), 56, 14, juce::Justification::centredRight);
 }
 
 // ----------------------------------------------------------------------------

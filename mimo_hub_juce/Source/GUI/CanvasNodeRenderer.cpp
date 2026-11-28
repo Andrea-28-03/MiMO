@@ -6,6 +6,7 @@
 #include "SamplerRackUi.h"
 #include "LibraryDeckUi.h"
 #include "VisualModuleUi.h"
+#include "RhythmSeqModuleUi.h"
 #include "PluginBridgeUi.h"
 #include "ScriptNodeUi.h"
 #include "MainComponent.h"
@@ -49,6 +50,10 @@ void CanvasRenderer::paintCanvasNode(juce::Graphics& g, MainComponent& comp, con
         g.setOpacity(0.58f);
 
     if (AutoModuleRenderer::paintNodeIfHandled(g, comp, node, box, seed, isNodeSelected, glow))
+    {
+        return;
+    }
+    if (RhythmSeqModuleUi::paintIfHandled(g, comp, node, box, seed, isNodeSelected, glow))
     {
         return;
     }
@@ -288,6 +293,10 @@ void CanvasRenderer::paintNestedEffectNode(juce::Graphics& g, MainComponent& com
                     if (c.targetNodeId == node.id && (c.targetPinId == targetPin || c.targetPinId == ("mod:" + p.key))) { isModulated = true; modCol = c.colour; break; }
                 if (p.key == "mod_wheel")
                     MiMOLookAndFeel::drawModWheel(g, kh.worldBounds, p.getNormalized(), MiMOLookAndFeel::crayonOchre, p.label, p.getFormattedValue(), isModulated, modCol);
+                else if (p.controlStyle == KnobParam::ControlStyle::ToggleButton)
+                    MiMOLookAndFeel::drawCrayonToggleButton(g, kh.worldBounds, p.getNormalized() >= 0.5f, node.crayonColour, p.label, (node.id + p.key).hashCode(), isModulated, modCol);
+                else if (p.controlStyle == KnobParam::ControlStyle::Fader)
+                    MiMOLookAndFeel::drawCrayonFader(g, kh.worldBounds, p.getNormalized(), node.crayonColour, p.label, p.getFormattedValue(), (node.id + p.key).hashCode(), isModulated, modCol);
                 else
                     MiMOLookAndFeel::drawCrayonKnob(g, kh.worldBounds, p.getNormalized(), node.crayonColour, p.label, p.getFormattedValue(), (node.id + p.key).hashCode(), isModulated, modCol);
                 found = true; break;
@@ -306,6 +315,10 @@ void CanvasRenderer::paintNestedEffectNode(juce::Graphics& g, MainComponent& com
                     if (c.targetNodeId == node.id && (c.targetPinId == targetPin || c.targetPinId == ("mod:" + p.key))) { isModulated = true; modCol = c.colour; break; }
                 if (p.key == "mod_wheel")
                     MiMOLookAndFeel::drawModWheel(g, kh.worldBounds, p.getNormalized(), MiMOLookAndFeel::crayonOchre, p.label, p.getFormattedValue(), isModulated, modCol);
+                else if (p.controlStyle == KnobParam::ControlStyle::ToggleButton)
+                    MiMOLookAndFeel::drawCrayonToggleButton(g, kh.worldBounds, p.getNormalized() >= 0.5f, node.crayonColour, p.label, (node.id + p.key).hashCode(), isModulated, modCol);
+                else if (p.controlStyle == KnobParam::ControlStyle::Fader)
+                    MiMOLookAndFeel::drawCrayonFader(g, kh.worldBounds, p.getNormalized(), node.crayonColour, p.label, p.getFormattedValue(), (node.id + p.key).hashCode(), isModulated, modCol);
                 else
                     MiMOLookAndFeel::drawCrayonKnob(g, kh.worldBounds, p.getNormalized(), node.crayonColour, p.label, p.getFormattedValue(), (node.id + p.key).hashCode(), isModulated, modCol);
                 break;

@@ -312,6 +312,8 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         { "util-step-sequencer",        "Sequencer & Ritmo",     "Step Sequencer 8/16",           "DSP",     "Sequencer Melodico e Ritmico a 8/16 Step con Swing & Gate",  colUtilSeq.brighter(0.06f), false, false, {}, "Sequencer & Ritmo" },
         { "util-piano-roll",            "Sequencer & Ritmo",     "Piano Roll Libero",             "DSP",     "Canvas Melodico a 16 Step con Tasti e Pitch CV",             colUtilSeq.brighter(0.12f), false, false, {}, "Sequencer & Ritmo" },
         { "util-arpeggiator",           "Sequencer & Ritmo",     "Arpeggiatore Espressivo",       "DSP",     "Arpeggiatore Sincronizzato (Up, Down, Up/Down, Random)",     colUtilSeq.brighter(0.18f), false, false, {}, "Sequencer & Ritmo" },
+        { "buddy-euclidean",            "Sequencer & Ritmo",     "Buddy Euclidean Trigger",       "DSP",     "Generatore Ritmico Euclideo E(k, n, rot) Sync BPM & Visual", colUtilSeq.brighter(0.10f), false, false, {}, "Sequencer & Ritmo" },
+        { "util-trig-router",           "Sequencer & Ritmo",     "Trigger Router & Probability",  "DSP",     "Smista Trigger su 4 Uscite (Round-Robin / Random / Divider)",colUtilSeq.darker(0.08f),   false, false, {}, "Sequencer & Ritmo" },
         { "util-chord-generator",       "Armonia & Accordi",     "Chord Machine & Harmonizer",    "DSP",     "Generatore / Armonizzatore Accordi a 4 Voci (MIDI In/Out)",  colUtilHarm,  false, false, {}, "Armonia & Modulatori" },
         { "ut-scale-lock",              "Armonia & Accordi",     "Smart Scale Quantizer",         "Bespoke", "Quantizzatore Intonazione CV & MIDI su Scale Modali",        colUtilHarm.brighter(0.10f), false, false, {}, "Armonia & Modulatori" },
         { "util-harmonic-brain",        "Armonia & Accordi",     "Harmonic Brain (Helio)",        "DSP",     "Analisi Tonale Krumhansl-Schmuckler & 4 Accordi Consigliati",colUtilHarm.brighter(0.18f), false, false, {}, "Armonia & Modulatori" },
@@ -321,7 +323,7 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
         { "util-phrase-director",       "Composizione & Tracce", "Phrase-Seq Song Director",      "DSP",     "Regia Struttura Brano a Blocchi con Cambio Scene Automatico", colUtilMix.brighter(0.06f), false, false, {}, "Tracce & Canzone" },
         { "node-song-mixer",            "Composizione & Tracce", "Song Part Mixer",               "DSP",     "Mixer Multi-Traccia con Espansione Sezioni [+] [-]",         colUtilMix, false, false, {}, "Tracce & Canzone" },
         { "track-node",                 "Composizione & Tracce", "Traccia Canzone / Pattern",     "DSP",     "Hub Strumenti Rinominabile con Sequencer 8-Step Integrato",   colUtilMix.darker(0.06f), false, false, {}, "Tracce & Canzone" },
-        { "ut-looper-tape",             "Looper & Performance",  "Analog Tape Looper",            "DSP",     "Registratore Magnetico a Bobine Rotanti (Rec/Play/Dub/Rev)", colUtilLoop,  false, false, {}, "Tracce & Canzone" },
+        { "ut-looper-tape",             "Looper & Performance",  "Analog Tape Looper",            "DSP",     "Registratore Magnetico a Bobine Rotanti (Rec/Play/Dub/Rev)", colUtilLoop,  false, false, {}, "Registrazione & Performance Audio" },
         { "ext-lua-script",             "Scripting Lua (MIT)",   "Lua 5.4 Sandbox Node",          "Lua",   "Carica o scrivi script Lua real-time per Trigger, MIDI e CV", juce::Colour(0xFF8C583A), false, false, {}, "Moduli Community (Lua)" }
     };
 
