@@ -744,6 +744,106 @@ void MiMOLookAndFeel::drawCrayonKnob(juce::Graphics& g, juce::Rectangle<float> b
                      juce::Justification::centred, 1);
 }
 
+void MiMOLookAndFeel::drawCrayonToggleButton(juce::Graphics& g, juce::Rectangle<float> bounds,
+                                             bool isOn, juce::Colour crayonColour,
+                                             const juce::String& label, int /*seed*/,
+                                             bool isModulated, juce::Colour modColour)
+{
+    const float padW = juce::jlimit(34.0f, 52.0f, bounds.getWidth() - 12.0f);
+    const float padH = juce::jlimit(28.0f, 38.0f, bounds.getHeight() - 36.0f);
+    const juce::Rectangle<float> cap(bounds.getCentreX() - padW * 0.5f,
+                                     bounds.getY() + 10.0f,
+                                     padW, padH);
+
+    if (isModulated)
+    {
+        g.setColour(modColour);
+        g.drawRoundedRectangle(cap.expanded(3.0f), 9.0f, 2.0f);
+    }
+
+    // Ombra tattile sottostante
+    g.setColour(fountainInk.withAlpha(0.18f));
+    g.fillRoundedRectangle(cap.translated(0.0f, isOn ? 1.0f : 2.5f), 7.0f);
+
+    const juce::Colour fillCol = isOn ? crayonColour.withAlpha(0.86f) : paperCard;
+    g.setColour(fillCol);
+    g.fillRoundedRectangle(cap, 7.0f);
+
+    g.setColour(isOn ? fountainInk : fountainInk.withAlpha(0.55f));
+    g.drawRoundedRectangle(cap, 7.0f, 1.5f);
+
+    // LED stato
+    const juce::Rectangle<float> led(cap.getCentreX() - 4.0f, cap.getY() + 5.0f, 8.0f, 8.0f);
+    g.setColour(isOn ? juce::Colour(0xFF22C55E) : fountainInk.withAlpha(0.18f));
+    g.fillEllipse(led);
+    g.setColour(fountainInk.withAlpha(0.45f));
+    g.drawEllipse(led, 1.0f);
+
+    g.setColour(fountainInk);
+    g.setFont(juce::Font(10.0f, juce::Font::bold));
+    g.drawText(isOn ? "ON" : "OFF",
+               cap.withTrimmedTop(12.0f).toNearestInt(),
+               juce::Justification::centred, false);
+
+    const int textY = static_cast<int>(cap.getBottom() + 7.0f);
+    g.setColour(fountainInk);
+    g.setFont(juce::Font(12.0f, juce::Font::bold));
+    g.drawFittedText(label, static_cast<int>(bounds.getX()), textY, static_cast<int>(bounds.getWidth()), 14,
+                     juce::Justification::centred, 1);
+}
+
+void MiMOLookAndFeel::drawCrayonFader(juce::Graphics& g, juce::Rectangle<float> bounds,
+                                      float normValue, juce::Colour crayonColour,
+                                      const juce::String& label, const juce::String& valueText,
+                                      int /*seed*/, bool isModulated, juce::Colour modColour)
+{
+    const float clamped = juce::jlimit(0.0f, 1.0f, normValue);
+    const float trackW = 10.0f;
+    const float trackH = juce::jlimit(28.0f, 44.0f, bounds.getHeight() - 34.0f);
+    const juce::Rectangle<float> track(bounds.getCentreX() - trackW * 0.5f,
+                                       bounds.getY() + 6.0f,
+                                       trackW, trackH);
+
+    if (isModulated)
+    {
+        g.setColour(modColour);
+        g.drawRoundedRectangle(track.expanded(4.0f), 6.0f, 2.0f);
+    }
+
+    g.setColour(fountainInk.withAlpha(0.16f));
+    g.fillRoundedRectangle(track, 4.0f);
+    g.setColour(fountainInk.withAlpha(0.40f));
+    g.drawRoundedRectangle(track, 4.0f, 1.2f);
+
+    const float fillH = trackH * clamped;
+    if (fillH > 1.0f)
+    {
+        const juce::Rectangle<float> active(track.getX() + 1.5f, track.getBottom() - fillH,
+                                            track.getWidth() - 3.0f, fillH);
+        g.setColour(crayonColour.withAlpha(0.86f));
+        g.fillRoundedRectangle(active, 3.0f);
+    }
+
+    const float thumbY = track.getBottom() - clamped * (trackH - 8.0f) - 4.0f;
+    const juce::Rectangle<float> thumb(bounds.getCentreX() - 12.0f, thumbY - 4.5f, 24.0f, 9.0f);
+    g.setColour(paperCard);
+    g.fillRoundedRectangle(thumb, 3.5f);
+    g.setColour(fountainInk);
+    g.drawRoundedRectangle(thumb, 3.5f, 1.4f);
+    g.drawLine(thumb.getX() + 5.0f, thumb.getCentreY(), thumb.getRight() - 5.0f, thumb.getCentreY(), 1.2f);
+
+    const int textY = static_cast<int>(track.getBottom() + 4.0f);
+    g.setColour(fountainInk);
+    g.setFont(juce::Font(12.0f, juce::Font::bold));
+    g.drawFittedText(label, static_cast<int>(bounds.getX()), textY, static_cast<int>(bounds.getWidth()), 14,
+                     juce::Justification::centred, 1);
+
+    g.setColour(inkMuted);
+    g.setFont(juce::Font(10.5f, juce::Font::plain));
+    g.drawFittedText(valueText, static_cast<int>(bounds.getX()), textY + 13, static_cast<int>(bounds.getWidth()), 13,
+                     juce::Justification::centred, 1);
+}
+
 void MiMOLookAndFeel::drawModWheel(juce::Graphics& g, juce::Rectangle<float> bounds,
                                    float normValue, juce::Colour accentColour,
                                    const juce::String& label, const juce::String& valueText,
@@ -840,6 +940,19 @@ void MiMOLookAndFeel::drawStudioIcon(juce::Graphics& g, juce::Rectangle<float> b
     drawSketchBox(g, b, 801, accent, 0.55f, juce::Colours::transparentBlack, 1.5f);
     g.setColour(fountainInk);
     g.drawLine(b.getX() + 4.0f, b.getCentreY(), b.getRight() - 4.0f, b.getCentreY(), 1.4f);
+}
+
+void MiMOLookAndFeel::drawTimelineIcon(juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour accent)
+{
+    const auto b = bounds.reduced(3.0f);
+    const float h = b.getHeight() / 3.0f;
+    g.setColour(accent.withAlpha(0.85f));
+    g.fillRoundedRectangle(b.getX(), b.getY() + 1.0f, b.getWidth() * 0.72f, std::max(2.5f, h - 2.0f), 1.5f);
+    g.fillRoundedRectangle(b.getX() + b.getWidth() * 0.24f, b.getY() + h + 1.0f, b.getWidth() * 0.76f, std::max(2.5f, h - 2.0f), 1.5f);
+    g.fillRoundedRectangle(b.getX() + 2.0f, b.getY() + h * 2.0f + 1.0f, b.getWidth() * 0.58f, std::max(2.5f, h - 2.0f), 1.5f);
+    g.setColour(fountainInk);
+    g.drawRoundedRectangle(b.getX(), b.getY() + 1.0f, b.getWidth() * 0.72f, std::max(2.5f, h - 2.0f), 1.5f, 1.1f);
+    g.drawRoundedRectangle(b.getX() + b.getWidth() * 0.24f, b.getY() + h + 1.0f, b.getWidth() * 0.76f, std::max(2.5f, h - 2.0f), 1.5f, 1.1f);
 }
 
 void MiMOLookAndFeel::drawLiveIcon(juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour accent)

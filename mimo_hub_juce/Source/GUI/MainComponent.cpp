@@ -3,10 +3,14 @@
 #include "ProjectBarHud.h"
 #include "AudioStudioModal.h"
 #include "PianoRollDrawer.h"
+#include "TrackCardGroupUi.h"
 #include "QwertyKeyboardController.h"
 #include "../Data/SongProjectManager.h"
 #include "PresetCatalog.h"
 #include "TransportBarComponent.h"
+#include "TimelineView.h"
+#include "TimelineInspectorDock.h"
+#include "StudioGhostOverlay.h"
 #include "CanvasStage14Modules.h"
 #include "SamplerModuleUi.h"
 #include "LibraryDeckUi.h"
@@ -72,6 +76,7 @@ MainComponent::MainComponent()
 
     audioEngine.startAudio();
     loadSettings();
+    TimelineView::loadLayoutPreferences(*this);
     setAppMasterVolume(appMasterVolume.load());
     if (!mimo::data::LibraryManager::instance().isFirstRunCompleted())
         libraryWizardOpen = true;
@@ -127,6 +132,8 @@ MainComponent::MainComponent()
     eyeServer = std::make_unique<mimo::MiMOEyeServer>(47810, 47830);
     eyeServer->onPinchTrigger = [this](int fingerIdx, float vel, bool isSecondary)
     {
+        if (activeTab == ActiveTab::Timeline && !audioEngine.getGlobalTransport().isRecording())
+            return;
         if (!eyeGesturePinchTrig || eyePhalanxDetail < 1)
             return;
         if (!isHandTriggersEnabled(isSecondary))
@@ -147,6 +154,8 @@ MainComponent::MainComponent()
     };
     eyeServer->onVisionTrigger = [this](const juce::String& sourceNodeId, const juce::String& triggerPinId, int subVoice, float vel)
     {
+        if (activeTab == ActiveTab::Timeline && !audioEngine.getGlobalTransport().isRecording())
+            return;
         if (!isPinEnabled(sourceNodeId, triggerPinId))
             return;
 
@@ -187,6 +196,7 @@ MainComponent::MainComponent()
 MainComponent::~MainComponent()
 {
     saveSettings();
+    TimelineView::saveLayoutPreferences(*this);
     juce::Desktop::getInstance().removeDarkModeSettingListener(this);
     stopTimer();
     PluginEditorWindowManager::instance().closeAllEditors();
@@ -220,6 +230,8 @@ void MainComponent::audioDeviceIOCallbackWithContext (const float* const* inputC
     }
 
     if (inputChannelData == nullptr || numInputChannels < 1 || numSamples <= 0)
+        return;
+    if (activeTab == ActiveTab::Timeline && !audioEngine.getGlobalTransport().isRecording())
         return;
 
     float peak = 0.0f;
@@ -257,11 +269,12 @@ void MainComponent::audioDeviceIOCallbackWithContext (const float* const* inputC
             return n.id.startsWithIgnoreCase("buddy-vocal-sketch")
                 || n.id.startsWithIgnoreCase("ins-single-sampler")
                 || n.id.startsWithIgnoreCase("ins-beat-slicer")
-                || n.id.startsWithIgnoreCase("ins-granular-cloud");
+                || n.id.startsWithIgnoreCase("ins-granular-cloud")
+                || n.id.startsWithIgnoreCase("inst-vocal-track");
         });
         if (isMicInCanvas() || samplerRecordingActive.load(std::memory_order_relaxed) || micConsumerPresent)
         {
-            audioEngine.pushMicrophoneAudio(monoIn, numSamples);
+            audioEngine.pushMicrophoneAudio(monoIn, numSamples, micSampleRate > 1000.0 ? micSampleRate : 48000.0);
             if (isMicInCanvas())
             {
                 audioEngine.setModulation("hw-mic", "pitch", pres.normalizedCv);
@@ -318,6 +331,8 @@ void MainComponent::audioDeviceIOCallbackWithContext (const float* const* inputC
 void MainComponent::triggerPiezoPad(int padIndex, float velocity)
 {
     if (padIndex < 0 || padIndex >= 5)
+        return;
+    if (activeTab == ActiveTab::Timeline && !audioEngine.getGlobalTransport().isRecording())
         return;
 
     piezoTriggerFired[padIndex] = true;
@@ -591,6 +606,64 @@ void MainComponent::timerCallback()
     }
     if (dsp::PluginHostManager::instance().isScanning() || communityState.marketplace.isRefreshing())
         needsRepaint = true;
+
+    // Step 2: Unified Timeline Recording, Playback Sync & Ghost Automation
+    {
+        syncTimelineTracksWithStudio();
+        const auto trSnap = audioEngine.getGlobalTransport().getSnapshot();
+        const bool inTimeline = (activeTab == ActiveTab::Timeline);
+        const bool allowTimelinePlay = inTimeline || timeline.ghostHandsEnabled;
+        if (activeTab != lastObservedTab)
+        {
+            if (inTimeline && !trSnap.recording)
+                audioEngine.silenceStudioLiveVoices();
+            lastObservedTab = activeTab;
+        }
+        audioEngine.setPlaybackContext(inTimeline, timeline.ghostHandsEnabled);
+
+        const double contBeat = audioEngine.getGlobalTransport().getContinuousBeatPos();
+        const juce::File baseProjDir = currentProjectFile.existsAsFile()
+                                           ? currentProjectFile.getParentDirectory()
+                                           : mimo::data::SongProjectManager::getDefaultSongsDirectory().getChildFile(
+                                                 currentProjectName.isNotEmpty() ? currentProjectName : "TempSession");
+        const juce::File takesDir = baseProjDir.getChildFile("Audio").getChildFile("Takes");
+
+        if (audioEngine.getTimelineRecorder().pollAndCommit(
+                timeline, contBeat, trSnap.playing, trSnap.recording,
+                takesDir, audioEngine.getCurrentSampleRate(), selectedNodeId))
+        {
+            markProjectDirty();
+            needsRepaint = true;
+        }
+        const juce::String recToast = audioEngine.getTimelineRecorder().consumeStatusToast();
+        if (recToast.isNotEmpty())
+            showProjectToast(recToast);
+
+        const bool isRecNow = trSnap.playing && trSnap.recording;
+        if (wasTimelineRecording && !isRecNow)
+        {
+            timeline.finalizeRecordedAutomation();
+            markProjectDirty();
+            needsRepaint = true;
+        }
+        wasTimelineRecording = isRecNow;
+
+        audioEngine.getTimelinePlaybackEngine().syncFromProject(timeline);
+
+        if (trSnap.playing && allowTimelinePlay)
+            applyAutomationPlayback(contBeat, needsRepaint);
+        else if (timeline.hasAnyOverride())
+        {
+            timeline.clearAllOverrides();
+            timeline.ghostVisualStates.clear();
+            needsRepaint = true;
+        }
+        else
+        {
+            timeline.ghostVisualStates.clear();
+        }
+    }
+
     CanvasAnimation::updateTimerTick(*this, needsRepaint);
     if (needsRepaint)
         repaint();
@@ -741,6 +814,22 @@ void MainComponent::syncAudioRoutes()
     for (const auto& c : cables)
         routes.push_back({ c.sourceNodeId, c.sourcePinId, c.targetNodeId, c.targetPinId, c.isModulation });
 
+    syncTimelineTracksWithStudio();
+    auto isMemberOfActiveTimeline = [&](const CanvasNode& nodeRef) -> bool
+    {
+        if (nodeRef.type == NodeType::SongMixer || nodeRef.type == NodeType::RockPiCentral || nodeRef.type == NodeType::MasterOut)
+            return true;
+        for (const auto& t : timeline.tracks)
+        {
+            if (t.nodeId == nodeRef.id) return true;
+            for (const auto& aid : t.attachedInstrumentIds)
+                if (aid == nodeRef.id) return true;
+            for (const auto& fid : t.fxNodeIds)
+                if (fid == nodeRef.id) return true;
+        }
+        return false;
+    };
+
     std::vector<mimo::audio::NodeGraphDescriptor> descriptors;
     descriptors.reserve(nodes.size());
     for (const auto& n : nodes)
@@ -750,10 +839,12 @@ void MainComponent::syncAudioRoutes()
         d.label = n.label;
         d.category = n.subtitle;
         d.engine = n.instrumentEngine;
+        d.catalogSourceId = n.catalogSourceId;
         d.isUtility = CanvasGraphHelper::isUtilityNodeId(n.id);
         d.isEffect = (n.type == NodeType::NestedEffect);
         d.isHardware = (n.type == NodeType::HardwareModule);
         d.isInstrument = (n.type == NodeType::InstrumentNode && !d.isUtility);
+        d.isTimelineTrackMember = isMemberOfActiveTimeline(n);
         d.isBypassed = n.isBypassed;
         d.toneNumber = n.toneNumber;
         d.sf2FilePath = n.sf2FilePath;
@@ -1218,6 +1309,11 @@ void MainComponent::paint(juce::Graphics& g)
         CanvasRenderer::paintStudioCanvas(g, *this);
         SidebarComponent::paintRightSidebar(g, *this);
         ProjectBarHud::paint(g, *this);
+        StudioGhostOverlay::paintHudBar(g, *this);
+    }
+    else if (activeTab == ActiveTab::Timeline)
+    {
+        TimelineView::paint(g, *this);
     }
     else if (activeTab == ActiveTab::Live)
     {
@@ -1309,6 +1405,8 @@ void MainComponent::resized() {}
 void MainComponent::mouseDown(const juce::MouseEvent& e)
 {
     currentMousePos = e.position;
+    if (!hasKeyboardFocus(true))
+        grabKeyboardFocus();
 
     if (libraryWizardOpen)
     {
@@ -1382,6 +1480,12 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
             return;
     }
 
+    if (activeTab == ActiveTab::Timeline)
+    {
+        TimelineView::handleMouseDown(*this, e.position, e);
+        return;
+    }
+
     if (activeTab == ActiveTab::Live)
     {
         LiveAlbumView::handleLiveMouseDown(*this, e.position, e);
@@ -1409,6 +1513,9 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
         }
 
         if (ProjectBarHud::handleMouseDown(*this, e.position))
+            return;
+
+        if (StudioGhostOverlay::handleMouseDown(*this, e.position))
             return;
 
         if (sidebarOpen)
@@ -1457,6 +1564,11 @@ void MainComponent::mouseMove(const juce::MouseEvent& e)
         repaint();
     }
 
+    if (!modalOpen && activeTab == ActiveTab::Timeline)
+    {
+        TimelineView::handleMouseMove(*this, e.position);
+        return;
+    }
     if (!modalOpen && activeTab == ActiveTab::Live)
     {
         LiveAlbumView::handleLiveMouseMove(*this, e.position);
@@ -1487,11 +1599,18 @@ void MainComponent::mouseDrag(const juce::MouseEvent& e)
         return;
     if (TransportBarComponent::handleMouseDrag(*this, e.position, e))
         return;
+    if (activeTab == ActiveTab::Timeline)
+    {
+        TimelineView::handleMouseDrag(*this, e.position, e);
+        return;
+    }
     if (activeTab == ActiveTab::Design)
     {
         DesignWorkbenchView::handleMouseDrag(*this, e.position);
         return;
     }
+    if (StudioGhostOverlay::handleMouseDrag(*this, e.position))
+        return;
     if (dragMode == DragMode::DragSidebarScroll || dragMode == DragMode::DragSettingsVolume)
         SidebarComponent::handleMouseDrag(*this, e.position);
     else if (activeTab == ActiveTab::Studio && sidebarOpen && dragMode == DragMode::None && e.position.x >= static_cast<float>(getWidth() - 308))
@@ -1507,6 +1626,13 @@ void MainComponent::mouseUp(const juce::MouseEvent& e)
         return;
     if (TransportBarComponent::handleMouseUp(*this))
         return;
+    if (StudioGhostOverlay::handleMouseUp(*this))
+        return;
+    if (activeTab == ActiveTab::Timeline)
+    {
+        TimelineView::handleMouseUp(*this, e.position);
+        return;
+    }
     if (activeTab == ActiveTab::Design)
     {
         DesignWorkbenchView::handleMouseUp(*this, e.position);
@@ -1517,14 +1643,24 @@ void MainComponent::mouseUp(const juce::MouseEvent& e)
 
 void MainComponent::mouseDoubleClick(const juce::MouseEvent& e)
 {
-    if (activeTab == ActiveTab::Studio)
+    if (activeTab == ActiveTab::Timeline)
+        TimelineView::handleMouseDoubleClick(*this, e.position, e);
+    else if (activeTab == ActiveTab::Studio)
         CanvasInteraction::handleMouseDoubleClick(*this, e);
 }
 
 void MainComponent::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
-    if (pianoRollDrawerNodeId.isNotEmpty() && PianoRollDrawer::handleMouseWheel(*this, wheel))
+    if (pianoRollDrawerNodeId.isNotEmpty() && PianoRollDrawer::handleMouseWheel(*this, e, wheel))
         return;
+    if (activeTab == ActiveTab::Timeline)
+    {
+        TimelineView::handleMouseWheel(*this, e.position, wheel,
+                                       e.mods.isCtrlDown() || e.mods.isCommandDown(),
+                                       e.mods.isShiftDown(),
+                                       e.mods.isAltDown());
+        return;
+    }
     if (activeTab == ActiveTab::Studio && sidebarOpen && e.position.x >= static_cast<float>(getWidth() - 308))
         SidebarComponent::handleMouseWheel(*this, e, wheel);
     else if (activeTab == ActiveTab::Live)
@@ -1545,9 +1681,11 @@ void MainComponent::mouseMagnify(const juce::MouseEvent& e, float scaleFactor)
 
 bool MainComponent::keyPressed(const juce::KeyPress& key)
 {
-    if (key.getModifiers().isCommandDown() || key.getModifiers().isCtrlDown())
+    const bool ctrl = key.getModifiers().isCommandDown() || key.getModifiers().isCtrlDown();
+    const auto ch = juce::CharacterFunctions::toLowerCase(key.getTextCharacter());
+
+    if (ctrl)
     {
-        const auto ch = juce::CharacterFunctions::toLowerCase(key.getTextCharacter());
         if (ch == 's' || key.getKeyCode() == 'S' || key.getKeyCode() == 's')
         {
             const bool saveAs = key.getModifiers().isShiftDown();
@@ -1564,20 +1702,67 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
             mimo::data::SongProjectManager::promptNewSong(*this);
             return true;
         }
+        const int code = key.getKeyCode();
+        if (code >= '1' && code <= '5' && !isEditingAnyText() && !transportBpmEditing)
+        {
+            const int tabIdx = code - '1';
+            const int maxIdx = creatorModeEnabled ? 4 : 3;
+            if (tabIdx <= maxIdx)
+            {
+                if (editingSlotIndex >= 0 && static_cast<ActiveTab>(tabIdx) == ActiveTab::Live)
+                {
+                    sceneSlots[editingSlotIndex].snapshot = { nodes, cables };
+                    editingSlotIndex = -1;
+                }
+                activeTab = static_cast<ActiveTab>(tabIdx);
+                sidebarSearchFocused = false;
+                transportBpmEditing = false;
+                repaint();
+                return true;
+            }
+        }
     }
+
+    if (key == juce::KeyPress::F1Key && !isEditingAnyText() && !sidebarSearchFocused)
+    {
+        shortcutsModalOpen = !shortcutsModalOpen;
+        repaint();
+        return true;
+    }
+
+    if (key == juce::KeyPress::escapeKey)
+    {
+        if (libraryWizardOpen)     { libraryWizardOpen = false; repaint(); return true; }
+        if (libraryModalOpen)      { libraryModalOpen = false; repaint(); return true; }
+        if (colorLegendModalOpen)  { colorLegendModalOpen = false; repaint(); return true; }
+        if (shortcutsModalOpen)    { shortcutsModalOpen = false; repaint(); return true; }
+        if (audioStudioModalOpen)  { audioStudioModalOpen = false; repaint(); return true; }
+        if (visionFullMonitorOpen) { visionFullMonitorOpen = false; repaint(); return true; }
+        if (eyeDrawerOpen)         { eyeDrawerOpen = false; repaint(); return true; }
+        if (pianoRollDrawerNodeId.isNotEmpty()) { pianoRollDrawerNodeId.clear(); repaint(); return true; }
+        if (expandedNodeId.isNotEmpty())        { expandedNodeId.clear(); repaint(); return true; }
+    }
+
+    if (transportBpmEditing && TransportBarComponent::handleKeyPressed(*this, key))
+        return true;
 
     if (QwertyKeyboardController::handleKeyPressed(*this, key))
         return true;
 
-    if (activeTab == ActiveTab::Community && CommunityView::handleKeyPressed(*this, key))
-        return true;
-    if (activeTab == ActiveTab::Design && DesignWorkbenchView::handleKeyPressed(*this, key))
-        return true;
     if (TransportBarComponent::handleKeyPressed(*this, key))
         return true;
+
+    if (activeTab == ActiveTab::Timeline)
+        return TimelineView::handleKeyPressed(*this, key);
+    if (activeTab == ActiveTab::Community)
+        return CommunityView::handleKeyPressed(*this, key);
+    if (activeTab == ActiveTab::Design)
+        return DesignWorkbenchView::handleKeyPressed(*this, key);
     if (activeTab == ActiveTab::Studio && sidebarOpen && SidebarComponent::handleKeyPressed(*this, key))
         return true;
-    return CanvasInteraction::handleKeyPressed(*this, key);
+    if (activeTab == ActiveTab::Studio || activeTab == ActiveTab::Live)
+        return CanvasInteraction::handleKeyPressed(*this, key);
+    return false;
 }
 
 void MainComponent::undo()
@@ -1890,6 +2075,9 @@ void MainComponent::openSoundFontPickerForNode(const juce::String& nodeId)
 
 void MainComponent::handleIncomingMidiMessage(juce::MidiInput* /*source*/, const juce::MidiMessage& message)
 {
+    if (activeTab == ActiveTab::Timeline && !audioEngine.getGlobalTransport().isRecording())
+        return;
+
     if (message.isNoteOn())
     {
         const int note = message.getNoteNumber();
@@ -2129,7 +2317,7 @@ void MainComponent::assignVst3NodeMacroParam(const juce::String& nodeId, int mac
 
 bool MainComponent::isInterestedInFileDrag(const juce::StringArray& files)
 {
-    if (activeTab != ActiveTab::Studio)
+    if (activeTab != ActiveTab::Studio && activeTab != ActiveTab::Timeline)
         return false;
     for (const auto& f : files)
     {
@@ -2142,6 +2330,11 @@ bool MainComponent::isInterestedInFileDrag(const juce::StringArray& files)
 
 void MainComponent::filesDropped(const juce::StringArray& files, int x, int y)
 {
+    if (activeTab == ActiveTab::Timeline)
+    {
+        TimelineView::handleFilesDropped(*this, files, { static_cast<float>(x), static_cast<float>(y) });
+        return;
+    }
     if (activeTab != ActiveTab::Studio)
         return;
 
@@ -2170,6 +2363,949 @@ void MainComponent::filesDropped(const juce::StringArray& files, int x, int y)
     nodes.push_back(std::move(node));
     syncAudioRoutes();
     repaint();
+}
+
+void MainComponent::switchNodePatternVariant(const juce::String& nodeId, int targetVariant)
+{
+    const int nextVar = juce::jlimit(0, 3, targetVariant);
+    for (auto& n : nodes)
+    {
+        if (n.id != nodeId) continue;
+
+        const int curVar = juce::jlimit(0, 3, n.activePatternVariant);
+        if (curVar != nextVar)
+        {
+            auto* curObj = new juce::DynamicObject();
+            for (const auto& dp : n.directParams)
+                curObj->setProperty(dp.key, dp.getNormalized());
+            n.patternVariantSnapshots[static_cast<size_t>(curVar)] = juce::JSON::toString(juce::var(curObj), true);
+        }
+
+        n.activePatternVariant = nextVar;
+        const juce::String snapJson = n.patternVariantSnapshots[static_cast<size_t>(nextVar)];
+        if (snapJson.isNotEmpty())
+        {
+            const auto parsed = juce::JSON::parse(snapJson);
+            if (auto* obj = parsed.getDynamicObject())
+            {
+                for (auto& dp : n.directParams)
+                {
+                    if (obj->hasProperty(dp.key))
+                    {
+                        const float norm = juce::jlimit(0.0f, 1.0f, static_cast<float>(obj->getProperty(dp.key)));
+                        dp.setFromNormalized(norm);
+                        audioEngine.setModulation(n.id, dp.key, norm);
+                    }
+                }
+            }
+        }
+        break;
+    }
+}
+
+void MainComponent::syncTimelineTracksWithStudio()
+{
+    std::vector<juce::String> validIds;
+    validIds.reserve(nodes.size());
+
+    auto findNodeConst = [&](const juce::String& nid) -> const CanvasNode*
+    {
+        for (const auto& n : nodes)
+            if (n.id == nid) return &n;
+        return nullptr;
+    };
+
+    auto findGroupForNode = [&](const juce::String& nid) -> juce::String
+    {
+        for (const auto& grp : groups)
+        {
+            for (const auto& mid : grp.memberNodeIds)
+                if (mid == nid) return grp.id;
+            for (const auto& mid : grp.nodeIds)
+                if (mid == nid) return grp.id;
+        }
+        return {};
+    };
+
+    auto isAudioCable = [](const CanvasCable& c) -> bool
+    {
+        if (c.isModulation || c.isTrigger || c.isSync)
+            return false;
+        return c.sourcePinId.startsWith("audio:") || c.targetPinId.startsWith("audio:")
+               || c.sourcePinId.isEmpty() || c.targetPinId.isEmpty();
+    };
+
+    auto isVocalOrAudioGenerator = [](const CanvasNode& n) -> bool
+    {
+        if (n.type == NodeType::HardwareModule && n.isIntegratedMic)
+            return true;
+        return n.id.startsWithIgnoreCase("inst-vocal")
+               || n.instrumentEngine.containsIgnoreCase("AudioTrack")
+               || n.instrumentEngine.containsIgnoreCase("Sampler")
+               || n.instrumentEngine.containsIgnoreCase("VocalSketch");
+    };
+
+    auto collectInputSources = [&](const juce::String& rootId, const std::vector<juce::String>& fxIds) -> std::vector<juce::String>
+    {
+        std::vector<juce::String> sources;
+        auto addUnique = [&](const juce::String& s)
+        {
+            if (s.isEmpty()) return;
+            for (const auto& ex : sources)
+                if (ex == s) return;
+            sources.push_back(s);
+        };
+        auto isTargetInChain = [&](const juce::String& tid) -> bool
+        {
+            if (tid == rootId) return true;
+            for (const auto& fx : fxIds)
+                if (fx == tid) return true;
+            return false;
+        };
+
+        for (const auto& c : cables)
+        {
+            if (!isTargetInChain(c.targetNodeId)) continue;
+            if (isAudioCable(c) && c.targetPinId != "inst:in") continue;
+
+            if (const auto* src = findNodeConst(c.sourceNodeId))
+            {
+                if (src->isAnyVisionNode())
+                    addUnique("Mani 3D");
+                else if (src->id.startsWithIgnoreCase("hw-midi-keyboard"))
+                    addUnique("Tastiera MIDI");
+                else if (src->isIntegratedMic || src->id.containsIgnoreCase("mic"))
+                    addUnique("Mic");
+                else if (src->id.containsIgnoreCase("drum") || src->id.containsIgnoreCase("piezo"))
+                    addUnique("Piezo");
+                else
+                    addUnique(src->label.isNotEmpty() ? src->label : src->id);
+            }
+        }
+        return sources;
+    };
+
+    struct ChainResult
+    {
+        const CanvasNode* root = nullptr;
+        std::vector<juce::String> fxIds;
+        std::vector<juce::String> fxLabels;
+    };
+
+    auto collectChainBackward = [&](const juce::String& startId) -> ChainResult
+    {
+        ChainResult res;
+        std::vector<juce::String> visited;
+        juce::String curId = startId;
+
+        for (int hop = 0; hop < 16 && curId.isNotEmpty(); ++hop)
+        {
+            bool seen = false;
+            for (const auto& v : visited)
+                if (v == curId) { seen = true; break; }
+            if (seen) break;
+            visited.push_back(curId);
+
+            const auto* cur = findNodeConst(curId);
+            if (cur == nullptr) break;
+
+            if (cur->type == NodeType::NestedEffect)
+            {
+                res.fxIds.push_back(cur->id);
+                res.fxLabels.push_back(cur->label.isNotEmpty() ? cur->label : cur->id);
+
+                juce::String prevId;
+                for (const auto& c : cables)
+                {
+                    if (c.targetNodeId == cur->id && isAudioCable(c))
+                    {
+                        prevId = c.sourceNodeId;
+                        break;
+                    }
+                }
+                curId = prevId;
+                continue;
+            }
+
+            if (cur->type == NodeType::SongMixer || cur->type == NodeType::MasterOut)
+                break;
+
+            res.root = cur;
+            break;
+        }
+
+        std::reverse(res.fxIds.begin(), res.fxIds.end());
+        std::reverse(res.fxLabels.begin(), res.fxLabels.end());
+        return res;
+    };
+
+    const bool canPullMixerParams = (activeTab != ActiveTab::Timeline);
+    std::vector<juce::String> orderedValidIds;
+
+    for (const auto& mixer : nodes)
+    {
+        if (mixer.type != NodeType::SongMixer)
+            continue;
+
+        int numAutoMimo = 0;
+        for (const auto& ch : mixer.mixerChannels)
+            if (ch.isAutoMimo) ++numAutoMimo;
+
+        for (int chIdx = 0; chIdx < static_cast<int>(mixer.mixerChannels.size()); ++chIdx)
+        {
+            const auto& ch = mixer.mixerChannels[static_cast<size_t>(chIdx)];
+            std::vector<juce::String> entryNodeIds;
+
+            if (ch.isAutoMimo && ch.boundSourceNodeId.isNotEmpty())
+            {
+                entryNodeIds.push_back(ch.boundSourceNodeId);
+            }
+            else if (!ch.isAutoMimo)
+            {
+                const juce::String expectedPin = ch.inputPinId.isNotEmpty()
+                    ? ch.inputPinId
+                    : ("audio:ch" + juce::String(std::max(1, chIdx - numAutoMimo + 1)));
+
+                for (const auto& c : cables)
+                {
+                    if (c.targetNodeId == mixer.id && isAudioCable(c))
+                    {
+                        if (c.targetPinId == expectedPin ||
+                            (chIdx == numAutoMimo && c.targetPinId == "audio:mimo" && c.sourceNodeId != "rockpi"))
+                        {
+                            entryNodeIds.push_back(c.sourceNodeId);
+                        }
+                    }
+                }
+            }
+
+            for (const auto& entryId : entryNodeIds)
+            {
+                auto chain = collectChainBackward(entryId);
+                if (chain.root == nullptr)
+                    continue;
+
+                const auto& root = *chain.root;
+
+                mimo::data::TimelineTrack::Kind kind = mimo::data::TimelineTrack::Kind::MidiInstrument;
+                if (isVocalOrAudioGenerator(root))
+                    kind = mimo::data::TimelineTrack::Kind::AudioMic;
+                else if (root.type == NodeType::HardwareModule)
+                    kind = mimo::data::TimelineTrack::Kind::Hardware;
+
+                auto collectAttachedInstruments = [&](const juce::String& hwId)
+                {
+                    std::vector<juce::String> ids;
+                    std::vector<juce::String> labels;
+                    auto matchesHw = [&](const juce::String& id) -> bool
+                    {
+                        return id == hwId ||
+                               (hwId == "hw-eye" && id == "hw-webcam") ||
+                               (hwId == "hw-webcam" && id == "hw-eye");
+                    };
+                    auto addUniqueInst = [&](const juce::String& candidateId)
+                    {
+                        const auto* instNode = findNodeConst(candidateId);
+                        if (instNode == nullptr || instNode->type != NodeType::InstrumentNode ||
+                            CanvasGraphHelper::isUtilityNodeId(instNode->id))
+                            return;
+                        for (const auto& ex : ids)
+                            if (ex == instNode->id) return;
+                        ids.push_back(instNode->id);
+                        labels.push_back(instNode->label.isNotEmpty() ? instNode->label : instNode->id);
+                    };
+                    for (const auto& c : cables)
+                    {
+                        if (c.isModulation) continue;
+                        const bool fwd = matchesHw(c.sourceNodeId) &&
+                                         (c.targetPinId == "inst:in" || c.sourcePinId == "inst:dx" ||
+                                          c.sourcePinId == "inst:sx" || c.sourcePinId == "inst:out" ||
+                                          c.sourcePinId == "midi:out" || c.sourcePinId.startsWith("trigger:") ||
+                                          c.targetPinId == "midi:in" || c.targetPinId == "note:in" ||
+                                          c.targetPinId.startsWith("trigger:"));
+                        const bool rev = matchesHw(c.targetNodeId) && c.sourcePinId == "inst:out";
+                        if (!fwd && !rev) continue;
+                        const juce::String candId = fwd ? c.targetNodeId : c.sourceNodeId;
+                        addUniqueInst(candId);
+                        if (const auto* mid = findNodeConst(candId); mid != nullptr && mid->type == NodeType::NestedEffect)
+                        {
+                            for (const auto& c2 : cables)
+                            {
+                                if (c2.isModulation) continue;
+                                if (c2.sourceNodeId == mid->id) addUniqueInst(c2.targetNodeId);
+                                if (c2.targetNodeId == mid->id) addUniqueInst(c2.sourceNodeId);
+                            }
+                        }
+                    }
+                    return std::make_pair(std::move(ids), std::move(labels));
+                };
+
+                std::vector<juce::String> attachedInstIds;
+                std::vector<juce::String> attachedInstLabels;
+                if (root.type == NodeType::HardwareModule || CanvasGraphHelper::isUtilityNodeId(root.id))
+                    std::tie(attachedInstIds, attachedInstLabels) = collectAttachedInstruments(root.id);
+
+                const juce::String baseLbl = root.label.isNotEmpty() ? root.label : root.id;
+                juce::String trkLbl = "CH " + juce::String(chIdx + 1) + " · " + baseLbl;
+                if (!attachedInstLabels.empty())
+                {
+                    juce::String joined = attachedInstLabels[0];
+                    if (attachedInstLabels.size() > 1)
+                        joined += " + " + attachedInstLabels[1];
+                    trkLbl += " -> " + joined;
+                }
+                const juce::Colour col = !root.crayonColour.isTransparent() ? root.crayonColour : MiMOLookAndFeel::crayonOchre;
+                const juce::String grpId = findGroupForNode(root.id);
+
+                auto& trk = timeline.ensureTrackForNode(root.id, trkLbl, col, kind, grpId);
+                const bool firstBind = (trk.mixerNodeId != mixer.id || trk.mixerChannelIndex != chIdx);
+                const bool mixChanged = (firstBind || canPullMixerParams) &&
+                    (std::abs(trk.volume - ch.volume) > 1e-4f || std::abs(trk.pan - ch.pan) > 1e-4f ||
+                     trk.mute != ch.mute || trk.solo != ch.solo);
+                const bool chainChanged = (trk.fxNodeIds != chain.fxIds ||
+                                           trk.attachedInstrumentIds != attachedInstIds ||
+                                           trk.disconnectedFromMixer);
+                trk.mixerNodeId = mixer.id;
+                trk.mixerChannelIndex = chIdx;
+                trk.disconnectedFromMixer = false;
+                trk.fxNodeIds = chain.fxIds;
+                trk.fxNodeLabels = chain.fxLabels;
+                trk.attachedInstrumentIds = std::move(attachedInstIds);
+                trk.attachedInstrumentLabels = std::move(attachedInstLabels);
+                trk.inputSources = collectInputSources(root.id, chain.fxIds);
+
+                if (firstBind || canPullMixerParams)
+                {
+                    trk.volume = ch.volume;
+                    trk.pan = ch.pan;
+                    trk.mute = ch.mute;
+                    trk.solo = ch.solo;
+                }
+                if (mixChanged || chainChanged)
+                    timeline.bumpRevision();
+
+                validIds.push_back(root.id);
+                orderedValidIds.push_back(root.id);
+            }
+        }
+    }
+
+    timeline.removeOrphanTracks(validIds);
+
+    // Riordino stabile: tracce collegate nell'ordine CH 1..N -> Master, seguite da eventuali tracce scollegate
+    if (timeline.tracks.size() > 1 && !orderedValidIds.empty())
+    {
+        auto orderRank = [&](const mimo::data::TimelineTrack& t) -> int
+        {
+            if (t.disconnectedFromMixer)
+                return static_cast<int>(orderedValidIds.size()) + 1000;
+            for (int i = 0; i < static_cast<int>(orderedValidIds.size()); ++i)
+                if (orderedValidIds[static_cast<size_t>(i)] == t.nodeId)
+                    return i;
+            return static_cast<int>(orderedValidIds.size()) + 500;
+        };
+        std::stable_sort(timeline.tracks.begin(), timeline.tracks.end(),
+                         [&](const auto& a, const auto& b) { return orderRank(a) < orderRank(b); });
+    }
+}
+
+void MainComponent::pushTrackMixToSongMixer(const mimo::data::TimelineTrack& trk)
+{
+    if (trk.mixerNodeId.isEmpty())
+        return;
+
+    for (auto& n : nodes)
+    {
+        if (n.id != trk.mixerNodeId || n.type != NodeType::SongMixer)
+            continue;
+
+        if (trk.kind == mimo::data::TimelineTrack::Kind::Master)
+        {
+            if (!n.directParams.empty())
+            {
+                n.directParams[0].value = juce::jlimit(0.0f, 1.5f, trk.volume);
+                audioEngine.setModulation(n.id, "master", n.directParams[0].getNormalized());
+            }
+            break;
+        }
+
+        if (trk.mixerChannelIndex >= 0 && trk.mixerChannelIndex < static_cast<int>(n.mixerChannels.size()))
+        {
+            auto& ch = n.mixerChannels[static_cast<size_t>(trk.mixerChannelIndex)];
+            ch.volume = juce::jlimit(0.0f, 1.5f, trk.volume);
+            ch.pan    = juce::jlimit(-1.0f, 1.0f, trk.pan);
+            ch.mute   = trk.mute;
+            ch.solo   = trk.solo;
+
+            const juce::String chPrefix = "ch" + juce::String(trk.mixerChannelIndex + 1);
+            audioEngine.setModulation(n.id, chPrefix + ".vol", juce::jlimit(0.0f, 1.0f, ch.volume / 1.5f));
+            audioEngine.setModulation(n.id, chPrefix + ".pan", juce::jlimit(0.0f, 1.0f, (ch.pan + 1.0f) * 0.5f));
+
+            for (auto& gn : audioEngine.getGraphNodesSnapshot())
+            {
+                if (gn->id == n.id)
+                {
+                    if (auto* mixerProc = dynamic_cast<dsp::SongPartMixerProcessor*>(gn->processor.get()))
+                    {
+                        mixerProc->setChannelMute(trk.mixerChannelIndex, ch.mute);
+                        mixerProc->setChannelSolo(trk.mixerChannelIndex, ch.solo);
+                    }
+                    break;
+                }
+            }
+        }
+        break;
+    }
+}
+
+void MainComponent::swapInstrumentOnCanvasNode(const juce::String& instNodeId, const CatalogItem& item)
+{
+    int targetIdx = -1;
+    for (int i = 0; i < static_cast<int>(nodes.size()); ++i)
+        if (nodes[static_cast<size_t>(i)].id == instNodeId) { targetIdx = i; break; }
+    if (targetIdx < 0)
+        return;
+
+    auto& target = nodes[static_cast<size_t>(targetIdx)];
+    if (target.type != NodeType::InstrumentNode)
+        return;
+
+    pushUndoSnapshot();
+    const juce::String oldId = target.id;
+    const auto preservedPos = target.pos;
+    const auto preservedTargetPos = target.targetPos;
+    const bool preservedAnimating = target.isAnimatingPos;
+    const bool preservedBypass = target.isBypassed;
+    const bool preservedHwLink = target.hasHardwareInstLink;
+
+    auto fresh = CanvasGraphHelper::createInstrumentNodeFromCatalog(item, preservedPos, fxCounter++);
+    const juce::String newId = fresh.id;
+    fresh.pos = preservedPos;
+    fresh.targetPos = preservedTargetPos;
+    fresh.isAnimatingPos = preservedAnimating;
+    fresh.isBypassed = preservedBypass;
+    fresh.hasHardwareInstLink = preservedHwLink;
+    fresh.catalogSourceId = item.id;
+    nodes[static_cast<size_t>(targetIdx)] = std::move(fresh);
+
+    for (auto& c : cables)
+    {
+        if (c.sourceNodeId == oldId) c.sourceNodeId = newId;
+        if (c.targetNodeId == oldId) c.targetNodeId = newId;
+    }
+
+    for (auto& g : groups)
+    {
+        for (auto& mid : g.memberNodeIds)
+            if (mid == oldId) mid = newId;
+        for (auto& nid : g.nodeIds)
+            if (nid == oldId) nid = newId;
+    }
+
+    for (auto& n : nodes)
+    {
+        if (n.type == NodeType::SongMixer)
+        {
+            for (auto& ch : n.mixerChannels)
+            {
+                if (ch.boundSourceNodeId == oldId)
+                {
+                    ch.boundSourceNodeId = newId;
+                    ch.label = item.name;
+                }
+            }
+        }
+        else if (n.type == NodeType::HardwareModule)
+        {
+            for (const auto& c : cables)
+            {
+                if ((c.sourceNodeId == n.id && c.targetNodeId == newId) ||
+                    (c.targetNodeId == n.id && c.sourceNodeId == newId))
+                {
+                    n.hasInstrument = true;
+                    n.instrumentName = item.name;
+                    n.instrumentEngine = item.engine;
+                    if (!item.colour.isTransparent())
+                        n.crayonColour = item.colour;
+                    break;
+                }
+            }
+        }
+    }
+
+    for (auto& trk : timeline.tracks)
+    {
+        if (trk.nodeId == oldId) trk.nodeId = newId;
+        for (auto& aid : trk.attachedInstrumentIds)
+            if (aid == oldId) aid = newId;
+        for (auto& lane : trk.automationLanes)
+        {
+            if (lane.targetNodeId == oldId) lane.targetNodeId = newId;
+            if (lane.sourceLabel == oldId) lane.sourceLabel = item.name;
+        }
+    }
+
+    if (selectedNodeId == oldId) selectedNodeId = newId;
+    for (auto& sid : selectedNodeIds)
+        if (sid == oldId) sid = newId;
+    TimelineInspectorDock::onNodeIdSwapped(oldId, newId);
+
+    syncAudioRoutes();
+    syncTimelineTracksWithStudio();
+    timeline.bumpRevision();
+    markProjectDirty();
+    showProjectToast("Strumento applicato al Canvas e alla Timeline: " + item.name);
+    repaint();
+}
+
+void MainComponent::addEffectToTimelineTrack(const juce::String& trackId, const CatalogItem& fx)
+{
+    const auto* trk = timeline.findTrackById(trackId);
+    if (trk == nullptr)
+        return;
+
+    const juce::String tailId = !trk->fxNodeIds.empty() ? trk->fxNodeIds.back() : trk->nodeId;
+    juce::Point<float> tailPos { 0.0f, 0.0f };
+    juce::Point<float> tailSize { 260.0f, 160.0f };
+    juce::Colour tailCol = trk->colour;
+    for (const auto& n : nodes)
+    {
+        if (n.id == tailId)
+        {
+            tailPos = n.pos;
+            tailSize = n.size;
+            if (!n.crayonColour.isTransparent()) tailCol = n.crayonColour;
+            break;
+        }
+    }
+
+    juce::String outgoingCableId;
+    for (const auto& c : cables)
+    {
+        if (!c.isModulation && !c.isTrigger && !c.isSync && c.sourceNodeId == tailId
+            && (c.sourcePinId.startsWith("audio:") || c.sourcePinId.isEmpty()))
+        {
+            outgoingCableId = c.id;
+            break;
+        }
+    }
+
+    if (outgoingCableId.isNotEmpty())
+    {
+        pushUndoSnapshot();
+        insertEffectOnCable(fx, outgoingCableId, { tailPos.x + tailSize.x + 40.0f, tailPos.y });
+    }
+    else
+    {
+        pushUndoSnapshot();
+        const juce::Point<float> insertPos { tailPos.x + tailSize.x + 48.0f, tailPos.y };
+        auto newFx = CanvasGraphHelper::createFxNodeFromCatalog(fx, insertPos, fxCounter++, false);
+        newFx.targetPos = insertPos;
+        newFx.isAnimatingPos = false;
+        const juce::String newFxId = newFx.id;
+        nodes.push_back(std::move(newFx));
+        cables.push_back({ "c-" + newFxId + "-in", tailId, "audio:out", newFxId, "audio:in", false, tailCol, {} });
+
+        for (auto& mn : nodes)
+        {
+            if (mn.type == NodeType::SongMixer)
+            {
+                juce::String freePin;
+                for (const auto& ch : mn.mixerChannels)
+                {
+                    if (ch.isAutoMimo || ch.inputPinId.isEmpty()) continue;
+                    bool used = false;
+                    for (const auto& c : cables)
+                        if (c.targetNodeId == mn.id && c.targetPinId == ch.inputPinId) { used = true; break; }
+                    if (!used) { freePin = ch.inputPinId; break; }
+                }
+                if (freePin.isEmpty())
+                {
+                    int openCount = 0;
+                    for (const auto& ch : mn.mixerChannels)
+                        if (!ch.isAutoMimo) ++openCount;
+                    MixerChannel extra;
+                    extra.id = "ch_open_" + juce::String(openCount + 1);
+                    extra.label = "Canale " + juce::String(openCount + 1);
+                    extra.isAutoMimo = false;
+                    extra.inputPinId = "audio:ch" + juce::String(openCount + 1);
+                    freePin = extra.inputPinId;
+                    mn.mixerChannels.push_back(std::move(extra));
+                }
+                cables.push_back({ "c-" + newFxId + "-mix", newFxId, "audio:out", mn.id, freePin, false, tailCol, {} });
+                break;
+            }
+        }
+        syncAudioRoutes();
+    }
+
+    syncTimelineTracksWithStudio();
+    timeline.bumpRevision();
+    markProjectDirty();
+    showProjectToast("Effetto aggiunto: " + fx.name);
+    repaint();
+}
+
+void MainComponent::removeEffectFromTimelineTrack(const juce::String& fxNodeId)
+{
+    if (fxNodeId.isEmpty())
+        return;
+    pushUndoSnapshot();
+    deleteNode(fxNodeId);
+    syncTimelineTracksWithStudio();
+    timeline.bumpRevision();
+    markProjectDirty();
+    showProjectToast("Effetto rimosso dalla catena");
+    repaint();
+}
+
+void MainComponent::applyCatalogModuleToTimelineTrack(int targetTrackIdx, const CatalogItem& item, bool isEffect)
+{
+    if (isEffect)
+    {
+        juce::String trackId;
+        if (targetTrackIdx >= 0 && targetTrackIdx < static_cast<int>(timeline.tracks.size()))
+            trackId = timeline.tracks[static_cast<size_t>(targetTrackIdx)].id;
+        else if (!timeline.tracks.empty())
+            trackId = timeline.tracks.front().id;
+
+        if (trackId.isNotEmpty())
+            addEffectToTimelineTrack(trackId, item);
+        else
+            showProjectToast("Crea o seleziona prima una traccia nella Timeline");
+        return;
+    }
+
+    auto findNonOverlappingCanvasPos = [&](juce::Point<float> preferred, juce::Point<float> sz) -> juce::Point<float>
+    {
+        juce::Point<float> p = preferred;
+        for (int attempt = 0; attempt < 24; ++attempt)
+        {
+            const juce::Rectangle<float> cand(p.x - 16.0f, p.y - 16.0f, sz.x + 32.0f, sz.y + 32.0f);
+            bool overlaps = false;
+            for (const auto& existing : nodes)
+            {
+                const juce::Rectangle<float> er(existing.pos.x, existing.pos.y,
+                                                std::max(180.0f, existing.size.x),
+                                                std::max(140.0f, existing.size.y));
+                if (cand.intersects(er))
+                {
+                    overlaps = true;
+                    p.y = er.getBottom() + 28.0f;
+                    break;
+                }
+            }
+            if (!overlaps)
+                break;
+        }
+        return p;
+    };
+
+    auto ensureSongMixerNode = [&](juce::Point<float> hintPos) -> CanvasNode*
+    {
+        for (auto& mn : nodes)
+            if (mn.type == NodeType::SongMixer)
+                return &mn;
+
+        CanvasNode mixerNode;
+        mixerNode.id = "song-mixer-1";
+        mixerNode.type = NodeType::SongMixer;
+        mixerNode.label = "Song Part Mixer";
+        mixerNode.subtitle = "Arrangiamento Canzone & Sommatore";
+        mixerNode.pos = findNonOverlappingCanvasPos({ hintPos.x + 380.0f, hintPos.y }, { 210.0f, 496.0f });
+        mixerNode.targetPos = mixerNode.pos;
+        mixerNode.isAnimatingPos = false;
+        mixerNode.crayonColour = MiMOLookAndFeel::familyMix;
+        mixerNode.hasInstrument = false;
+        MixerChannel openCh("Canale 1", 0.0f, 0.0f, 0.0f, 1.0f, false, false, 0.0f);
+        openCh.isAutoMimo = false;
+        openCh.inputPinId = "audio:ch1";
+        mixerNode.mixerChannels = { openCh };
+        mixerNode.size = { 10.0f + 1.0f * 92.0f + 4.0f + 86.0f + 12.0f, 496.0f };
+        mixerNode.directParams = { { "vol", "Master Vol", 0.0f, 1.5f, 1.0f, 1.0f, "", true } };
+        nodes.push_back(std::move(mixerNode));
+        return &nodes.back();
+    };
+
+    auto connectNodeToSongMixer = [&](const juce::String& srcNodeId, const juce::String& chLabel, juce::Colour col, juce::Point<float> hintPos)
+    {
+        if (auto* mn = ensureSongMixerNode(hintPos))
+        {
+            juce::String freePin;
+            for (auto& ch : mn->mixerChannels)
+            {
+                if (ch.isAutoMimo || ch.inputPinId.isEmpty()) continue;
+                bool used = false;
+                for (const auto& c : cables)
+                    if (c.targetNodeId == mn->id && c.targetPinId == ch.inputPinId) { used = true; break; }
+                if (!used)
+                {
+                    freePin = ch.inputPinId;
+                    ch.label = chLabel;
+                    break;
+                }
+            }
+            if (freePin.isEmpty())
+            {
+                int openCount = 0;
+                for (const auto& ch : mn->mixerChannels)
+                    if (!ch.isAutoMimo) ++openCount;
+                MixerChannel extra;
+                extra.id = "ch_open_" + juce::String(openCount + 1);
+                extra.label = chLabel;
+                extra.isAutoMimo = false;
+                extra.inputPinId = "audio:ch" + juce::String(openCount + 1);
+                freePin = extra.inputPinId;
+                mn->mixerChannels.push_back(std::move(extra));
+            }
+            cables.push_back({ "c-" + srcNodeId + "-mix", srcNodeId, "audio:out", mn->id, freePin, false, col, {} });
+        }
+    };
+
+    if (targetTrackIdx >= 0 && targetTrackIdx < static_cast<int>(timeline.tracks.size()))
+    {
+        const auto trkCopy = timeline.tracks[static_cast<size_t>(targetTrackIdx)];
+        if (!trkCopy.attachedInstrumentIds.empty())
+        {
+            swapInstrumentOnCanvasNode(trkCopy.attachedInstrumentIds.front(), item);
+            return;
+        }
+        if (trkCopy.kind == mimo::data::TimelineTrack::Kind::Hardware)
+        {
+            assignInstrumentToHardware(trkCopy.nodeId, item);
+            syncTimelineTracksWithStudio();
+            timeline.bumpRevision();
+            markProjectDirty();
+            showProjectToast("Strumento collegato a " + trkCopy.name + ": " + item.name);
+            repaint();
+            return;
+        }
+        if (trkCopy.kind == mimo::data::TimelineTrack::Kind::MidiInstrument)
+        {
+            if (CanvasGraphHelper::isUtilityNodeId(trkCopy.nodeId))
+            {
+                pushUndoSnapshot();
+                juce::Point<float> utilPos { -120.0f, 160.0f };
+                juce::Point<float> utilSz { 280.0f, 180.0f };
+                for (const auto& n : nodes)
+                {
+                    if (n.id == trkCopy.nodeId)
+                    {
+                        utilPos = n.pos;
+                        utilSz = n.size;
+                        break;
+                    }
+                }
+                const auto instPos = findNonOverlappingCanvasPos({ utilPos.x + utilSz.x + 44.0f, utilPos.y }, { 300.0f, 220.0f });
+                auto inst = CanvasGraphHelper::createInstrumentNodeFromCatalog(item, instPos, fxCounter++);
+                inst.targetPos = instPos;
+                inst.isAnimatingPos = false;
+                inst.catalogSourceId = item.id;
+                const juce::String newInstId = inst.id;
+                const juce::Colour instCol = inst.crayonColour;
+                nodes.push_back(std::move(inst));
+
+                const bool isTriggerOnly = trkCopy.nodeId.containsIgnoreCase("drum-grid") ||
+                                           trkCopy.nodeId.containsIgnoreCase("grids") ||
+                                           trkCopy.nodeId.containsIgnoreCase("euclidean");
+                cables.push_back({ "c-" + trkCopy.nodeId + "-" + newInstId,
+                                   trkCopy.nodeId, isTriggerOnly ? "trigger:out" : "midi:out",
+                                   newInstId, isTriggerOnly ? "trigger:in" : "midi:in",
+                                   false, instCol, {} });
+                connectNodeToSongMixer(newInstId, item.name, instCol, instPos);
+                selectSingleNode(newInstId);
+                syncAudioRoutes();
+                syncTimelineTracksWithStudio();
+                if (auto* createdTrk = timeline.findTrackByNodeId(newInstId))
+                    TimelineView::uiState().selectedTrackId = createdTrk->id;
+                timeline.bumpRevision();
+                markProjectDirty();
+                showProjectToast("Strumento collegato sul Canvas a " + trkCopy.name + ": " + item.name);
+                repaint();
+                return;
+            }
+            swapInstrumentOnCanvasNode(trkCopy.nodeId, item);
+            return;
+        }
+    }
+
+    // Drop su area vuota o traccia audio: crea nuovo InstrumentNode visibile sul Canvas e collegato al SongMixer
+    pushUndoSnapshot();
+    juce::Point<float> preferred { -260.0f, 360.0f };
+    for (const auto& n : nodes)
+    {
+        if (n.type == NodeType::SongMixer)
+        {
+            preferred.x = n.pos.x - 360.0f;
+            preferred.y = std::max(preferred.y, n.pos.y + 180.0f);
+            break;
+        }
+    }
+    const juce::Point<float> spawnPos = findNonOverlappingCanvasPos(preferred, { 300.0f, 220.0f });
+    auto inst = CanvasGraphHelper::createInstrumentNodeFromCatalog(item, spawnPos, fxCounter++);
+    inst.targetPos = spawnPos;
+    inst.isAnimatingPos = false;
+    inst.catalogSourceId = item.id;
+    const juce::String newInstId = inst.id;
+    const juce::Colour instCol = inst.crayonColour;
+    nodes.push_back(std::move(inst));
+
+    connectNodeToSongMixer(newInstId, item.name, instCol, spawnPos);
+    selectSingleNode(newInstId);
+    syncAudioRoutes();
+    syncTimelineTracksWithStudio();
+    if (auto* createdTrk = timeline.findTrackByNodeId(newInstId))
+        TimelineView::uiState().selectedTrackId = createdTrk->id;
+    timeline.bumpRevision();
+    markProjectDirty();
+    showProjectToast("Nuovo strumento creato sul Canvas e in Timeline: " + item.name);
+    repaint();
+}
+
+void MainComponent::recordAutomationForNodeParam(const juce::String& nodeId, const juce::String& paramKey,
+                                                 float normVal, const juce::String& sourceLabel)
+{
+    auto& tr = audioEngine.getGlobalTransport();
+    if (!tr.isPlaying())
+        return;
+
+    const double beatPos = tr.getContinuousBeatPos();
+    if (!tr.isRecording())
+    {
+        // Touch-to-Override (Step 4): durante playback non-REC, toccare una manopola sospende Ghost su quel parametro
+        timeline.setGhostOverride(nodeId, paramKey, normVal, beatPos);
+        return;
+    }
+
+    juce::String pLabel = paramKey;
+    juce::String nodeLabel = nodeId;
+    juce::Colour col = MiMOLookAndFeel::crayonCyan;
+    for (const auto& n : nodes)
+    {
+        if (n.id == nodeId)
+        {
+            nodeLabel = n.label.isNotEmpty() ? n.label : n.id;
+            for (const auto& dp : n.directParams)
+                if (dp.key == paramKey) { pLabel = dp.label.isNotEmpty() ? dp.label : dp.key; break; }
+            for (const auto& b : n.innerBlocks)
+                for (const auto& p : b.params)
+                    if (p.key == paramKey) { pLabel = p.label.isNotEmpty() ? p.label : p.key; break; }
+            if (!n.crayonColour.isTransparent()) col = n.crayonColour;
+            break;
+        }
+    }
+
+    if (paramKey == "hand_x") pLabel = "Asse X";
+    else if (paramKey == "hand_y") pLabel = "Asse Y";
+    else if (paramKey == "hand_z") pLabel = "Asse Z";
+
+    const juce::String lbl = sourceLabel.isNotEmpty() ? (sourceLabel + " -> " + pLabel) : (nodeLabel + " : " + pLabel);
+    timeline.recordAutomationPoint(nodeId, paramKey, lbl, col, beatPos, normVal, true, nodeId, sourceLabel);
+    markProjectDirty();
+}
+
+void MainComponent::applyAutomationPlayback(double beatPos, bool& needsRepaint)
+{
+    timeline.ghostVisualStates.clear();
+    const bool recOn = audioEngine.getGlobalTransport().isRecording();
+    const bool draggingKnob = (dragMode == DragMode::TurnKnob || dragMode == DragMode::TurnInnerKnob);
+
+    bool hasHandX = false, hasHandY = false, hasHandZ = false;
+    float handX = latestEyeState.hasHand ? latestEyeState.palmX : 0.5f;
+    float handY = latestEyeState.hasHand ? latestEyeState.palmY : 0.5f;
+    float handZ = latestEyeState.hasHand ? latestEyeState.palmZ : 0.5f;
+
+    for (const auto& trk : timeline.tracks)
+    {
+        if (trk.mute)
+            continue;
+
+        for (const auto& lane : trk.automationLanes)
+        {
+            if (lane.bypassed || lane.points.empty())
+                continue;
+
+            const juce::String targetId = lane.targetNodeId.isNotEmpty() ? lane.targetNodeId : trk.nodeId;
+            const float ghostVal = lane.evaluate(beatPos);
+            mimo::data::GhostParamVisualState st;
+            st.ghostValue = ghostVal;
+            st.hasAutomation = true;
+            st.overridden = lane.ghostOverridden;
+            st.writing = (recOn && lane.armedForWrite);
+            st.activeValue = lane.ghostOverridden ? lane.liveOverrideValue : ghostVal;
+            timeline.ghostVisualStates[mimo::data::TimelineProject::makeGhostKey(targetId, lane.paramKey)] = st;
+
+            // Durante override, write attivo, o trascinamento utente, non sovrascrivere il valore reale del parametro
+            if (lane.ghostOverridden || (recOn && lane.armedForWrite) || draggingKnob)
+                continue;
+
+            if (lane.paramKey == "hand_x") { handX = ghostVal; hasHandX = true; continue; }
+            if (lane.paramKey == "hand_y") { handY = ghostVal; hasHandY = true; continue; }
+            if (lane.paramKey == "hand_z") { handZ = ghostVal; hasHandZ = true; continue; }
+
+            for (auto& n : nodes)
+            {
+                if (n.id != targetId) continue;
+
+                if (n.type == NodeType::SongMixer)
+                {
+                    if (lane.paramKey == "master" && !n.directParams.empty())
+                    {
+                        if (std::abs(n.directParams[0].getNormalized() - ghostVal) > 0.002f)
+                        {
+                            n.directParams[0].setFromNormalized(ghostVal);
+                            audioEngine.setModulation(n.id, "master", ghostVal);
+                            needsRepaint = true;
+                        }
+                    }
+                    else if (lane.paramKey.startsWith("ch"))
+                    {
+                        const int chIdx = lane.paramKey.substring(2).upToFirstOccurrenceOf(".", false, false).getIntValue() - 1;
+                        const juce::String sub = lane.paramKey.fromFirstOccurrenceOf(".", false, false);
+                        if (chIdx >= 0 && chIdx < static_cast<int>(n.mixerChannels.size()))
+                        {
+                            auto& ch = n.mixerChannels[static_cast<size_t>(chIdx)];
+                            if (sub == "low")       ch.eqLow  = -18.0f + ghostVal * 36.0f;
+                            else if (sub == "mid")  ch.eqMid  = -18.0f + ghostVal * 36.0f;
+                            else if (sub == "high") ch.eqHigh = -18.0f + ghostVal * 36.0f;
+                            else if (sub == "pan")  ch.pan    = -1.0f  + ghostVal * 2.0f;
+                            else if (sub == "vol")  ch.volume = ghostVal * 1.5f;
+                            audioEngine.setModulation(n.id, lane.paramKey, ghostVal);
+                            needsRepaint = true;
+                        }
+                    }
+                    break;
+                }
+
+                for (auto& dp : n.directParams)
+                {
+                    if (dp.key == lane.paramKey && std::abs(dp.getNormalized() - ghostVal) > 0.002f)
+                    {
+                        dp.setFromNormalized(ghostVal);
+                        audioEngine.setModulation(n.id, dp.key, ghostVal);
+                        needsRepaint = true;
+                    }
+                }
+                for (auto& b : n.innerBlocks)
+                {
+                    for (auto& p : b.params)
+                    {
+                        if (p.key == lane.paramKey && std::abs(p.getNormalized() - ghostVal) > 0.002f)
+                        {
+                            p.setFromNormalized(ghostVal);
+                            audioEngine.setModulation(n.id, p.key, ghostVal);
+                            needsRepaint = true;
+                        }
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    const bool allowHandOverride = !latestEyeState.hasHand || (activeTab == ActiveTab::Timeline && !recOn);
+    if ((hasHandX || hasHandY || hasHandZ) && allowHandOverride)
+        audioEngine.setHand3D(handX, handY, handZ, true);
 }
 
 } // namespace mimo

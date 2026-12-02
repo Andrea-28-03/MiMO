@@ -124,20 +124,21 @@ void ShortcutsModal::paint(juce::Graphics& g, MainComponent& comp)
 
     // Colonna 2 - Navigazione & Zoom
     const std::vector<ShortcutEntry> navShortcuts = {
+        { "Ctrl + 1..5", "Cambia zona (Studio / Time / Live)" },
         { "Rotella Mouse", "Zoom continuo centrato sul cursore" },
-        { "Due Dita / Drag DX", "Panning continuo 2D a 360 gradi" },
-        { "Shift + Drag", "Selezione rettangolare (Lasso pastello)" },
-        { "Shift + Click", "Aggiungi/rimuovi nodo dalla selezione" }
+        { "Due Dita / Drag DX", "Panning continuo (Studio & Piano Roll)" },
+        { "Shift + Drag / Click", "Lasso / Selezione multipla / Bypass L" }
     };
-    const float hSec3 = drawSection(col2X, startY, colW, "NAVIGAZIONE & ZOOM", MiMOLookAndFeel::crayonSage, navShortcuts);
+    const float hSec3 = drawSection(col2X, startY, colW, "NAVIGAZIONE & ZONE", MiMOLookAndFeel::crayonSage, navShortcuts);
 
-    // Colonna 2 - Live & Performance
+    // Colonna 2 - Globali Persistenti
     const std::vector<ShortcutEntry> perfShortcuts = {
-        { "Spazio", "1-Button Tape Looper (Rec/Play/Overdub)" },
-        { "1 .. 5", "Attiva Scena Live / Assegna Polaroid" },
-        { "N", "Alterna Modalita Giorno / Notte" }
+        { "Spazio / R / Home", "Play-Pausa / Record / Torna a Bar 1" },
+        { "Shift+C / Shift+G", "Metronomo / Ghost Hands ovunque" },
+        { "1 .. 5 (Live)", "Attiva Scena Live · Shift+Spazio Looper" },
+        { "N / Ctrl+K / F1", "Giorno-Notte / Tastiera QWERTY / Guida" }
     };
-    drawSection(col2X, startY + hSec3 + 10.0f, colW, "PERFORMANCE & TEMA", MiMOLookAndFeel::crayonOchre, perfShortcuts);
+    drawSection(col2X, startY + hSec3 + 10.0f, colW, "TRASPORTO PERSISTENTE & TEMA", MiMOLookAndFeel::crayonOchre, perfShortcuts);
 
     // Footer
     g.setColour(MiMOLookAndFeel::inkMuted);

@@ -127,7 +127,17 @@ void HardwareManager::processWebcamImage(MainComponent& comp, const juce::Image&
 
 void HardwareManager::updateHardwareDeviceStates(MainComponent& comp)
 {
-    const bool micInCanvas = comp.isMicInCanvas();
+    const bool micConsumerInCanvas = std::any_of(comp.nodes.begin(), comp.nodes.end(), [](const CanvasNode& n) {
+        return n.id.startsWithIgnoreCase("buddy-vocal-sketch")
+            || n.id.startsWithIgnoreCase("ins-single-sampler")
+            || n.id.startsWithIgnoreCase("ins-beat-slicer")
+            || n.id.startsWithIgnoreCase("ins-granular-cloud")
+            || n.id.startsWithIgnoreCase("inst-vocal-track");
+    });
+    const bool micInCanvas = comp.isMicInCanvas()
+                          || comp.samplerRecordingActive.load(std::memory_order_relaxed)
+                          || comp.audioStudioModalOpen
+                          || micConsumerInCanvas;
     const bool cameraInCanvas = comp.isCameraInCanvas();
 
     if (micInCanvas && !comp.isMicRecording)

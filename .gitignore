@@ -5,8 +5,12 @@
 # Vecchi backup manuali (sostituiti da Git)
 /bk/
 
-# Documentazione esterna e libri pesanti (gestiti separatamente su Google Drive)
+# Documentazione esterna, repository di riferimento e libri pesanti (gestiti separatamente su Google Drive)
 /Documenti sulla musica/
+/Codice progetti simili/
+
+# Banchi SoundFont binari pesanti (>100 MB su GitHub; manifest e licenze restano tracciati)
+mimo_hub_juce/Resources/soundfonts/*.sf2
 
 # Python: cache e ambienti virtuali
 **/__pycache__/
@@ -21,6 +25,7 @@ mimo_hub_juce/eye_env/
 
 # C++ & JUCE: cartelle di build e binari
 mimo_hub_juce/build/
+mimo_hub_juce/build_vs/
 *.obj
 *.o
 *.exe

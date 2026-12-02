@@ -175,6 +175,14 @@ void Vst3BridgeProcessor::releaseMidiNote(int midiNote) noexcept
     pushMidiEvent(2, juce::jlimit(0, 127, midiNote), 0.0f);
 }
 
+void Vst3BridgeProcessor::allNotesOffPanic() noexcept
+{
+    autoGateSamplesRemaining = 0;
+    midiRingHead.store(0, std::memory_order_relaxed);
+    midiRingTail.store(0, std::memory_order_relaxed);
+    panicSilencePending.store(true, std::memory_order_release);
+}
+
 void Vst3BridgeProcessor::setBpm(float newBpm)
 {
     NodeAudioProcessor::setBpm(newBpm);
@@ -240,6 +248,17 @@ void Vst3BridgeProcessor::processBlock(float* left, float* right, int numSamples
     const int n = std::min(numSamples, scratchBuffer.getNumSamples());
     midiBuffer.clear();
 
+    const bool doPanicSilence = panicSilencePending.exchange(false, std::memory_order_acq_rel);
+    if (doPanicSilence)
+    {
+        for (int ch = 1; ch <= 16; ++ch)
+        {
+            midiBuffer.addEvent(juce::MidiMessage::allNotesOff(ch), 0);
+            midiBuffer.addEvent(juce::MidiMessage::allSoundOff(ch), 0);
+            midiBuffer.addEvent(juce::MidiMessage::controllerEvent(ch, 64, 0), 0);
+        }
+    }
+
     // Auto-gate chiusura nota test/trigger singolo dopo ~180ms
     if (autoGateSamplesRemaining > 0)
     {
@@ -286,6 +305,14 @@ void Vst3BridgeProcessor::processBlock(float* left, float* right, int numSamples
 
     if (auto* ph = getOrCreatePlayHead(this))
         ph->advanceSamples(n);
+
+    if (doPanicSilence)
+    {
+        juce::FloatVectorOperations::clear(left, n);
+        if (right != nullptr)
+            juce::FloatVectorOperations::clear(right, n);
+        return;
+    }
 
     if (blockView.getNumChannels() >= 1)
         juce::FloatVectorOperations::copy(left, blockView.getReadPointer(0), n);
@@ -341,6 +368,7 @@ void Vst3BridgeProcessor::finishPluginAttach(std::unique_ptr<juce::AudioPluginIn
     juce::AudioBuffer<float> newScratch(reqCh, 2048);
     newScratch.clear();
 
+    const bool hasEd = inst->hasEditor();
     std::unique_ptr<juce::AudioPluginInstance> oldPlugin;
     {
         const juce::SpinLock::ScopedLockType pl(processLock);
@@ -350,6 +378,7 @@ void Vst3BridgeProcessor::finishPluginAttach(std::unique_ptr<juce::AudioPluginIn
         activePluginInputs = reqIn;
         activePluginOutputs = reqOut;
     }
+    cachedHasEditor.store(hasEd, std::memory_order_release);
 
     if (oldPlugin != nullptr)
     {
@@ -494,6 +523,7 @@ void Vst3BridgeProcessor::unloadPlugin()
     learnSlot.store(-1, std::memory_order_release);
     bridgeState.store(PluginBridgeState::Empty, std::memory_order_release);
     loadedIsInstrument.store(defaultInstrumentHint.load(std::memory_order_acquire), std::memory_order_release);
+    cachedHasEditor.store(false, std::memory_order_release);
 
     {
         const std::lock_guard<std::mutex> ml(metaMutex);
@@ -534,8 +564,13 @@ void Vst3BridgeProcessor::applyDefaultMacrosLocked()
 
 void Vst3BridgeProcessor::refreshMacroMetadataCacheIfNeeded()
 {
+    const double nowMs = juce::Time::getMillisecondCounterHiRes();
+    const double lastMs = lastMetaRefreshMs.load(std::memory_order_relaxed);
+    if (lastMs > 0.0 && (nowMs - lastMs) < 100.0)
+        return;
     if (!macroCacheStale.exchange(false, std::memory_order_acq_rel))
         return;
+    lastMetaRefreshMs.store(nowMs, std::memory_order_relaxed);
     updateMacroMetadataCacheLocked();
 }
 
@@ -546,7 +581,12 @@ void Vst3BridgeProcessor::updateMacroMetadataCacheLocked()
     std::array<float, kMaxMacros> newVals {};
 
     {
-        const juce::SpinLock::ScopedLockType pl(processLock);
+        const juce::SpinLock::ScopedTryLockType pl(processLock);
+        if (!pl.isLocked())
+        {
+            macroCacheStale.store(true, std::memory_order_release);
+            return;
+        }
         for (int i = 0; i < kMaxMacros; ++i)
         {
             newNames[static_cast<size_t>(i)] = "Macro " + juce::String(i + 1);
@@ -716,8 +756,29 @@ juce::String Vst3BridgeProcessor::captureStateBase64() const
 
 bool Vst3BridgeProcessor::hasNativeEditor() const
 {
-    const juce::SpinLock::ScopedLockType pl(processLock);
-    return pluginInstance != nullptr && pluginInstance->hasEditor();
+    return cachedHasEditor.load(std::memory_order_acquire);
+}
+
+void Vst3BridgeProcessor::fillStatusSnapshot(PluginBridgeState& outState,
+                                             juce::String& outName,
+                                             juce::String& outStatus,
+                                             juce::String& outId,
+                                             juce::String& outPath,
+                                             bool& outIsInst,
+                                             bool& outHasEd,
+                                             int& outLearn,
+                                             int& outMacroCount) const
+{
+    outState = bridgeState.load(std::memory_order_acquire);
+    outIsInst = loadedIsInstrument.load(std::memory_order_acquire);
+    outHasEd = cachedHasEditor.load(std::memory_order_acquire);
+    outLearn = learnSlot.load(std::memory_order_acquire);
+    outMacroCount = activeMacroCount.load(std::memory_order_acquire);
+    const std::lock_guard<std::mutex> ml(metaMutex);
+    outName = currentDesc.name;
+    outStatus = statusMessage;
+    outId = currentDesc.identifier;
+    outPath = currentDesc.fileOrIdentifier;
 }
 
 juce::AudioProcessorEditor* Vst3BridgeProcessor::createNativeEditorIfSupported()

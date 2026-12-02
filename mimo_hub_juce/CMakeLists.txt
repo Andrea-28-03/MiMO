@@ -174,6 +174,29 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/TransportBarComponent.cpp
     Source/GUI/LiveAlbumView.h
     Source/GUI/LiveAlbumView.cpp
+    Source/GUI/TimelineView.h
+    Source/GUI/TimelineView.cpp
+    Source/GUI/TimelineToolbar.h
+    Source/GUI/TimelineToolbar.cpp
+    Source/GUI/TimelineInspectorDock.h
+    Source/GUI/TimelineInspectorDock.cpp
+    Source/GUI/TimelineMixerDrawer.h
+    Source/GUI/TimelineMixerDrawer.cpp
+    Source/GUI/TimelineGestureEditor.h
+    Source/GUI/TimelineGestureEditor.cpp
+    Source/GUI/TimelinePickerDock.h
+    Source/GUI/TimelinePickerDock.cpp
+    Source/GUI/TimelineTrackRenderer.cpp
+    Source/GUI/TimelineContextMenu.cpp
+    Source/GUI/TimelineInteraction.cpp
+    Source/GUI/TimelineInteractionDrag.cpp
+    Source/GUI/TimelineDetailEditor.cpp
+    Source/GUI/TimelinePianoRoll.h
+    Source/GUI/TimelinePianoRoll.cpp
+    Source/GUI/TimelinePianoRollInteraction.cpp
+    Source/GUI/TimelinePianoRollTransforms.cpp
+    Source/GUI/StudioGhostOverlay.h
+    Source/GUI/StudioGhostOverlay.cpp
     Source/Data/CommunityMarketplace.h
     Source/Data/CommunityMarketplace.cpp
     Source/Data/MimoPackManager.h
@@ -188,6 +211,15 @@ target_sources(MiMOHub PRIVATE
     Source/Data/MimoModSchema.cpp
     Source/Data/SongProjectManager.h
     Source/Data/SongProjectManager.cpp
+    Source/Data/TimelineModel.h
+    Source/Data/TimelineModel.cpp
+    Source/Data/TimelineModelSerialization.cpp
+    Source/Audio/TimelineRecorder.h
+    Source/Audio/TimelineRecorder.cpp
+    Source/Audio/TimelinePlaybackEngine.h
+    Source/Audio/TimelinePlaybackEngine.cpp
+    Source/GUI/TrackCardGroupUi.h
+    Source/GUI/TrackCardGroupUi.cpp
     Source/GUI/ProjectBarHud.h
     Source/GUI/ProjectBarHud.cpp
     Source/GUI/AudioStudioModal.h

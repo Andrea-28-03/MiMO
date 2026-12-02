@@ -1,5 +1,6 @@
 #include "SamplerRackUi.h"
 #include "MainComponent.h"
+#include "InputChipWidget.h"
 #include "CanvasRenderer.h"
 #include "MiMOLookAndFeel.h"
 #include "../Audio/SampleBufferCache.h"
@@ -65,7 +66,13 @@ void SamplerRackUi::paintIfHandled(juce::Graphics& g,
     g.setColour(MiMOLookAndFeel::fountainInk);
     g.setFont(juce::Font(13.5f, juce::Font::bold));
     g.drawText(node.label, static_cast<int>(box.getX() + 26), static_cast<int>(box.getY() + 7),
-               static_cast<int>(box.getWidth() - 62), 18, juce::Justification::centredLeft, true);
+               static_cast<int>(box.getWidth() - 160), 18, juce::Justification::centredLeft, true);
+
+    if (!isPadRackId(node.id))
+    {
+        const juce::Rectangle<float> micChip(box.getRight() - 132.0f, box.getY() + 8.0f, 102.0f, 18.0f);
+        InputChipWidget::paintMicChip(g, comp, micChip, seed + 77);
+    }
 
     if (isPadRackId(node.id))
     {
@@ -248,6 +255,10 @@ bool SamplerRackUi::handleMouseDownIfHandled(MainComponent& comp,
         }
         return false;
     }
+
+    const juce::Rectangle<float> micChip(box.getRight() - 132.0f, box.getY() + 8.0f, 102.0f, 18.0f);
+    if (InputChipWidget::handleMicChipClick(comp, micChip, worldPt))
+        return true;
 
     const juce::Rectangle<float> optBtn(box.getX() + 14.0f, box.getY() + 44.0f, 92.0f, 20.0f);
     const juce::Rectangle<float> recBtn(box.getRight() - 64.0f, box.getY() + 44.0f, 50.0f, 20.0f);

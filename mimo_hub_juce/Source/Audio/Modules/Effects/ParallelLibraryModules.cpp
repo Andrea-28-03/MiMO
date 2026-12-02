@@ -62,7 +62,7 @@ void MidiGroovePlayerNode::setMidiPatternPaths(const juce::StringArray& paths)
 
 void MidiGroovePlayerNode::processBlock(float* /*left*/, float* /*right*/, int numSamples)
 {
-    if (numSamples <= 0)
+    if (numSamples <= 0 || !transportRunning.load(std::memory_order_acquire) || isSequencerClockSuppressed())
         return;
 
     const float curBpm = std::max(30.0f, bpm.load(std::memory_order_relaxed));

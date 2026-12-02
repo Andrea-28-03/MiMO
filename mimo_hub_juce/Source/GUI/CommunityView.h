@@ -22,6 +22,16 @@ struct CommunityViewState
     juce::String selectedItemId;
     bool pendingRemoveConfirm = false;
     float listScrollY = 0.0f;
+    float targetListScrollY = 0.0f;
+    float filterAnimX = 0.0f;
+    float filterAnimW = 0.0f;
+    bool filterAnimInit = false;
+    int hoveredCardIndex = -1;
+    int hoveredFilterIndex = -1;
+    juce::String hoveredControlKey;
+    juce::String hoveredTip;
+    juce::Rectangle<float> hoveredTipRect;
+    float uiPulsePhase = 0.0f;
 
     juce::String feedbackBannerText;
     bool feedbackIsError = false;
@@ -34,9 +44,11 @@ class CommunityView
 {
 public:
     static juce::Rectangle<float> getPanelBounds(const MainComponent& comp) noexcept;
+    static juce::Rectangle<float> getFilterChipBounds(const MainComponent& comp, int filterIdx) noexcept;
 
     static void paint(juce::Graphics& g, MainComponent& comp);
     static bool handleMouseDown(MainComponent& comp, const juce::Point<float>& pt, const juce::MouseEvent& e);
+    static bool handleMouseMove(MainComponent& comp, const juce::Point<float>& pt);
     static bool handleMouseWheel(MainComponent& comp, const juce::Point<float>& pt, float deltaY);
     static bool handleKeyPressed(MainComponent& comp, const juce::KeyPress& key);
 

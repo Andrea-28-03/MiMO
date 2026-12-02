@@ -325,9 +325,12 @@ void CanvasStage14Modules::collectPins(const CanvasNode& node, std::vector<PinHi
     }
     else if (isClockedMasterId(node.id))
     {
-        // Ingresso Sinistra: TRIG IN (Tap Tempo o Reset)
+        // Ingressi Sinistra: Sync BPM IN (da Aria Condivisa o Buddy BPM) + TRIG IN (Tap Tempo o Reset)
+        pins.push_back({ node.id, "sync:bpm", false, false, MiMOLookAndFeel::crayonOchre,
+                         { node.pos.x, node.pos.y + 38.0f }, { -1.0f, 0.0f },
+                         MiMOLookAndFeel::PinShapeType::SyncSquare });
         pins.push_back({ node.id, "trigger:in", false, false, getTrigOrange(),
-                         { node.pos.x, node.pos.y + 58.0f }, { -1.0f, 0.0f },
+                         { node.pos.x, node.pos.y + 74.0f }, { -1.0f, 0.0f },
                          MiMOLookAndFeel::PinShapeType::TriggerDiamond });
 
         // Uscite Destra: Sync BPM, Div1, Div2, Div3, Reset Pulse, Phase CV
@@ -636,10 +639,10 @@ bool CanvasStage14Modules::paintNodeIfHandled(juce::Graphics& g, MainComponent& 
     {
         const auto lay = ClockedLayout::build(box);
         const auto st = comp.audioEngine.getClockedUiState(node.id);
-        drawStage14Header(g, node, box, seed, "CLOCKED",
-                          node.label.isNotEmpty() ? node.label : "Master Clock",
-                          juce::String(juce::CharPointer_UTF8("Impromptu Div/Mult \xe2\x80\xa2 Zero Jitter")),
-                          MiMOLookAndFeel::crayonOchre, "IN: TAP");
+        drawStage14Header(g, node, box, seed, "CLK DIV",
+                          node.label.isNotEmpty() ? node.label : "Clock Divider (3ch)",
+                          juce::String(juce::CharPointer_UTF8("Divisore 3 Canali \xe2\x80\xa2 Sync Progetto / Tap")),
+                          MiMOLookAndFeel::crayonOchre, "IN: SYNC");
 
         drawPillBtn(g, lay.btnRun, seed + 2, st.playing ? "STOP" : "RUN",
                     st.playing ? MiMOLookAndFeel::crayonSage : MiMOLookAndFeel::crayonOchre, st.playing, 10.5f);
@@ -694,7 +697,7 @@ bool CanvasStage14Modules::paintNodeIfHandled(juce::Graphics& g, MainComponent& 
 
         g.setColour(MiMOLookAndFeel::inkMuted);
         g.setFont(juce::Font(8.5f, juce::Font::plain));
-        g.drawText(juce::String(juce::CharPointer_UTF8("Master sync:bpm \xe2\x80\xa2 div1/2/3 \xe2\x80\xa2 rst")),
+        g.drawText(juce::String(juce::CharPointer_UTF8("In sync:bpm \xe2\x80\xa2 div1/2/3 \xe2\x80\xa2 rst")),
                    static_cast<int>(box.getX() + 16), static_cast<int>(box.getBottom() - 22),
                    static_cast<int>(box.getWidth() - 32), 14, juce::Justification::centredLeft);
         return true;

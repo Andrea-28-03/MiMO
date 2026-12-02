@@ -9,7 +9,7 @@
 
 ## 1. Doppioni & Sovrapposizioni da Pulire
 
-- [ ] **1.1. Risolvere il doppione `util-clocked-master` vs `buddy-bpm` (Fase 8.5 vs 14.0)**
+- [x] **1.1. Risolvere il doppione `util-clocked-master` vs `buddy-bpm` (Fase 8.5 vs 14.0)**
   - **Problema osservato:** esistono due Master Clock (`buddy-bpm` in *Buddy Companion* e `util-clocked-master` in *Sequencer & Ritmo*). Inoltre [`CanvasGraph.cpp`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Source/GUI/CanvasGraph.cpp#L1046-L1060) assegna a `util-clocked-master` un ingresso `sync:bpm` invece di un'uscita `sync:bpm`, ed espone solo `bpm` e `swing` ignorando i 3 divisori `div1`, `div2`, `div3` presenti in [`MasterClockDirectorNode.h`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Source/Audio/Modules/Utilities/MasterClockDirectorNode.h#L147-L161).
   - **Azione:** Tenere `buddy-bpm` come riferimento Master Tempo semplice e trasformare `util-clocked-master` in un vero **Clock Divider / Trigger Multiplier** (con ingresso `sync:bpm`, manopole `div1`, `div2`, `div3`, `swing` e 3 uscite `trigger:div1`, `trigger:div2`, `trigger:div3`) oppure nasconderlo dal catalogo se ridondante.
 
@@ -21,7 +21,7 @@
   - **Problema osservato:** [`CanvasGraph.cpp`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Source/GUI/CanvasGraph.cpp#L1075-L1083) tratta `ins-daisy-drum` come un kit a 5 trigger (`kick`, `snare`, `clap`, `hat`, `tom`), ma [`DaisyDrumVoice.h`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Source/Audio/Modules/Instruments/DaisyDrumVoice.h#L143-L176) sintetizza solo 4 voci (Kick808, Snare, HiHat, PunchKick) ed espone **solo 3 manopole** (`vol`, `pitch`, `decay`) lasciando nascosto il parametro `punch`/`snappy`/`drive` già implementato nel DSP.
   - **Azione:** Esporre la 4ª manopola **`punch` ("Punch / Snappy")** su `ins-daisy-drum` e mappare in modo pulito anche `clap` / `tom` (o etichettare chiaramente i pin supportati).
 
-- [ ] **1.4. Allineare `ROADMAP_TODO.md` (Fase 13.1 `ReverbSC` fantasma)**
+- [x] **1.4. Allineare `ROADMAP_TODO.md` (Fase 13.1 `ReverbSC` fantasma)**
   - **Problema osservato:** La Fase 13.1 di [`ROADMAP_TODO.md`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/ROADMAP_TODO.md#L318) segna `[x]` *Studio ReverbSC* (`[Spazio]`, `[Colore]`, `[Mix]`), ma il modulo non esiste né in [`PresetCatalog.cpp`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Source/GUI/PresetCatalog.cpp) né in `Source/Audio/Modules/` (esiste solo `fx-riverbero-fdn`).
   - **Azione:** Decidere se implementare davvero `fx-reverb-sc` basato su `daisysp::ReverbSc` (solo se aggiunge valore rispetto a `fx-riverbero-fdn`) oppure togliere il doppione dalla roadmap.
 
@@ -33,7 +33,7 @@
   - **Problema osservato:** In [`PresetCatalog.cpp`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Source/GUI/PresetCatalog.cpp#L257-L271) e [`PresetCatalog.cpp`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Source/GUI/PresetCatalog.cpp#L379), `fx-bitcrush`, `ut-looper-tape`, `util-step-sequencer`, `util-arpeggiator`, `util-chord-generator`, `ut-scale-lock`, `mod-lfo-poly`, `mod-env-follower` sono etichettati `"Faust"` anche se in [`AudioEngine.h`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Source/Audio/AudioEngine.h#L2752-L2824) usano classi C++ native (`BitcrushNode`, `TapeLooperProcessor`, `StepSequencerNode`, ecc.).
   - **Azione:** Aggiornare l'etichetta `engine` a `"DSP"` / `"Bespoke"` / `"DaisySP"` in modo coerente con l'effettivo motore DSP.
 
-- [ ] **2.2. Ricollocare `ut-looper-tape` & `fx-shuffler` / `fx-autotune` nelle categorie giuste**
+- [x] **2.2. Ricollocare `ut-looper-tape` & `fx-shuffler` / `fx-autotune` nelle categorie giuste**
   - **Problema osservato:** `ut-looper-tape` è in `utilityCatalog` (*Looper & Performance*) pur essendo un processore audio in tempo reale (`audio:in` -> `audio:out`), mentre `fx-shuffler` (beat repeat / glitch) è in `effectCatalog` senza pin `sync:bpm`.
   - **Azione:**
     - Aggiungere il pin **`sync:bpm`** a `fx-shuffler` (e in generale agli effetti tempo-dipendenti come `fx-eco-nastro`) in [`CanvasGraph.cpp`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Source/GUI/CanvasGraph.cpp).
@@ -55,7 +55,7 @@
   - **Stato attuale:** [`CanvasGraph.cpp`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Source/GUI/CanvasGraph.cpp#L857-L868) espone solo `mod:in` / `mod:out` (CV), quindi non può quantizzare flussi MIDI da Tastiera/Sequencer/Buddy.
   - **Azione:** Aggiungere **`midi:in`** e **`midi:out`** con quantizzazione reale delle note MIDI alla scala/tonica selezionata (`ScaleLock`).
 
-- [ ] **3.4. `fx-autotune` & `fx-shuffler` (Fase 13.3) — Verifica DSP & Scaling Parametri**
+- [x] **3.4. `fx-autotune` & `fx-shuffler` (Fase 13.3) — Verifica DSP & Scaling Parametri**
   - **Stato attuale:** Verificare che in [`AutotunePitchNode.h`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Source/Audio/Modules/Effects/AutotunePitchNode.h#L44-L64) e [`BufferShufflerNode.h`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Source/Audio/Modules/Effects/BufferShufflerNode.h#L45-L68) il passaggio valori da manopola (`0..1` normalizzato) corrisponda alle unità visualizzate (`%`, `x`, `Scala 0..5`) e che `fx-shuffler` riceva il BPM dal `sync:bpm` o dal `Buddy Master BPM`.
 
 - [ ] **3.5. Sub-Canvas & Palette Micro-DSP (Fase 9.1–9.2) — Da visivo a DSP reale**

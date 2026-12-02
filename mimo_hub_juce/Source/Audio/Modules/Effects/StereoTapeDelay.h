@@ -23,7 +23,7 @@ public:
         writePos = 0;
         dampL = 0.0f;
         dampR = 0.0f;
-        delayTimeSamples = static_cast<float>(sr) * 0.32f; // ~320 ms
+        delayTimeSamples.store(static_cast<float>(sr) * 0.32f, std::memory_order_release); // ~320 ms
         setDryWet(0.35f);
         setOutputGain(1.0f);
     }
@@ -35,7 +35,7 @@ public:
         {
             // 20 ms .. 1200 ms
             const float timeMs = 20.0f + v * 1180.0f;
-            delayTimeSamples = juce::jlimit(1.0f, static_cast<float>(bufferL.size() - 2), timeMs * 0.001f * static_cast<float>(sr));
+            delayTimeSamples.store(juce::jlimit(1.0f, static_cast<float>(bufferL.size() - 2), timeMs * 0.001f * static_cast<float>(sr)), std::memory_order_release);
         }
         else if (paramKey == "fb" || paramKey == "feedback" || paramKey == "delay_feedback")
         {
@@ -59,16 +59,16 @@ public:
     void setBpm(float newBpm) override
     {
         const float b = juce::jlimit(30.0f, 300.0f, newBpm);
-        currentBpm = b;
+        currentBpm.store(b, std::memory_order_release);
         const float beatMs = (60.0f / b) * 1000.0f;
         const float syncTimeMs = beatMs * 0.75f; // Dotted 8th note
-        delayTimeSamples = juce::jlimit(1.0f, static_cast<float>(bufferL.size() - 2), syncTimeMs * 0.001f * static_cast<float>(sr));
+        delayTimeSamples.store(juce::jlimit(1.0f, static_cast<float>(bufferL.size() - 2), syncTimeMs * 0.001f * static_cast<float>(sr)), std::memory_order_release);
     }
-    float getBpm() const noexcept override { return currentBpm; }
+    float getBpm() const noexcept override { return currentBpm.load(std::memory_order_acquire); }
 
     void setParameters(float timeMs, float feedbackPct, float dampingCutoffHz, float wetDryPct) noexcept
     {
-        delayTimeSamples = juce::jlimit(1.0f, static_cast<float>(bufferL.size() - 2), timeMs * 0.001f * static_cast<float>(sr));
+        delayTimeSamples.store(juce::jlimit(1.0f, static_cast<float>(bufferL.size() - 2), timeMs * 0.001f * static_cast<float>(sr)), std::memory_order_release);
         feedback = juce::jlimit(0.0f, 0.94f, feedbackPct * 0.01f);
         setDryWet(wetDryPct * 0.01f);
 
@@ -83,7 +83,8 @@ public:
             return;
 
         const int bufSize = static_cast<int>(bufferL.size());
-        const float offsetR = delayTimeSamples * 1.333f; // Leggero sfasamento stereo ping-pong
+        const float curDelaySamples = delayTimeSamples.load(std::memory_order_acquire);
+        const float offsetR = curDelaySamples * 1.333f; // Leggero sfasamento stereo ping-pong
 
         for (int i = 0; i < numSamples; ++i)
         {
@@ -91,7 +92,7 @@ public:
             const float inR = (right != nullptr) ? right[i] : inL;
 
             // Lettura interpolata dal buffer circolare
-            float readPosL = static_cast<float>(writePos) - delayTimeSamples;
+            float readPosL = static_cast<float>(writePos) - curDelaySamples;
             while (readPosL < 0.0f) readPosL += static_cast<float>(bufSize);
             const int idxL0 = static_cast<int>(readPosL);
             const int idxL1 = (idxL0 + 1) % bufSize;
@@ -122,12 +123,12 @@ public:
 
 private:
     double sr = 48000.0;
-    float currentBpm = 120.0f;
+    std::atomic<float> currentBpm { 120.0f };
     std::vector<float> bufferL;
     std::vector<float> bufferR;
     int writePos = 0;
 
-    float delayTimeSamples = 16000.0f;
+    std::atomic<float> delayTimeSamples { 16000.0f };
     float feedback = 0.45f;
     float dampCoeff = 0.5f;
     float dampL = 0.0f;

@@ -91,6 +91,23 @@ public:
         return triggerInResetMode.load(std::memory_order_acquire);
     }
 
+    // Hook Trasporto Globale & "Aria Condivisa" (Fase V4.7.1)
+    virtual void setTransportPlaying(bool /*isPlaying*/) noexcept {}
+    virtual void rewindTransport() noexcept {}
+    virtual void syncToTransportBeat(double /*beatPos*/, float /*bpm*/) noexcept {}
+    virtual void allNotesOffPanic() noexcept { noteOff(); }
+    virtual bool shouldResetOnPanic() const noexcept { return true; }
+
+    // Isolamento STUDIO vs TIMELINE: sopprime l'avanzamento autonomo dei sequencer in TIMELINE
+    virtual void setSequencerClockSuppressed(bool suppressed) noexcept
+    {
+        sequencerClockSuppressed.store(suppressed, std::memory_order_release);
+    }
+    bool isSequencerClockSuppressed() const noexcept
+    {
+        return sequencerClockSuppressed.load(std::memory_order_acquire);
+    }
+
     // ========================================================================
     // Standard V2: Controlli Universali di Nodo (Bypass, Volume, Mix Dry/Wet, VU-Meter)
     // ========================================================================
@@ -206,6 +223,7 @@ protected:
     std::atomic<int> chordRoot { 0 };
     std::atomic<int> chordType { 0 };
     std::atomic<bool> triggerInResetMode { false };
+    std::atomic<bool> sequencerClockSuppressed { false };
 };
 
 } // namespace mimo::audio

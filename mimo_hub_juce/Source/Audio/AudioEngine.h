@@ -2,6 +2,8 @@
 
 #include "AudioDSP.h"
 #include "GlobalTransport.h"
+#include "TimelineRecorder.h"
+#include "TimelinePlaybackEngine.h"
 #include "SubGraphDspProcessor.h"
 #include "Modules/Instruments/VocalAudioTrackNode.h"
 #include <juce_audio_devices/juce_audio_devices.h>
@@ -38,10 +40,12 @@ struct NodeGraphDescriptor
     juce::String label;
     juce::String category;
     juce::String engine;
+    juce::String catalogSourceId;
     bool isEffect = false;
     bool isInstrument = false;
     bool isHardware = false;
     bool isUtility = false;
+    bool isTimelineTrackMember = false;
     bool isBypassed = false;
     int toneNumber = 0;
     juce::String sf2FilePath;
@@ -78,10 +82,13 @@ public:
         juce::String label;
         juce::String category;
         juce::String engine;
+        juce::String catalogSourceId;
         bool isInstrument = false;
         bool isHardware = false;
         bool isEffect = false;
         bool isUtility = false;
+        bool isTimelineTrackMember = false;
+        bool timelineTriggered = false;
         std::vector<juce::String> mixerAutoMimoSourceIds;
         int mixerTotalChannels = 1;
 
@@ -125,6 +132,7 @@ public:
     void setNodeBpm(const juce::String& nodeId, float newBpm);
     void setNodeSteps(const juce::String& nodeId, int newSteps);
     void setNodeChord(const juce::String& nodeId, int rootNote, int chordType);
+    void setGlobalChord(int rootNote, int chordType);
     void setTargetMidiNote(const juce::String& nodeId, int midiNote);
     void setNodeToneNumber(const juce::String& nodeId, int toneNumber, bool applyDefaultEnvelope = true);
     bool loadNodeSoundFont(const juce::String& nodeId, const juce::File& file, juce::String& outSummary);
@@ -253,7 +261,8 @@ public:
     // ========================================================================
     // Trigger, Modulazioni & Audio Callback (AudioEngineTriggers / Callback)
     // ========================================================================
-    void triggerInstrument(const juce::String& targetNodeId, int subVoice, float velocity);
+    void triggerInstrument(const juce::String& targetNodeId, int subVoice, float velocity, bool recordToTimeline = true);
+    void triggerTimelinePreviewNote(const juce::String& nodeId, int midiNote, float velocity, bool isNoteOn);
     void triggerMidiFromAllKeyboards(int midiNote, float velocity, bool isNoteOn);
     void triggerMidiFromSource(const juce::String& sourceId, int midiNote, float velocity, bool isNoteOn);
 
@@ -261,8 +270,8 @@ public:
     void triggerFromSource(const juce::String& sourceId, int subVoice, float velocity,
                            bool isSecondary = false, const juce::String& sourcePinId = {});
 
-    void pushMicrophoneAudio(const float* monoIn, int numSamples) noexcept;
-    int getMicRingWriteIndex() const noexcept { return micRingWriteIndex.load(std::memory_order_acquire); }
+    void pushMicrophoneAudio(const float* monoIn, int numSamples, double sourceSampleRate = 48000.0) noexcept;
+    int getMicRingWriteIndex() const noexcept { return samplerRecWriteIdx.load(std::memory_order_acquire); }
     void captureMicRingSnippet(int startWriteIdx, const juce::String& sampleKey);
     void setModulation(const juce::String& nodeId, const juce::String& paramKey, float valueNorm);
     void setModulation(const juce::String& paramKey, float valueNorm);
@@ -274,6 +283,15 @@ public:
 
     GlobalTransport& getGlobalTransport() noexcept { return transport; }
     const GlobalTransport& getGlobalTransport() const noexcept { return transport; }
+    TimelineRecorder& getTimelineRecorder() noexcept { return timelineRecorder; }
+    TimelinePlaybackEngine& getTimelinePlaybackEngine() noexcept { return timelinePlaybackEngine; }
+    void setPlaybackContext(bool inTimelineTab, bool ghostHandsOn) noexcept
+    {
+        timelineTabActive.store(inTimelineTab, std::memory_order_release);
+        studioGhostActive.store(ghostHandsOn, std::memory_order_release);
+    }
+    void silenceStudioLiveVoices() noexcept { studioSilencePending.store(true, std::memory_order_release); }
+    double getCurrentSampleRate() const noexcept { return currentSampleRate; }
     void triggerPanic() noexcept { panicPending.store(true, std::memory_order_release); }
 
     // V4.7.4: Audio & MIDI Studio (Multi-Canale, Cue 3-4, CPU/XRuns, PDC & Audition)
@@ -318,11 +336,20 @@ public:
 private:
     void updateExplicitSyncFlagsLocked() noexcept;
     void applyAmbientSyncLocked(bool forcePlayState, bool forceRewind, bool forceBpmKey) noexcept;
+    void syncAllSequencersToBeatLocked(double beatPos, float bpm, bool forceSync) noexcept;
     void propagateBpmSyncLocked(const juce::String& sourceNodeId, float newBpm) noexcept;
     void propagateChordSyncLocked(const juce::String& sourceNodeId, int rootNote, int chordType) noexcept;
 
     GlobalTransport transport;
+    TimelineRecorder timelineRecorder;
+    TimelinePlaybackEngine timelinePlaybackEngine;
+    std::atomic<bool> timelineTabActive { false };
+    std::atomic<bool> studioGhostActive { false };
+    std::atomic<bool> studioSilencePending { false };
     std::atomic<bool> panicPending { false };
+    bool prevBlockLoopWrapped = false;
+    bool prevStudioGhostActive = false;
+    bool prevInTimelineTab = false;
     static bool isAudioCableRoute(const NodeAudioRoute& r) noexcept;
     static const float* getRouteBufferL(const GraphNode& src, const juce::String& sourcePinId) noexcept;
     static const float* getRouteBufferR(const GraphNode& src, const juce::String& sourcePinId) noexcept;
@@ -346,7 +373,7 @@ private:
                     {
                         for (auto& target : graphNodes)
                             if (target->id == rHw.targetNodeId && target->isInstrument && target->processor != nullptr)
-                                fn(*target->processor);
+                                fn(*target->processor, target->id.toRawUTF8());
                     }
                 }
             }
@@ -355,7 +382,7 @@ private:
                 for (auto& target : graphNodes)
                 {
                     if (target->id == r.targetNodeId && target->processor != nullptr)
-                        fn(*target->processor);
+                        fn(*target->processor, target->id.toRawUTF8());
                 }
             }
         }
@@ -373,6 +400,7 @@ private:
         float velocity = 0.8f;
         int midiNote = -1;
         bool isNoteOff = false;
+        bool fromTimeline = false;
     };
 
     std::unique_ptr<juce::AudioDeviceManager> deviceManager;
@@ -421,27 +449,12 @@ private:
     std::atomic<int> micRingWriteIndex { 0 };
     std::atomic<int> micRingReadIndex { 0 };
 
-    // V4.8.2: Cattura Retrospettiva 30s (MIDI + Audio circolare sempre attivo)
-    struct RetroMidiEvent
-    {
-        uint64_t samplePos = 0;
-        int midiNote = 60;
-        float velocity = 0.85f;
-        bool isNoteOn = true;
-    };
-    static constexpr int kRetroMidiMaxEvents = 512;
-    static constexpr int kRetroAudioMaxSamples = 48000 * 30;
-    std::array<RetroMidiEvent, kRetroMidiMaxEvents> retroMidiRing {};
-    std::atomic<int> retroMidiWriteIdx { 0 };
-    std::vector<float> retroAudioL;
-    std::vector<float> retroAudioR;
-    std::atomic<int> retroAudioWriteIdx { 0 };
+    // Buffer dedicato per ● REC esplicito dei Sampler (scritto da pushMicrophoneAudio, zero race con audio callback)
+    static constexpr int kSamplerRecMaxSamples = 48000 * 30;
+    std::vector<float> samplerRecBuffer;
+    std::atomic<int> samplerRecWriteIdx { 0 };
+    std::atomic<double> lastMicSampleRate { 48000.0 };
     std::atomic<uint64_t> totalSamplesProcessed { 0 };
-
-public:
-    void pushRetroMidiEvent(int midiNote, float velocity, bool isNoteOn) noexcept;
-    std::vector<RetroMidiEvent> extractRecentRetroMidi(double secondsBack = 16.0) const;
-    void extractRecentRetroAudio(std::vector<float>& outL, std::vector<float>& outR, double secondsBack = 16.0) const;
 
 private:
 

@@ -201,6 +201,40 @@ bool RhythmSeqModuleUi::paintMathAndUtilityIfHandled(juce::Graphics& g,
         return true;
     }
 
+    if (isTrigButtonId(node.id))
+    {
+        auto* tb = findProc<dsp::TriggerButtonNode>(comp, node.id);
+        const bool isHeld = (tb != nullptr) && tb->isHeld();
+        const juce::Colour trigCol(0xFFFF7A18);
+
+        drawRhythmCardHeader(g, node, box, seed, trigCol, "Tasto Trigger", false, true);
+        if (isNodeSelected)
+        {
+            g.setColour(glow.withAlpha(0.55f));
+            g.drawRoundedRectangle(box.expanded(1.5f), 10.0f, 2.0f);
+        }
+
+        const juce::Rectangle<float> padRect(box.getX() + 18.0f, box.getY() + 38.0f, box.getWidth() - 52.0f, box.getHeight() - 54.0f);
+        MiMOLookAndFeel::drawSketchBox(g, padRect, seed + 5,
+                                       isHeld ? MiMOLookAndFeel::crayonCherry : trigCol,
+                                       isHeld ? 0.95f : 0.42f);
+        if (isHeld)
+        {
+            g.setColour(juce::Colours::white.withAlpha(0.28f));
+            g.fillRoundedRectangle(padRect.reduced(4.0f), 6.0f);
+        }
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(14.0f, juce::Font::bold));
+        g.drawText(isHeld ? "TRIG!" : "PREMI", padRect.toNearestInt(), juce::Justification::centred);
+
+        g.setFont(juce::Font(7.5f, juce::Font::bold));
+        g.setColour(trigCol);
+        g.drawText("TRG", static_cast<int>(box.getRight() - 32), static_cast<int>(box.getY() + 39), 26, 14, juce::Justification::centredRight);
+        g.setColour(MiMOLookAndFeel::crayonCyan);
+        g.drawText("GATE", static_cast<int>(box.getRight() - 32), static_cast<int>(box.getY() + 77), 26, 14, juce::Justification::centredRight);
+        return true;
+    }
+
     if (isEuclideanId(node.id))
     {
         auto* euc = findProc<dsp::EuclideanTriggerNode>(comp, node.id);
@@ -587,6 +621,26 @@ bool RhythmSeqModuleUi::handleMathAndUtilityMouseDown(MainComponent& comp,
                 comp.repaint();
                 return true;
             }
+        }
+        return false;
+    }
+
+    if (isTrigButtonId(node.id))
+    {
+        if (handleRhythmHeaderClick(comp, node, box, worldPt, false))
+            return true;
+        const juce::Rectangle<float> padRect(box.getX() + 18.0f, box.getY() + 38.0f, box.getWidth() - 52.0f, box.getHeight() - 54.0f);
+        if (padRect.contains(worldPt))
+        {
+            if (auto* tb = findProc<dsp::TriggerButtonNode>(comp, node.id))
+            {
+                tb->fireManualTrigger(1.0f);
+                tb->setHeld(true);
+            }
+            comp.dragMode = DragMode::InteractModule;
+            comp.draggedNodeId = node.id;
+            comp.repaint();
+            return true;
         }
         return false;
     }

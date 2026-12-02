@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../NodeAudioProcessor.h"
+#include "MusicStylePresets.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <vector>
 #include <cmath>
@@ -13,15 +14,19 @@ namespace mimo::dsp
 /**
  * ParsimoniousChordNode - Intelligent Voice-Leading Harmony Companion
  * Algoritmo di conduzione delle voci con parsimonia (Neo-Riemannian voice leading).
- * Mantiene note comuni e sposta le altre voci per minimi intervalli (semitono/tono),
- * garantendo transizioni armoniche fluide senza salti paralleli sgradevoli.
+ * Supporta 10 stili (Pop, Neo-Soul, Ambient, Cinematic, House, Techno, Hip-Hop, Trap, Lo-Fi, Afro),
+ * progressioni custom a 4 accordi (es. da Vocal Sketch Buddy), 4 groove ritmici di comping
+ * ed emissione sync:chord per guidare gli altri Buddy sul Canvas.
  */
 class ParsimoniousChordNode : public mimo::audio::NodeAudioProcessor
 {
 public:
+    static constexpr int kNumStyles = 10;
+    static constexpr int kNumRhythmModes = 4;
+
     ParsimoniousChordNode()
     {
-        currentVoices = { 48, 55, 60, 64 }; // C Major
+        currentVoices = { 48, 55, 60, 64 };
         targetVoices  = { 48, 55, 60, 64 };
         for (int v = 0; v < 4; ++v)
         {
@@ -37,6 +42,8 @@ public:
     {
         sampleRate = (newSampleRate > 1000.0) ? newSampleRate : 48000.0;
         phase = 0.0;
+        grooveSubPhase = 0.0;
+        lastGrooveTick = -1;
         chordIndex = 0;
         chordTriggered.store(false);
         for (int v = 0; v < 4; ++v)
@@ -50,23 +57,117 @@ public:
     void setBpm(float newBpm) override { bpmParam.store(juce::jlimit(30.0f, 300.0f, newBpm)); }
     float getBpm() const noexcept override { return bpmParam.load(); }
 
+    void setTransportPlaying(bool isPlaying) noexcept override { transportRunning.store(isPlaying); }
+    void rewindTransport() noexcept override
+    {
+        phase = 0.0;
+        grooveSubPhase = 0.0;
+        lastGrooveTick = -1;
+        chordIndex = 0;
+        chordTriggered.store(false, std::memory_order_release);
+    }
+    void syncToTransportBeat(double beatPos, float newBpm) noexcept override
+    {
+        bpmParam.store(juce::jlimit(30.0f, 300.0f, newBpm));
+        const double barFloat = std::max(0.0, beatPos) * 0.25;
+        const long long barIdx = static_cast<long long>(std::floor(barFloat + 1e-9));
+        chordIndex = static_cast<int>(barIdx % 4);
+        chordIndexAtomic.store(chordIndex, std::memory_order_release);
+        phase = barFloat - std::floor(barFloat);
+        grooveSubPhase = std::fmod(phase * 4.0, 1.0);
+        lastGrooveTick = -1;
+        chordTriggered.store(false, std::memory_order_release);
+        computeNextChord(typeParam.load(), chordIndex);
+    }
+
     void setChord(int newRootNote, int typeIdx) override
     {
         mimo::audio::NodeAudioProcessor::setChord(newRootNote, typeIdx);
-        const int t = juce::jlimit(0, 7, typeIdx);
-        int mappedStyle = 0; // Pop/Maj
-        if (t == 1 || t == 3 || t == 4) mappedStyle = 1; // Jazz/Min7
-        else if (t == 2 || t == 6 || t == 7) mappedStyle = 2; // Neo-Riemannian/7/Dim/Aug
-        else if (t == 5) mappedStyle = 3; // Ambient/Sus4
-        typeParam.store(mappedStyle);
-        computeNextChord(mappedStyle, chordIndex);
+        const int curStyle = typeParam.load();
+        if (curStyle < 4 && !useCustomProg.load(std::memory_order_acquire))
+        {
+            const int t = juce::jlimit(0, 7, typeIdx);
+            int mappedStyle = curStyle;
+            if (t == 1 || t == 3 || t == 4) mappedStyle = 1;      // Neo-Soul/Min7
+            else if (t == 2 || t == 6 || t == 7) mappedStyle = 3; // Cinematic/Min
+            else if (t == 5) mappedStyle = 2;                     // Ambient/Sus4
+            typeParam.store(mappedStyle);
+        }
+        computeNextChord(typeParam.load(), chordIndex);
+    }
+
+    void setCustomProgression(const std::array<int, 4>& roots, const std::array<int, 4>& types)
+    {
+        for (int i = 0; i < 4; ++i)
+        {
+            customRoots[static_cast<size_t>(i)].store(((roots[static_cast<size_t>(i)] % 12) + 12) % 12, std::memory_order_relaxed);
+            customTypes[static_cast<size_t>(i)].store(juce::jlimit(0, 7, types[static_cast<size_t>(i)]), std::memory_order_relaxed);
+        }
+        useCustomProg.store(true, std::memory_order_release);
+        chordIndex = 0;
+        computeNextChord(typeParam.load(), chordIndex);
+    }
+
+    void clearCustomProgression() noexcept
+    {
+        useCustomProg.store(false, std::memory_order_release);
+    }
+
+    bool isUsingCustomProgression() const noexcept { return useCustomProg.load(std::memory_order_acquire); }
+
+    void setStyleIdx(int idx)
+    {
+        useCustomProg.store(false, std::memory_order_release);
+        const int nextStyle = juce::jlimit(0, kNumStyles - 1, idx);
+        typeParam.store(nextStyle, std::memory_order_release);
+        computeNextChord(nextStyle, chordIndex);
+    }
+
+    int getStyleIdx() const noexcept { return typeParam.load(std::memory_order_acquire); }
+    void cycleStyle() { setStyleIdx((typeParam.load() + 1) % kNumStyles); }
+
+    void setRhythmMode(int mode) noexcept { rhythmModeParam.store(juce::jlimit(0, kNumRhythmModes - 1, mode), std::memory_order_release); }
+    int getRhythmMode() const noexcept { return rhythmModeParam.load(std::memory_order_acquire); }
+    void cycleRhythmMode() noexcept { setRhythmMode((rhythmModeParam.load() + 1) % kNumRhythmModes); }
+
+    juce::String getStyleName() const
+    {
+        if (useCustomProg.load(std::memory_order_acquire))
+            return "Vocal Fit";
+        static const char* kNames[kNumStyles] = {
+            "Pop", "Neo-Soul", "Ambient", "Cinematic",
+            "House", "Techno", "Hip-Hop", "Trap", "Lo-Fi", "Afro"
+        };
+        return kNames[juce::jlimit(0, kNumStyles - 1, typeParam.load())];
+    }
+
+    juce::String getRhythmName() const
+    {
+        static const char* kRhythms[kNumRhythmModes] = { "Pad", "Piano", "Stab", "Pulse" };
+        return kRhythms[juce::jlimit(0, kNumRhythmModes - 1, rhythmModeParam.load())];
+    }
+
+    int getChordIndex() const noexcept { return chordIndexAtomic.load(std::memory_order_acquire); }
+    int getActiveChordRoot() const noexcept { return activeChordRoot.load(std::memory_order_acquire); }
+    int getActiveChordType() const noexcept { return activeChordType.load(std::memory_order_acquire); }
+
+    void getProgressionLabels(std::array<juce::String, 4>& outLabels) const
+    {
+        static const char* kRoots[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        static const char* kTypes[8]  = { "", "m", "7", "maj7", "m7", "sus4", "dim", "aug" };
+        for (int i = 0; i < 4; ++i)
+        {
+            int r = 0, t = 0;
+            getStepRootAndType(typeParam.load(), i, r, t);
+            outLabels[static_cast<size_t>(i)] = juce::String(kRoots[r % 12]) + kTypes[juce::jlimit(0, 7, t)];
+        }
     }
 
     void setParameter(const juce::String& paramKey, float normalizedValue) override
     {
         if (paramKey == "vol" || paramKey == "volume")
         {
-            volParam.store(juce::jlimit(0.0f, 1.5f, normalizedValue * 1.5f));
+            volParam.store(juce::jlimit(0.0f, 1.5f, normalizedValue > 1.0f ? normalizedValue : normalizedValue * 1.5f));
             setOutputGain(volParam.load());
         }
         else if (paramKey == "bpm")
@@ -81,14 +182,17 @@ public:
         }
         else if (paramKey == "type" || paramKey == "style")
         {
-            const float scaled = (normalizedValue > 1.0f) ? juce::jlimit(0.0f, 3.0f, normalizedValue)
-                                                          : juce::jlimit(0.0f, 1.0f, normalizedValue) * 3.0f;
+            const float scaled = (normalizedValue > 1.0f) ? juce::jlimit(0.0f, static_cast<float>(kNumStyles - 1), normalizedValue)
+                                                          : juce::jlimit(0.0f, 1.0f, normalizedValue) * static_cast<float>(kNumStyles - 1);
             const int nextStyle = static_cast<int>(std::round(scaled));
             if (nextStyle != typeParam.load())
-            {
-                typeParam.store(nextStyle);
-                computeNextChord(nextStyle, chordIndex);
-            }
+                setStyleIdx(nextStyle);
+        }
+        else if (paramKey == "rhythm" || paramKey == "groove")
+        {
+            const float scaled = (normalizedValue > 1.0f) ? juce::jlimit(0.0f, 3.0f, normalizedValue)
+                                                          : juce::jlimit(0.0f, 1.0f, normalizedValue) * 3.0f;
+            setRhythmMode(static_cast<int>(std::round(scaled)));
         }
         else if (paramKey == "spread" || paramKey == "voicing")
         {
@@ -114,6 +218,7 @@ public:
         if (key == "motion") return motionParam.load() * 100.0f;
         if (key == "type")   return static_cast<float>(typeParam.load());
         if (key == "spread") return static_cast<float>(spreadParam.load());
+        if (key == "rhythm") return static_cast<float>(rhythmModeParam.load());
         return 0.0f;
     }
 
@@ -123,6 +228,7 @@ public:
         if (isTriggerResetMode())
         {
             chordIndex = 0;
+            chordIndexAtomic.store(0, std::memory_order_release);
             computeNextChord(typeParam.load(), chordIndex);
             return;
         }
@@ -133,6 +239,7 @@ public:
     {
         const int style = typeParam.load();
         chordIndex = (chordIndex + 1) % 4;
+        chordIndexAtomic.store(chordIndex, std::memory_order_release);
         computeNextChord(style, chordIndex);
     }
 
@@ -148,12 +255,12 @@ public:
 
     float getModulationValue(const juce::String& /*pinId*/ = "mod:out") const noexcept override
     {
-        return static_cast<float>(chordIndex) / 3.0f;
+        return static_cast<float>(chordIndexAtomic.load(std::memory_order_relaxed)) / 3.0f;
     }
 
     void processBlock(float* left, float* right, int numSamples) noexcept override
     {
-        if (numSamples <= 0)
+        if (numSamples <= 0 || !transportRunning.load(std::memory_order_acquire))
             return;
 
         const float vol = volParam.load();
@@ -161,11 +268,15 @@ public:
         const float bpm = bpmParam.load();
         const float motion = motionParam.load();
         const float tone = toneParam.load();
+        const int rhythm = rhythmModeParam.load();
 
-        // Cambio accordo ogni 2 battiti a BPM
-        const double chordDurationSamples = (60.0 / static_cast<double>(bpm)) * 2.0 * sampleRate;
+        // Cambio accordo ogni 4 battiti (1 battuta) per Pad/Piano, 2 battiti per Stab/Pulse
+        const double beatsPerChord = (rhythm <= 1) ? 4.0 : 2.0;
+        const double chordDurationSamples = (60.0 / static_cast<double>(bpm)) * beatsPerChord * sampleRate;
         const double phaseInc = 1.0 / std::max(100.0, chordDurationSamples);
+        const double subTicks = (rhythm == 0) ? 1.0 : ((rhythm == 1) ? 4.0 : 8.0);
         const float glideAlpha = (motion > 0.05f) ? (0.002f / (0.1f + motion * 1.8f)) : 1.0f;
+        const float decayRate = (rhythm == 0) ? 0.99992f : ((rhythm == 1) ? 0.99965f : ((rhythm == 2) ? 0.99915f : 0.99935f));
 
         for (int i = 0; i < numSamples; ++i)
         {
@@ -173,11 +284,37 @@ public:
             if (phase >= 1.0)
             {
                 phase -= 1.0;
+                lastGrooveTick = -1;
                 chordIndex = (chordIndex + 1) % 4;
+                chordIndexAtomic.store(chordIndex, std::memory_order_release);
                 computeNextChord(style, chordIndex);
             }
 
-            // Sintesi polifonica delle 4 voci con glide fluido regolato da Fluidità (motion) e timbro da Colore (tone)
+            if (rhythm > 0)
+            {
+                const int tick = static_cast<int>(phase * subTicks);
+                if (tick != lastGrooveTick)
+                {
+                    lastGrooveTick = tick;
+                    const bool fire = (rhythm == 1 && (tick % 2 == 0))
+                                   || (rhythm == 2 && (tick == 0 || tick == 3 || tick == 6))
+                                   || (rhythm == 3);
+                    if (fire)
+                    {
+                        if (rhythm == 3)
+                        {
+                            const int v = tick % 4;
+                            voiceEnvs[v] = 0.95f;
+                        }
+                        else
+                        {
+                            for (int v = 0; v < 4; ++v) voiceEnvs[v] = 0.90f;
+                            chordTriggered.store(true, std::memory_order_release);
+                        }
+                    }
+                }
+            }
+
             float polySynth = 0.0f;
             for (int v = 0; v < 4; ++v)
             {
@@ -191,10 +328,14 @@ public:
                     voiceOscPhase[v] -= juce::MathConstants<float>::twoPi;
 
                 const float osc = std::sin(voiceOscPhase[v])
-                                + tone * 0.55f * std::sin(voiceOscPhase[v] * 2.0f)
-                                + tone * 0.25f * std::sin(voiceOscPhase[v] * 3.0f);
+                                + tone * 0.50f * std::sin(voiceOscPhase[v] * 2.0f)
+                                + tone * 0.20f * std::sin(voiceOscPhase[v] * 3.0f);
 
-                voiceEnvs[v] += 0.0008f * (1.0f - voiceEnvs[v]);
+                if (rhythm == 0)
+                    voiceEnvs[v] += 0.0008f * (1.0f - voiceEnvs[v]);
+                else
+                    voiceEnvs[v] *= decayRate;
+
                 polySynth += osc * voiceEnvs[v] * 0.20f;
             }
 
@@ -205,27 +346,73 @@ public:
     }
 
 private:
+    void getStepRootAndType(int style, int idx, int& outRoot, int& outType) const noexcept
+    {
+        const int safeIdx = juce::jlimit(0, 3, idx);
+        if (useCustomProg.load(std::memory_order_acquire))
+        {
+            outRoot = customRoots[static_cast<size_t>(safeIdx)].load(std::memory_order_relaxed) % 12;
+            outType = customTypes[static_cast<size_t>(safeIdx)].load(std::memory_order_relaxed);
+            return;
+        }
+
+        const int rootShift = (chordRoot.load(std::memory_order_acquire) % 12 + 12) % 12;
+        const int safeStyle = juce::jlimit(0, kNumStyles - 1, style);
+        if (safeStyle >= 4)
+        {
+            const auto& def = styles::getStyleDef(safeStyle - 4);
+            const auto& step = def.progression[static_cast<size_t>(safeIdx)];
+            outRoot = (rootShift + step.semitoneOffset) % 12;
+            outType = step.chordType;
+            return;
+        }
+
+        static constexpr int kClassicRoots[4][4] = {
+            { 0, 7, 9, 5 },  // Pop: I - V - vi - IV
+            { 2, 7, 0, 9 },  // Neo-Soul: ii7 - V7 - Imaj7 - vi7
+            { 0, 10, 5, 0 }, // Ambient: I - bVII - IV - I
+            { 9, 5, 0, 7 }   // Cinematic: i - VI - III - VII
+        };
+        static constexpr int kClassicTypes[4][4] = {
+            { 0, 0, 1, 0 },
+            { 4, 2, 3, 4 },
+            { 0, 0, 0, 0 },
+            { 1, 0, 0, 0 }
+        };
+        outRoot = (rootShift + kClassicRoots[safeStyle][safeIdx]) % 12;
+        outType = kClassicTypes[safeStyle][safeIdx];
+    }
+
+    static void buildFourVoices(int rootPc, int typeIdx, int outVoices[4]) noexcept
+    {
+        // 0:Maj, 1:Min, 2:7, 3:Maj7, 4:Min7, 5:Sus4, 6:Dim, 7:Aug
+        static constexpr int kIntervals[8][4] = {
+            { 0, 4, 7, 12 }, // Maj
+            { 0, 3, 7, 12 }, // Min
+            { 0, 4, 7, 10 }, // 7
+            { 0, 4, 7, 11 }, // Maj7
+            { 0, 3, 7, 10 }, // Min7
+            { 0, 5, 7, 12 }, // Sus4
+            { 0, 3, 6, 9 },  // Dim7
+            { 0, 4, 8, 12 }  // Aug
+        };
+        const int t = juce::jlimit(0, 7, typeIdx);
+        const int base = 48 + (rootPc % 12);
+        for (int i = 0; i < 4; ++i)
+            outVoices[i] = base + kIntervals[t][i];
+    }
+
     void computeNextChord(int style, int idx)
     {
-        // 4 stili di progressioni (4 accordi ciascuno):
-        // 0: Pop I - V - vi - IV (C - G - Am - F)
-        // 1: Neo-Soul ii7 - V7 - Imaj7 - vi7 (Dm7 - G7 - Cmaj7 - Am7)
-        // 2: Ambient Modal I - bVII - IV - I (C - Bb - F - C)
-        // 3: Cinematic i - VI - III - VII (Am - F - C - G)
-        static constexpr int progressions[4][4][4] = {
-            { { 48, 52, 55, 60 }, { 47, 50, 55, 59 }, { 45, 48, 52, 57 }, { 45, 48, 53, 57 } }, // Pop
-            { { 50, 53, 57, 60 }, { 47, 50, 53, 59 }, { 48, 52, 55, 59 }, { 45, 48, 52, 55 } }, // Neo-Soul
-            { { 48, 52, 55, 60 }, { 46, 50, 53, 58 }, { 45, 48, 53, 57 }, { 48, 52, 55, 60 } }, // Ambient
-            { { 45, 48, 52, 57 }, { 45, 48, 53, 57 }, { 48, 52, 55, 60 }, { 47, 50, 55, 59 } }  // Cinematic
-        };
+        int r = 0, t = 0;
+        getStepRootAndType(style, idx, r, t);
+        activeChordRoot.store(r, std::memory_order_release);
+        activeChordType.store(t, std::memory_order_release);
 
-        const int rootShift = chordRoot.load(std::memory_order_acquire) % 12;
-        int rawTargets[4];
-        for (int t = 0; t < 4; ++t)
-            rawTargets[t] = progressions[juce::jlimit(0, 3, style)][juce::jlimit(0, 3, idx)][t] + rootShift;
+        int rawTargets[4] {};
+        buildFourVoices(r, t, rawTargets);
 
-        // Conduzione parsimoniosa (Parsimonious Voice Leading):
-        // Per ciascuna voce attuale, trova la nota dell'accordo target che richiede lo spostamento MINIMO.
+        // Conduzione parsimoniosa (Parsimonious Voice Leading)
         std::array<int, 4> newVoices;
         std::array<bool, 4> noteUsed = { false, false, false, false };
 
@@ -233,14 +420,14 @@ private:
         {
             int bestTargetIdx = -1;
             int minDistance = 999;
-            for (int t = 0; t < 4; ++t)
+            for (int k = 0; k < 4; ++k)
             {
-                if (noteUsed[static_cast<size_t>(t)]) continue;
-                int dist = std::abs(currentVoices[static_cast<size_t>(v)] - rawTargets[t]);
+                if (noteUsed[static_cast<size_t>(k)]) continue;
+                const int dist = std::abs(currentVoices[static_cast<size_t>(v)] - rawTargets[k]);
                 if (dist < minDistance)
                 {
                     minDistance = dist;
-                    bestTargetIdx = t;
+                    bestTargetIdx = k;
                 }
             }
             if (bestTargetIdx >= 0)
@@ -254,13 +441,10 @@ private:
             }
         }
 
-        // Applica spread (voicing drop-2 o wide)
         const int spread = spreadParam.load();
-        if (spread == 1) // Drop-2: la 2a voce dall'alto scende di un'ottava
-        {
+        if (spread == 1)
             newVoices[2] -= 12;
-        }
-        else if (spread == 2) // Wide: basso giù di un'ottava, soprano su di un'ottava
+        else if (spread == 2)
         {
             newVoices[0] -= 12;
             newVoices[3] += 12;
@@ -272,13 +456,15 @@ private:
             const int clamped = juce::jlimit(24, 108, currentVoices[static_cast<size_t>(v)]);
             currentVoices[static_cast<size_t>(v)] = clamped;
             atomicVoices[static_cast<size_t>(v)].store(clamped, std::memory_order_release);
-            voiceEnvs[v] = 0.85f; // retrigger fluido
+            voiceEnvs[v] = 0.85f;
         }
         chordTriggered.store(true, std::memory_order_release);
     }
 
     double sampleRate = 48000.0;
     double phase = 0.0;
+    double grooveSubPhase = 0.0;
+    int lastGrooveTick = -1;
     int chordIndex = 0;
 
     std::array<int, 4> currentVoices;
@@ -289,12 +475,20 @@ private:
 
     std::atomic<float> volParam { 1.0f };
     std::atomic<float> bpmParam { 120.0f };
-    std::atomic<float> motionParam { 0.90f }; // 90% parsimonia massima di default
-    std::atomic<int>   typeParam { 1 };       // Neo-Soul di default
-    std::atomic<int>   spreadParam { 0 };     // Close voicing di default
+    std::atomic<float> motionParam { 0.90f };
+    std::atomic<int>   typeParam { 1 };
+    std::atomic<int>   rhythmModeParam { 0 };
+    std::atomic<int>   spreadParam { 0 };
     std::atomic<float> toneParam { 0.45f };
+    std::atomic<int>   chordIndexAtomic { 0 };
+    std::atomic<int>   activeChordRoot { 0 };
+    std::atomic<int>   activeChordType { 4 };
+    std::atomic<bool>  useCustomProg { false };
+    std::array<std::atomic<int>, 4> customRoots {};
+    std::array<std::atomic<int>, 4> customTypes {};
     std::array<std::atomic<int>, 4> atomicVoices {};
     std::atomic<bool> chordTriggered { false };
+    std::atomic<bool> transportRunning { true };
 };
 
 } // namespace mimo::dsp

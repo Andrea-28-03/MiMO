@@ -1,0 +1,12 @@
+{
+  "schema_version": "4.0",
+  "width": 330,
+  "height": 296,
+  "grid_step": 8,
+  "widgets": [
+    { "kind": "dropdown", "key": "mode", "x": 16, "y": 40, "w": 298, "h": 24 },
+    { "kind": "waveform", "key": "capture_wave", "x": 16, "y": 120, "w": 298, "h": 40 },
+    { "kind": "knob", "key": "quantize", "x": 16, "y": 168, "w": 72, "h": 26 },
+    { "kind": "knob", "key": "bpm", "x": 242, "y": 168, "w": 72, "h": 26 }
+  ]
+}

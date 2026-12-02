@@ -4,6 +4,149 @@
 namespace mimo::audio
 {
 
+namespace
+{
+struct TimelineMidiDispatchCtx
+{
+    std::vector<std::shared_ptr<AudioEngine::GraphNode>>* nodes = nullptr;
+    const std::vector<NodeAudioRoute>* routes = nullptr;
+};
+
+bool matchesNodeOrHandAlias(const juce::String& a, const juce::String& b) noexcept
+{
+    return a == b ||
+           (a == "hw-eye" && b == "hw-webcam") ||
+           (a == "hw-webcam" && b == "hw-eye");
+}
+
+void dispatchTimelineMidiNote(void* ctx, const char* nodeId, const char* fallbackInstId, int pitch, float vel, bool isNoteOn) noexcept
+{
+    auto* dctx = static_cast<TimelineMidiDispatchCtx*>(ctx);
+    if (dctx == nullptr || dctx->nodes == nullptr || nodeId == nullptr || nodeId[0] == '\0')
+        return;
+
+    const juce::String srcId = juce::String::fromUTF8(nodeId);
+    AudioEngine::GraphNode* directNode = nullptr;
+    for (auto& node : *dctx->nodes)
+    {
+        if (matchesNodeOrHandAlias(node->id, srcId))
+        {
+            directNode = node.get();
+            break;
+        }
+    }
+
+    if (directNode != nullptr && directNode->processor != nullptr && directNode->isInstrument)
+    {
+        if (isNoteOn)
+        {
+            directNode->timelineTriggered = true;
+            directNode->processor->triggerMidiNote(pitch, vel);
+        }
+        else
+        {
+            directNode->processor->releaseMidiNote(pitch);
+        }
+        return;
+    }
+
+    bool dispatchedAny = false;
+    auto triggerInstNode = [&](const juce::String& instId)
+    {
+        for (auto& target : *dctx->nodes)
+        {
+            if (target->id != instId || !target->isInstrument || target->processor == nullptr)
+                continue;
+            if (isNoteOn)
+            {
+                target->timelineTriggered = true;
+                target->processor->triggerMidiNote(pitch, vel);
+            }
+            else
+            {
+                target->processor->releaseMidiNote(pitch);
+            }
+            dispatchedAny = true;
+            break;
+        }
+    };
+
+    if (dctx->routes != nullptr)
+    {
+        std::array<AudioEngine::GraphNode*, 16> dispatched {};
+        size_t numDispatched = 0;
+
+        auto triggerInstNodeUnique = [&](const juce::String& instId)
+        {
+            for (auto& target : *dctx->nodes)
+            {
+                if (target->id != instId || !target->isInstrument || target->processor == nullptr)
+                    continue;
+                bool dup = false;
+                for (size_t i = 0; i < numDispatched; ++i)
+                    if (dispatched[i] == target.get()) { dup = true; break; }
+                if (dup) break;
+                if (numDispatched < dispatched.size())
+                    dispatched[numDispatched++] = target.get();
+                if (isNoteOn)
+                {
+                    target->timelineTriggered = true;
+                    target->processor->triggerMidiNote(pitch, vel);
+                }
+                else
+                {
+                    target->processor->releaseMidiNote(pitch);
+                }
+                dispatchedAny = true;
+                break;
+            }
+        };
+
+        for (const auto& r : *dctx->routes)
+        {
+            if (r.isModulation)
+                continue;
+            const bool fwd = matchesNodeOrHandAlias(r.sourceNodeId, srcId) &&
+                             (r.targetPinId == "inst:in" || r.sourcePinId == "inst:dx" ||
+                              r.sourcePinId == "inst:sx" || r.sourcePinId == "inst:out" ||
+                              r.sourcePinId == "midi:out" || r.sourcePinId.startsWith("trigger:") ||
+                              r.targetPinId.startsWith("trigger:") || r.targetPinId == "midi:in" ||
+                              r.targetPinId == "note:in");
+            const bool rev = matchesNodeOrHandAlias(r.targetNodeId, srcId) && r.sourcePinId == "inst:out";
+            if (!fwd && !rev)
+                continue;
+
+            const juce::String candId = fwd ? r.targetNodeId : r.sourceNodeId;
+            triggerInstNodeUnique(candId);
+
+            // Se passa da un FX o da rockpi, instrada allo strumento a valle/monte
+            for (const auto& mid : *dctx->nodes)
+            {
+                if (mid->id == candId && (mid->isEffect || mid->id == "rockpi"))
+                {
+                    for (const auto& r2 : *dctx->routes)
+                    {
+                        if (r2.isModulation) continue;
+                        if (r2.sourceNodeId == mid->id) triggerInstNodeUnique(r2.targetNodeId);
+                        if (r2.targetNodeId == mid->id && r2.sourcePinId == "inst:out") triggerInstNodeUnique(r2.sourceNodeId);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    if (!dispatchedAny && fallbackInstId != nullptr && fallbackInstId[0] != '\0')
+        triggerInstNode(juce::String::fromUTF8(fallbackInstId));
+
+    if (!dispatchedAny && directNode != nullptr && directNode->processor != nullptr)
+    {
+        if (isNoteOn) directNode->processor->triggerMidiNote(pitch, vel);
+        else          directNode->processor->releaseMidiNote(pitch);
+    }
+}
+} // namespace
+
 void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
 {
     if (device != nullptr)
@@ -45,21 +188,6 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     if (cueR != nullptr) juce::FloatVectorOperations::clear(cueR, numSamples);
 
     const int safeSamples = std::min(numSamples, 2048);
-
-    // V4.8.2/V4.8.3: Alimenta buffer circolare Cattura Retrospettiva 30s (Audio Input)
-    if (!retroAudioL.empty())
-    {
-        const float* in0 = (inputChannelData != nullptr && numInputChannels > 0) ? inputChannelData[0] : nullptr;
-        const float* in1 = (inputChannelData != nullptr && numInputChannels > 1) ? inputChannelData[1] : in0;
-        int wr = retroAudioWriteIdx.load(std::memory_order_relaxed);
-        for (int i = 0; i < safeSamples; ++i)
-        {
-            retroAudioL[static_cast<size_t>(wr)] = (in0 != nullptr) ? in0[i] : 0.0f;
-            retroAudioR[static_cast<size_t>(wr)] = (in1 != nullptr) ? in1[i] : 0.0f;
-            wr = (wr + 1) % kRetroAudioMaxSamples;
-        }
-        retroAudioWriteIdx.store(wr, std::memory_order_release);
-    }
     totalSamplesProcessed.fetch_add(static_cast<uint64_t>(safeSamples), std::memory_order_relaxed);
 
     if (panicPending.exchange(false, std::memory_order_acq_rel))
@@ -70,9 +198,12 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         }
         transport.notifyPanicTriggered();
         const std::lock_guard<std::mutex> lock(graphMutex);
+        TimelineMidiDispatchCtx midiDispatchCtx { &graphNodes, &activeRoutes };
+        timelinePlaybackEngine.releaseAllActiveNotes(dispatchTimelineMidiNote, &midiDispatchCtx);
         for (auto& node : graphNodes)
         {
             releasePreviousMidiNotes(*node);
+            node->timelineTriggered = false;
             if (node->processor != nullptr)
             {
                 node->processor->allNotesOffPanic();
@@ -101,16 +232,90 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
 
     const std::lock_guard<std::mutex> lock(graphMutex);
 
+    const bool globalRecActive = transport.isRecording();
+    const bool inTimelineTab = timelineTabActive.load(std::memory_order_acquire);
+    const bool studioGhostNow = studioGhostActive.load(std::memory_order_acquire);
+    const bool isolateCanvasInTimeline = inTimelineTab && !globalRecActive;
+
+    if (studioSilencePending.exchange(false, std::memory_order_acq_rel))
+    {
+        micRingReadIndex = micRingWriteIndex.load(std::memory_order_acquire);
+        for (auto& node : graphNodes)
+        {
+            releasePreviousMidiNotes(*node);
+            node->timelineTriggered = false;
+            if (node->processor != nullptr)
+            {
+                node->processor->noteOff();
+                if (auto* th = dynamic_cast<dsp::Theremin3DVoice*>(node->processor.get()))
+                    th->setHand3D(0.5f, 0.5f, 0.5f, false);
+            }
+            node->heldMidiNotes.store(0, std::memory_order_release);
+            node->realtimePeak.store(0.0f);
+        }
+    }
+
+    // Drain lock-free micRingBuffer into VocalSketchBuddyNode & VocalAudioTrackNode (bloccato quando Canvas e isolato in Timeline)
+    if (!isolateCanvasInTimeline)
+    {
+        const int wr = micRingWriteIndex.load(std::memory_order_acquire);
+        int avail = wr - micRingReadIndex;
+        if (avail > micRingBufferSize)
+        {
+            micRingReadIndex = wr - micRingBufferSize;
+            avail = micRingBufferSize;
+        }
+        if (avail > 0)
+        {
+            const double micSr = lastMicSampleRate.load(std::memory_order_acquire);
+            std::array<float, 2048> micChunk {};
+            while (micRingReadIndex < wr)
+            {
+                const int chunk = std::min(static_cast<int>(micChunk.size()), wr - micRingReadIndex);
+                for (int i = 0; i < chunk; ++i)
+                    micChunk[static_cast<size_t>(i)] = micRingBuffer[static_cast<size_t>((micRingReadIndex + i) % micRingBufferSize)];
+                micRingReadIndex += chunk;
+                if ((inputChannelData == nullptr || numInputChannels <= 0) && timelineRecorder.isRecordingPhysicalMic())
+                    timelineRecorder.pushAudioBlock(micChunk.data(), micChunk.data(), chunk, micSr);
+                for (const auto& n : graphNodes)
+                {
+                    if (auto* vs = dynamic_cast<dsp::VocalSketchBuddyNode*>(n->processor.get()))
+                        vs->pushMicBlock(micChunk.data(), chunk, micSr);
+                    else if (auto* vt = dynamic_cast<dsp::VocalAudioTrackNode*>(n->processor.get()))
+                        vt->feedAudioInput(micChunk.data(), micChunk.data(), chunk);
+                }
+            }
+        }
+    }
+    else
+    {
+        micRingReadIndex = micRingWriteIndex.load(std::memory_order_acquire);
+    }
+
+    const double blockBeatStart = transport.consumePendingSeekBeforeBlock();
+    const double blockBpm = static_cast<double>(transport.getBpm());
+    const bool transportIsPlaying = transport.isPlaying();
+
     {
         const bool playDirty = transport.pullPlayStateDirty();
         const bool rewDirty  = transport.pullRewindRequested();
         const bool bpmDirty  = transport.pullBpmOrKeyDirty();
+        const bool seekDirty = transport.pullSeekDirty();
         if (playDirty || rewDirty || bpmDirty)
             applyAmbientSyncLocked(playDirty, rewDirty, bpmDirty);
+
+        const bool shouldAlignPhase = seekDirty
+                                   || (playDirty && transportIsPlaying)
+                                   || (studioGhostNow && !prevStudioGhostActive)
+                                   || (!inTimelineTab && prevInTimelineTab && (studioGhostNow || transportIsPlaying));
+        if (shouldAlignPhase && !isolateCanvasInTimeline)
+            syncAllSequencersToBeatLocked(blockBeatStart, static_cast<float>(blockBpm), studioGhostNow);
     }
 
     for (const auto& ev : triggersToProcess)
     {
+        if (isolateCanvasInTimeline && !ev.fromTimeline)
+            continue;
         if (ev.targetNodeId.startsWithIgnoreCase("vis-") && !ev.isNoteOff)
         {
             mimo::visual::VisualLightEngine::instance().pushNodeTrigger(ev.targetNodeId, ev.velocity);
@@ -120,6 +325,8 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         {
             if (node->id == ev.targetNodeId && node->processor != nullptr)
             {
+                if (ev.fromTimeline && !ev.isNoteOff)
+                    node->timelineTriggered = true;
                 if (ev.midiNote >= 0)
                 {
                     if (ev.isNoteOff) node->processor->releaseMidiNote(ev.midiNote);
@@ -136,21 +343,62 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
 
     // 2. Rendering degli Strumenti
     const int curBarForRec = transport.getSnapshot().currentBar;
-    const bool globalRecActive = transport.isRecording();
+    const bool allowTimelinePlay = inTimelineTab || studioGhostNow;
+    const bool timelinePlaybackActive = transportIsPlaying && allowTimelinePlay;
+    const bool suppressLiveSequencers = isolateCanvasInTimeline;
+    const double blockBeatsLen = ((blockBpm / 60.0) / std::max(8000.0, currentSampleRate)) * static_cast<double>(safeSamples);
+
     const float* recInL = (inputChannelData != nullptr && numInputChannels > 0) ? inputChannelData[0] : nullptr;
     const float* recInR = (inputChannelData != nullptr && numInputChannels > 1) ? inputChannelData[1] : recInL;
+    if (recInL != nullptr && timelineRecorder.isRecordingPhysicalMic())
+        timelineRecorder.pushAudioBlock(recInL, recInR, safeSamples, currentSampleRate);
+
+    // Trigger note MIDI della Timeline sullo stesso blocco prima del rendering DSP (solo in TIMELINE o con Ghost attivo)
+    TimelineMidiDispatchCtx midiDispatchCtx { &graphNodes, &activeRoutes };
+    const auto trLoopSnap = transport.getSnapshot();
+    const double loopWrapStartBeat = static_cast<double>(std::max(0, trLoopSnap.loopStartBar - 1) * std::max(1, trLoopSnap.timeSigNum));
+    const bool didWrap = prevBlockLoopWrapped;
+    prevBlockLoopWrapped = false;
+    timelinePlaybackEngine.processMidiWindow(blockBeatStart, blockBeatStart + blockBeatsLen,
+                                             timelinePlaybackActive, didWrap, loopWrapStartBeat,
+                                             dispatchTimelineMidiNote, &midiDispatchCtx);
+
+    constexpr size_t kMaxTrackedNodes = 512;
+    std::array<bool, kMaxTrackedNodes> instSummedIntoHw {};
+    std::array<bool, mimo::audio::TimelinePlaybackEngine::kMaxTrackedAudioClips> timelineAudioConsumed {};
+    auto hasOutgoingAudioRoute = [&](const juce::String& nid) noexcept -> bool
+    {
+        for (const auto& r : activeRoutes)
+            if (r.sourceNodeId == nid && isAudioCableRoute(r))
+                return true;
+        return false;
+    };
+
     for (auto& node : graphNodes)
     {
         if (node->isInstrument && node->processor != nullptr)
         {
+            node->processor->setSequencerClockSuppressed(suppressLiveSequencers);
+            juce::FloatVectorOperations::clear(node->bufferL.data(), safeSamples);
+            juce::FloatVectorOperations::clear(node->bufferR.data(), safeSamples);
+
+            if (isolateCanvasInTimeline && !node->isTimelineTrackMember && !node->timelineTriggered)
+            {
+                node->realtimePeak.store(0.0f);
+                continue;
+            }
+
             if (auto* vt = dynamic_cast<dsp::VocalAudioTrackNode*>(node->processor.get()))
             {
                 vt->setGlobalRecording(globalRecActive, curBarForRec);
-                vt->feedAudioInput(recInL, recInR, safeSamples);
+                if (!isolateCanvasInTimeline && recInL != nullptr)
+                    vt->feedAudioInput(recInL, recInR, safeSamples);
             }
-            juce::FloatVectorOperations::clear(node->bufferL.data(), safeSamples);
-            juce::FloatVectorOperations::clear(node->bufferR.data(), safeSamples);
             node->processor->processNode(node->bufferL.data(), node->bufferR.data(), safeSamples, false);
+            if (hasOutgoingAudioRoute(node->id))
+                timelinePlaybackEngine.processAudioForNode(node->id.toRawUTF8(), node->bufferL.data(), node->bufferR.data(),
+                                                           safeSamples, currentSampleRate, blockBpm, blockBeatStart,
+                                                           timelinePlaybackActive, timelineAudioConsumed.data(), timelineAudioConsumed.size());
             if (node->subGraphDsp != nullptr && node->subGraphDsp->hasActiveBlocks() && !node->isBypassed.load())
                 node->subGraphDsp->processBlock(node->bufferL.data(), node->bufferR.data(), safeSamples);
             node->realtimePeak.store(node->processor->getPeakLevel());
@@ -162,6 +410,16 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     {
         if (!node->isUtility || node->processor == nullptr)
             continue;
+
+        node->processor->setSequencerClockSuppressed(suppressLiveSequencers);
+        if (suppressLiveSequencers)
+        {
+            juce::FloatVectorOperations::clear(node->bufferL.data(), safeSamples);
+            juce::FloatVectorOperations::clear(node->bufferR.data(), safeSamples);
+            node->realtimePeak.store(0.0f);
+            releasePreviousMidiNotes(*node);
+            continue;
+        }
 
         if (auto* clkM = dynamic_cast<dsp::ClockedMasterNode*>(node->processor.get()))
         {
@@ -211,6 +469,14 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
             juce::FloatVectorOperations::clear(node->bufferL.data(), safeSamples);
             juce::FloatVectorOperations::clear(node->bufferR.data(), safeSamples);
 
+            node->processor->setSequencerClockSuppressed(suppressLiveSequencers);
+            if (suppressLiveSequencers)
+            {
+                node->realtimePeak.store(0.0f);
+                releasePreviousMidiNotes(*node);
+                continue;
+            }
+
             for (const auto& r : activeRoutes)
             {
                 if (r.targetNodeId == node->id && isAudioCableRoute(r))
@@ -228,6 +494,14 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
 
             node->processor->processNode(node->bufferL.data(), node->bufferR.data(), safeSamples, true);
             node->realtimePeak.store(node->processor->getPeakLevel());
+
+            const bool recOwnMidi = globalRecActive && transportIsPlaying && hasOutgoingAudioRoute(node->id);
+            auto recordOwnMidiHit = [&](int pitch, float vel) noexcept
+            {
+                if (!recOwnMidi) return;
+                timelineRecorder.pushMidiEventAudioThread(node->id.toRawUTF8(), pitch, vel, true, blockBeatStart);
+                timelineRecorder.pushMidiEventAudioThread(node->id.toRawUTF8(), pitch, 0.0f, false, blockBeatStart + 0.25);
+            };
 
             if (auto* harm = dynamic_cast<dsp::HarmonicDirectorNode*>(node->processor.get()))
             {
@@ -258,6 +532,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                     const float pitchCv = seq->getModulationValue("mod:out");
                     sendMidiNotesToTargets(*node, &midiNote, 1, 0.90f);
                     dispatchTriggerPin(node->id, "trigger:out", 0, 0.90f, pitchCv);
+                    recordOwnMidiHit(midiNote, 0.90f);
                 }
                 else if (!seq->isGateActive() && node->lastSentMidiCount > 0)
                 {
@@ -272,6 +547,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                     const float pitchCv = arp->getModulationValue("mod:out");
                     sendMidiNotesToTargets(*node, &midiNote, 1, 0.88f);
                     dispatchTriggerPin(node->id, "trigger:out", 0, 0.88f, pitchCv);
+                    recordOwnMidiHit(midiNote, 0.88f);
                 }
             }
             else if (auto* chd = dynamic_cast<dsp::ChordGeneratorNode*>(node->processor.get()))
@@ -283,6 +559,8 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                     const float pitchCv = chd->getModulationValue("mod:out");
                     sendMidiNotesToTargets(*node, chordNotes, 4, 0.85f);
                     dispatchTriggerPin(node->id, "trigger:out", 0, 0.85f, pitchCv);
+                    for (int k = 0; k < 4; ++k)
+                        if (chordNotes[k] > 0) recordOwnMidiHit(chordNotes[k], 0.85f);
                 }
             }
             else if (auto* scl = dynamic_cast<dsp::ScaleLock*>(node->processor.get()))
@@ -357,11 +635,15 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
             {
                 static const char* trkPins[] = { "trigger:kick", "trigger:snare", "trigger:clap", "trigger:hat" };
                 static const int trkVoices[] = { 0, 1, 4, 2 };
+                static const int trkMidiPitches[] = { 36, 38, 39, 42 };
                 for (int t = 0; t < 4; ++t)
                 {
                     float trkVel = 0.92f;
                     if (ds->pullTrackTriggerVel(t, trkVel))
+                    {
                         dispatchTriggerPin(node->id, trkPins[t], trkVoices[t], trkVel);
+                        recordOwnMidiHit(trkMidiPitches[t], trkVel);
+                    }
                 }
             }
             else if (auto* euc = dynamic_cast<dsp::EuclideanTriggerNode*>(node->processor.get()))
@@ -378,6 +660,12 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                         dispatchTriggerPin(node->id, "trigger:" + juce::String(o + 1), 0, ov);
                 }
             }
+            else if (auto* tb = dynamic_cast<dsp::TriggerButtonNode*>(node->processor.get()))
+            {
+                float tv = 1.0f;
+                if (tb->pullTrigger(tv))
+                    dispatchTriggerPin(node->id, "trigger:out", 0, tv);
+            }
             else if (auto* pr = dynamic_cast<dsp::PianoRollNode*>(node->processor.get()))
             {
                 int polyNotes[dsp::PianoRollNode::kMaxPolyOut] {};
@@ -388,6 +676,8 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                     const float pitchCv = pr->getCurrentPitchCv();
                     sendMidiNotesToTargets(*node, polyNotes, polyCount, polyVels[0]);
                     dispatchTriggerPin(node->id, "trigger:out", 0, polyVels[0], pitchCv);
+                    for (int k = 0; k < polyCount; ++k)
+                        recordOwnMidiHit(polyNotes[k], polyVels[k]);
                 }
                 else if (!pr->isGateActive() && node->lastSentMidiCount > 0)
                 {
@@ -396,9 +686,9 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
             }
             else if (auto* grids = dynamic_cast<dsp::GridsDrummerNode*>(node->processor.get()))
             {
-                if (grids->pullKickTrigger())  dispatchTriggerPin(node->id, "trigger:bd", 0, 0.95f);
-                if (grids->pullSnareTrigger()) dispatchTriggerPin(node->id, "trigger:sd", 1, 0.92f);
-                if (grids->pullHatTrigger())   dispatchTriggerPin(node->id, "trigger:hh", 2, 0.85f);
+                if (grids->pullKickTrigger())  { dispatchTriggerPin(node->id, "trigger:bd", 0, 0.95f); recordOwnMidiHit(36, 0.95f); }
+                if (grids->pullSnareTrigger()) { dispatchTriggerPin(node->id, "trigger:sd", 1, 0.92f); recordOwnMidiHit(38, 0.92f); }
+                if (grids->pullHatTrigger())   { dispatchTriggerPin(node->id, "trigger:hh", 2, 0.85f); recordOwnMidiHit(42, 0.85f); }
             }
             else if (auto* marbles = dynamic_cast<dsp::MarblesMelodyNode*>(node->processor.get()))
             {
@@ -408,6 +698,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                     const float pitchCv = marbles->getPitchCV();
                     sendMidiNotesToTargets(*node, &midiNote, 1, 0.90f);
                     dispatchTriggerPin(node->id, "trigger:out", 0, 0.90f, pitchCv);
+                    recordOwnMidiHit(midiNote, 0.90f);
                 }
                 else if (!marbles->isGateActive() && node->lastSentMidiCount > 0)
                 {
@@ -422,6 +713,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                     const float pitchCv = stochas->getPitchCV();
                     sendMidiNotesToTargets(*node, &midiNote, 1, 0.90f);
                     dispatchTriggerPin(node->id, "trigger:out", 0, 0.90f, pitchCv);
+                    recordOwnMidiHit(midiNote, 0.90f);
                 }
                 else if (!stochas->isGateActive() && node->lastSentMidiCount > 0)
                 {
@@ -436,14 +728,22 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                     parsi->getChordMidiNotes(chordNotes);
                     sendMidiNotesToTargets(*node, chordNotes, 4, 0.85f);
                     dispatchTriggerPin(node->id, "trigger:out", 0, 0.85f);
+                    propagateChordSyncLocked(node->id, parsi->getActiveChordRoot(), parsi->getActiveChordType());
+                    for (int k = 0; k < 4; ++k)
+                        if (chordNotes[k] > 0) recordOwnMidiHit(chordNotes[k], 0.85f);
                 }
             }
             else if (auto* vs = dynamic_cast<dsp::VocalSketchBuddyNode*>(node->processor.get()))
             {
-                if (inputChannelData != nullptr && numInputChannels > 0 && inputChannelData[0] != nullptr)
-                    vs->pushMicBlock(inputChannelData[0], safeSamples);
+                juce::FloatVectorOperations::clear(node->bufferL.data(), safeSamples);
+                juce::FloatVectorOperations::clear(node->bufferR.data(), safeSamples);
+                vs->processBlock(node->bufferL.data(), node->bufferR.data(), safeSamples);
 
-                vs->processBlock(nullptr, nullptr, safeSamples);
+                if (vs->isPlayingRecording())
+                {
+                    if (outL != nullptr) juce::FloatVectorOperations::add(outL, node->bufferL.data(), safeSamples);
+                    if (outR != nullptr) juce::FloatVectorOperations::add(outR, node->bufferR.data(), safeSamples);
+                }
 
                 int midiNote = -1;
                 float vel = 0.0f;
@@ -488,7 +788,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         juce::FloatVectorOperations::clear(hw->bufferR.data(), safeSamples);
         if (hw->isBypassed.load()) continue;
 
-        if (hw->id == "hw-mic" || hw->id == "mic")
+        if (!isolateCanvasInTimeline && (hw->id == "hw-mic" || hw->id == "mic"))
         {
             int wr = micRingWriteIndex.load(std::memory_order_acquire);
             int rd = micRingReadIndex.load(std::memory_order_relaxed);
@@ -505,6 +805,8 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
             micRingReadIndex.store(rd, std::memory_order_release);
         }
 
+        if (!isolateCanvasInTimeline)
+        {
         if (auto* trkSeq = dynamic_cast<dsp::StepSequencerNode*>(hw->processor.get()))
         {
             trkSeq->processBlock(nullptr, nullptr, safeSamples);
@@ -528,15 +830,22 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                 }
             }
         }
+        } // end if (!isolateCanvasInTimeline) StepSequencerNode
 
-        for (auto& inst : graphNodes)
+        for (size_t instIdx = 0; instIdx < graphNodes.size(); ++instIdx)
         {
+            auto& inst = graphNodes[instIdx];
             if (!inst->isInstrument) continue;
+            const bool instHasOwnAudioOut = hasOutgoingAudioRoute(inst->id);
             bool isDirect = false;
             for (const auto& r : activeRoutes)
             {
-                if ((r.sourceNodeId == hw->id && r.targetNodeId == inst->id && (r.targetPinId == "inst:in" || r.sourcePinId == "inst:out" || r.sourcePinId == "inst:dx" || r.sourcePinId == "inst:sx")) ||
-                    (r.sourceNodeId == inst->id && r.targetNodeId == hw->id && r.sourcePinId == "inst:out"))
+                const bool linkPin = (r.targetPinId == "inst:in" || r.sourcePinId == "inst:out" ||
+                                      r.sourcePinId == "inst:dx" || r.sourcePinId == "inst:sx");
+                const bool midiFallbackPin = !instHasOwnAudioOut &&
+                                             (r.targetPinId == "midi:in" || r.targetPinId == "note:in" || r.targetPinId.startsWith("trigger:"));
+                if ((matchesNodeOrHandAlias(r.sourceNodeId, hw->id) && r.targetNodeId == inst->id && (linkPin || midiFallbackPin)) ||
+                    (r.sourceNodeId == inst->id && matchesNodeOrHandAlias(r.targetNodeId, hw->id) && r.sourcePinId == "inst:out"))
                 {
                     isDirect = true;
                     break;
@@ -547,6 +856,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
             {
                 juce::FloatVectorOperations::add(hw->bufferL.data(), inst->bufferL.data(), safeSamples);
                 juce::FloatVectorOperations::add(hw->bufferR.data(), inst->bufferR.data(), safeSamples);
+                if (instIdx < kMaxTrackedNodes) instSummedIntoHw[instIdx] = true;
                 continue;
             }
 
@@ -557,8 +867,8 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                 for (const auto& r : activeRoutes)
                 {
                     if (!isAudioCableRoute(r)) continue;
-                    if ((r.sourceNodeId == hw->id && r.targetNodeId == fx->id) ||
-                        (r.sourceNodeId == fx->id && r.targetNodeId == hw->id)) toHw = true;
+                    if ((matchesNodeOrHandAlias(r.sourceNodeId, hw->id) && r.targetNodeId == fx->id) ||
+                        (r.sourceNodeId == fx->id && matchesNodeOrHandAlias(r.targetNodeId, hw->id))) toHw = true;
                     if ((r.sourceNodeId == fx->id && r.targetNodeId == inst->id) ||
                         (r.sourceNodeId == inst->id && r.targetNodeId == fx->id)) toInst = true;
                 }
@@ -573,6 +883,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                     fx->realtimePeak.store(fx->processor->getPeakLevel());
                     juce::FloatVectorOperations::add(hw->bufferL.data(), fx->bufferL.data(), safeSamples);
                     juce::FloatVectorOperations::add(hw->bufferR.data(), fx->bufferR.data(), safeSamples);
+                    if (instIdx < kMaxTrackedNodes) instSummedIntoHw[instIdx] = true;
                     break;
                 }
             }
@@ -671,6 +982,10 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                 hw->realtimePeak.store(hw->processor->getPeakLevel());
             }
         }
+        if (hasOutgoingAudioRoute(hw->id))
+            timelinePlaybackEngine.processAudioForNode(hw->id.toRawUTF8(), hw->bufferL.data(), hw->bufferR.data(),
+                                                       safeSamples, currentSampleRate, blockBpm, blockBeatStart,
+                                                       timelinePlaybackActive, timelineAudioConsumed.data(), timelineAudioConsumed.size());
     }
 
     // 2d. Routing Audio Selettivo per Blocco su Phrase-Seq Song Director
@@ -864,6 +1179,23 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     runEffectTopoPhase(true, true, false);
     runEffectTopoPhase(true, true, true);
 
+    // M1: Tap audio lock-free diretto dal nodo/FX/SongMixer selezionato
+    if (timelineRecorder.isAudioWriteActive() && !timelineRecorder.isRecordingPhysicalMic())
+    {
+        const char* tapId = timelineRecorder.getAudioTapNodeId();
+        if (tapId != nullptr && tapId[0] != '\0')
+        {
+            for (auto& gn : graphNodes)
+            {
+                if (gn->id == tapId)
+                {
+                    timelineRecorder.pushAudioBlock(gn->bufferL.data(), gn->bufferR.data(), safeSamples, currentSampleRate);
+                    break;
+                }
+            }
+        }
+    }
+
     // 4. Somma al Master Bus (P.1)
     bool hasMasterNode = false;
     for (const auto& node : graphNodes)
@@ -943,6 +1275,21 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         }
     }
 
+    // Fallback per strumenti triggered dalla Timeline privi di cavo audio:out e non assorbiti da moduli Hardware
+    for (size_t i = 0; i < graphNodes.size(); ++i)
+    {
+        auto& node = graphNodes[i];
+        if (!node->isInstrument || !node->timelineTriggered)
+            continue;
+        if (i < kMaxTrackedNodes && instSummedIntoHw[i])
+            continue;
+        if (!hasOutgoingAudioRoute(node->id))
+        {
+            if (outL != nullptr) juce::FloatVectorOperations::add(outL, node->bufferL.data(), safeSamples);
+            if (outR != nullptr) juce::FloatVectorOperations::add(outR, node->bufferR.data(), safeSamples);
+        }
+    }
+
     // 4b. Trasporto Globale, Loop A-B, Metronomo/Count-in & Cue 3-4 + Audition (V4.7.1 / V4.7.4)
     const bool useSeparateCue = cueOutputEnabled.load(std::memory_order_acquire) && (cueL != nullptr && cueR != nullptr);
     float* metL = useSeparateCue ? cueL : outL;
@@ -951,7 +1298,14 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     bool transportLoopWrapped = false;
     transport.processBlock(metL, metR, safeSamples, currentSampleRate, transportLoopWrapped);
     if (transportLoopWrapped)
+    {
+        prevBlockLoopWrapped = true;
         applyAmbientSyncLocked(true, true, false);
+        if (!isolateCanvasInTimeline)
+            syncAllSequencersToBeatLocked(transport.getContinuousBeatPos(), static_cast<float>(blockBpm), studioGhostNow);
+    }
+    prevStudioGhostActive = studioGhostNow;
+    prevInTimelineTab = inTimelineTab;
 
     // Audition Rapido lock-free (su Cue 3-4 se attivo, altrimenti Main 1-2)
     int audRem = auditionSamplesRemaining.load(std::memory_order_acquire);
@@ -973,6 +1327,11 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         }
         auditionSamplesRemaining.store(std::max(0, audRem - nAud), std::memory_order_release);
     }
+
+    // 4c. Mix Clip Audio Timeline non cablate su nodi Studio (lock-free, senza doppioni)
+    timelinePlaybackEngine.processUnboundAudioBlock(outL, outR, safeSamples, currentSampleRate,
+                                                    blockBpm, blockBeatStart, timelinePlaybackActive,
+                                                    timelineAudioConsumed.data(), timelineAudioConsumed.size());
 
     // 5. Guadagno Master & Soft Limiter Anti-Clipping Tanh (Udo Zölzer)
     const float mg = masterGain.load();

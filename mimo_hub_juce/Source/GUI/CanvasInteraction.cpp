@@ -1,5 +1,6 @@
 #include "CanvasInteraction.h"
 #include "AutoModuleRenderer.h"
+#include "TrackCardGroupUi.h"
 #include "RhythmSeqModuleUi.h"
 #include "CanvasContextMenu.h"
 #include "CanvasStage14Modules.h"
@@ -59,9 +60,15 @@ void CanvasInteraction::handleMouseMove(MainComponent& comp, const juce::MouseEv
         return;
     }
 
+    // 3b. Hover su Track Card collassata, bordi 8-way e header Pill di Gruppo
+    if (TrackCardGroupUi::handleMouseMoveChrome(comp, worldPt))
+        return;
+
     // 4. Hover su una card di nodo (o bordo destro ridimensionabile di Phrase-Seq)
     for (const auto& n : comp.nodes)
     {
+        if (TrackCardGroupUi::isNodeHiddenByCollapsedGroup(comp, n.id))
+            continue;
         const auto box = juce::Rectangle<float>(n.pos.x, n.pos.y, n.size.x, n.size.y);
         if (CanvasStage14Modules::isPhraseDirectorId(n.id))
         {
@@ -79,6 +86,10 @@ void CanvasInteraction::handleMouseMove(MainComponent& comp, const juce::MouseEv
         }
     }
 
+    // 4b. Hover sullo sfondo vuoto di un gruppo espanso
+    if (TrackCardGroupUi::handleMouseMoveBody(comp, worldPt))
+        return;
+
     // 5. Spazio vuoto del Canvas: cursore a manina di navigazione (Task 1.6)
     comp.setMouseCursor(juce::MouseCursor::DraggingHandCursor);
 }
@@ -88,6 +99,7 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
     const auto pt = e.position;
     const auto worldPt = comp.screenToWorld(pt);
     comp.panVelocity = { 0.0f, 0.0f };
+    TrackCardGroupUi::commitGroupRenameIfActive(comp, worldPt);
 
     // Tasto centrale del mouse (Middle Button) o Barra Spaziatrice -> Pan immediato ovunque!
     if (e.mods.isMiddleButtonDown() || juce::KeyPress::isKeyCurrentlyDown(juce::KeyPress::spaceKey))
@@ -581,6 +593,8 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
     const auto allPins = comp.collectAllPins();
     for (const auto& pin : allPins)
     {
+        if (TrackCardGroupUi::isNodeHiddenByCollapsedGroup(comp, pin.nodeId))
+            continue;
         const float snapDist = (pin.shapeType == MiMOLookAndFeel::PinShapeType::TriggerDiamond) ? 14.0f : 12.0f;
         if (worldPt.getDistanceFrom(pin.worldPos) <= snapDist)
         {
@@ -673,16 +687,14 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
         }
     }
 
-    // 4. Click su un cavo (seleziona o elimina)
+    // 4. Click su un cavo o Bus Wireless (seleziona o menu contestuale)
     const auto nearCableId = comp.findAudioCableNear(worldPt, 16.0f);
     if (nearCableId.isNotEmpty())
     {
         if (e.mods.isRightButtonDown())
         {
-            comp.cables.erase(std::remove_if(comp.cables.begin(), comp.cables.end(),
-                [&](const CanvasCable& c) { return c.id == nearCableId; }), comp.cables.end());
-            if (comp.selectedCableId == nearCableId) comp.selectedCableId.clear();
-            comp.syncAudioRoutes(); comp.repaint(); return;
+            CanvasContextMenu::showCableContextMenu(comp, pt, nearCableId);
+            return;
         }
         comp.selectedCableId = nearCableId;
         comp.selectedCableIds.clear();
@@ -693,9 +705,15 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
         return;
     }
 
+    // 4b. Click su Track Card Collassate, Header Pill e Bordi 8-way dei Gruppi
+    if (TrackCardGroupUi::handleCollapsedAndChromeMouseDown(comp, worldPt, e))
+        return;
+
     // 5. Click su una Manopola Pastello per ruotarla
     for (const auto& kh : comp.collectCanvasKnobs())
     {
+        if (TrackCardGroupUi::isNodeHiddenByCollapsedGroup(comp, kh.nodeId))
+            continue;
         if (kh.worldBounds.contains(worldPt))
         {
             for (auto& n : comp.nodes)
@@ -798,67 +816,11 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
         }
     }
 
-    // 5b. Gestione Click sui Gruppi (Header, Tasto Chiudi [X], Ridimensionamento Grip)
-    for (auto git = comp.groups.rbegin(); git != comp.groups.rend(); ++git)
-    {
-        const auto& grp = *git;
-        const juce::Rectangle<float> headerBar(grp.bounds.getX(), grp.bounds.getY(), grp.bounds.getWidth(), 26.0f);
-        const juce::Rectangle<float> resizeGrip(grp.bounds.getRight() - 18.0f, grp.bounds.getBottom() - 18.0f, 18.0f, 18.0f);
-        const juce::Rectangle<float> closeBtn(headerBar.getRight() - 24.0f, headerBar.getY() + 3.0f, 20.0f, 20.0f);
-
-        if (resizeGrip.contains(worldPt))
-        {
-            comp.dragMode = MainComponent::DragMode::ResizeGroup;
-            comp.draggedGroupId = grp.id;
-            comp.dragStartMouse = worldPt;
-            comp.repaint();
-            return;
-        }
-
-        if (headerBar.contains(worldPt))
-        {
-            if (closeBtn.contains(worldPt))
-            {
-                const juce::String gid = grp.id;
-                comp.groups.erase(std::remove_if(comp.groups.begin(), comp.groups.end(),
-                    [&](const CanvasGroup& g) { return g.id == gid; }), comp.groups.end());
-                comp.pushUndoSnapshot();
-                comp.repaint();
-                return;
-            }
-
-            if (e.getNumberOfClicks() >= 2)
-            {
-                comp.editingGroupId = grp.id;
-                comp.editingGroupText = grp.name;
-                comp.repaint();
-                return;
-            }
-
-            comp.dragMode = MainComponent::DragMode::MoveGroup;
-            comp.draggedGroupId = grp.id;
-            comp.dragStartMouse = worldPt;
-            comp.dragStartGroupBounds = grp.bounds;
-            comp.dragStartNodeOffsets.clear();
-            for (const auto& nid : grp.nodeIds)
-            {
-                for (const auto& n : comp.nodes)
-                {
-                    if (n.id == nid)
-                    {
-                        comp.dragStartNodeOffsets[nid] = n.pos;
-                        break;
-                    }
-                }
-            }
-            comp.repaint();
-            return;
-        }
-    }
-
     // 6. Click su un Nodo per selezionarlo, chiuderlo, testarlo o spostarlo
     for (auto it = comp.nodes.rbegin(); it != comp.nodes.rend(); ++it)
     {
+        if (TrackCardGroupUi::isNodeHiddenByCollapsedGroup(comp, it->id))
+            continue;
         const auto box = juce::Rectangle<float>(it->pos.x, it->pos.y, it->size.x, it->size.y);
         if (box.contains(worldPt))
         {
@@ -1791,6 +1753,7 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
             }
 
             // Selezione e Spostamento Nodo
+            comp.selectedGroupId.clear();
             if (e.mods.isShiftDown()) comp.toggleNodeSelection(it->id);
             else if (!comp.isNodeSelected(it->id)) comp.selectSingleNode(it->id);
 
@@ -1810,11 +1773,18 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                 for (const auto& n : comp.nodes)
                     if (comp.isNodeSelected(n.id))
                         comp.dragStartNodeOffsets[n.id] = n.pos;
+                comp.dragStartGroupBoundsMap.clear();
+                for (const auto& g : comp.groups)
+                    comp.dragStartGroupBoundsMap[g.id] = g.bounds;
             }
             comp.repaint();
             return;
         }
     }
+
+    // 6b. Click sullo sfondo vuoto interno di un Gruppo Espanso (seleziona & trascina Gruppo + Membri)
+    if (TrackCardGroupUi::handleExpandedBodyMouseDown(comp, worldPt, e))
+        return;
 
     // 7. Click su spazio vuoto: Pan libero 360° (con Tasto Destro / Centrale / Spazio) o Selezione Lasso Pastello
     const bool isRightClick = e.mods.isRightButtonDown();
@@ -1836,6 +1806,7 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
         {
             comp.clearNodeSelection();
             comp.selectedCableIds.clear();
+            comp.selectedGroupId.clear();
         }
         comp.selectedCableId.clear();
         comp.syncAudioRoutes();
@@ -2322,6 +2293,9 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
         }
     }
 
+    // Scorciatoie Studio-only (non mutare nodi se l'utente è nel tab Live)
+    if (comp.activeTab == ActiveTab::Studio)
+    {
     // Scorciatoie da Tastiera con Modificatori (CTRL / CMD)
     if (key.getModifiers().isCtrlDown() || key.getModifiers().isCommandDown())
     {
@@ -2347,7 +2321,22 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
         }
         if (code == 'G' || code == 'g')
         {
-            // P.9: Shortcut Ctrl+G per raggruppare i nodi selezionati
+            if (key.getModifiers().isShiftDown())
+            {
+                // Standard UX 1.7: Ctrl+Shift+G scioglie il gruppo in modo non distruttivo
+                juce::String targetGrpId = comp.selectedGroupId;
+                if (targetGrpId.isEmpty() && comp.selectedNodeId.isNotEmpty())
+                    if (auto* g = TrackCardGroupUi::findGroupForNode(comp, comp.selectedNodeId))
+                        targetGrpId = g->id;
+                if (targetGrpId.isNotEmpty())
+                {
+                    TrackCardGroupUi::ungroup(comp, targetGrpId);
+                    return true;
+                }
+                return false;
+            }
+
+            // P.9 + Standard UX 1.7: Shortcut Ctrl+G per raggruppare i nodi selezionati (senza duplicare membership)
             std::vector<juce::String> targetIds = comp.selectedNodeIds;
             if (targetIds.empty() && comp.selectedNodeId.isNotEmpty())
                 targetIds.push_back(comp.selectedNodeId);
@@ -2374,16 +2363,21 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
 
                 if (foundAny)
                 {
+                    for (const auto& nid : targetIds)
+                        TrackCardGroupUi::removeNodeFromAllGroups(comp, nid);
+
                     CanvasGroup grp;
                     grp.id = "grp-" + juce::String(juce::Time::getMillisecondCounter()) + "-" + juce::String(rand() % 1000);
                     grp.name = "Gruppo " + juce::String(comp.groups.size() + 1);
-                    grp.bounds = juce::Rectangle<float>(minX - 24.0f, minY - 36.0f, (maxX - minX) + 48.0f, (maxY - minY) + 60.0f);
+                    grp.bounds = juce::Rectangle<float>(minX - 24.0f, minY - 36.0f, std::max(180.0f, (maxX - minX) + 48.0f), std::max(110.0f, (maxY - minY) + 60.0f));
+                    grp.expandedBounds = grp.bounds;
                     static const juce::Colour grpCols[] = { MiMOLookAndFeel::crayonOchre, MiMOLookAndFeel::crayonLilac, MiMOLookAndFeel::crayonSage, MiMOLookAndFeel::crayonCyan };
                     grp.colour = grpCols[comp.groups.size() % 4];
                     grp.crayonColour = grp.colour;
                     grp.nodeIds = targetIds;
                     grp.memberNodeIds = targetIds;
                     comp.groups.push_back(grp);
+                    comp.selectedGroupId = grp.id;
                     comp.pushUndoSnapshot();
                     comp.repaint();
                     return true;
@@ -2454,8 +2448,8 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
             }
         }
     }
+    } // fine blocco Studio-only
 
-    if (key.getTextCharacter() == 'n' || key.getTextCharacter() == 'N') { comp.toggleDarkMode(); return true; }
     if (key.getTextCharacter() == 'l' || key.getTextCharacter() == 'L') { comp.colorLegendModalOpen = !comp.colorLegendModalOpen; comp.settingsOpen = false; comp.repaint(); return true; }
 
     // Tasti Hardware 1..5 (Selezione ed Esecuzione Scene o Assegnazione Rapida)
@@ -2485,11 +2479,31 @@ bool CanvasInteraction::handleKeyPressed(MainComponent& comp, const juce::KeyPre
 
     if (key == juce::KeyPress::spaceKey && comp.activeTab == MainComponent::ActiveTab::Live) { comp.toggleLooper(); return true; }
 
+    if (key == juce::KeyPress::F2Key && comp.selectedGroupId.isNotEmpty())
+    {
+        for (const auto& g : comp.groups)
+        {
+            if (g.id == comp.selectedGroupId)
+            {
+                comp.editingGroupId = g.id;
+                comp.editingGroupText = g.name;
+                comp.repaint();
+                return true;
+            }
+        }
+    }
+
     // Eliminazione nodo, cavo o pin con tasto CANC (Delete o Backspace)
-    if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
+    if (comp.activeTab == ActiveTab::Studio && (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey))
     {
         const bool hasCables = comp.selectedCableId.isNotEmpty() || !comp.selectedCableIds.empty();
         const bool hasNodes  = !comp.selectedNodeIds.empty() || comp.selectedNodeId.isNotEmpty();
+
+        if (!hasCables && !hasNodes && comp.selectedGroupId.isNotEmpty())
+        {
+            TrackCardGroupUi::ungroup(comp, comp.selectedGroupId);
+            return true;
+        }
 
         if (hasCables || hasNodes)
         {

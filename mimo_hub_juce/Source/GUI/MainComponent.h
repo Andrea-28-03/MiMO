@@ -24,6 +24,7 @@
 #include "../Networking/MiMOEyeServer.h"
 #include "../Audio/AudioEngine.h"
 #include "../Audio/PitchDetector.h"
+#include "../Data/TimelineModel.h"
 #include <vector>
 #include <atomic>
 #include <memory>
@@ -66,6 +67,14 @@ friend class VocalSketchModuleUi;
     friend class SidebarComponent;
     friend class BottomDock;
     friend class TransportBarComponent;
+    friend class TimelineView;
+    friend class TimelineToolbar;
+    friend class TimelineInspectorDock;
+    friend class TimelineMixerDrawer;
+    friend class TimelineGestureEditor;
+    friend class TimelinePickerDock;
+    friend class TimelinePianoRoll;
+    friend class StudioGhostOverlay;
     friend class LiveAlbumView;
     friend class CommunityView;
     friend class DesignWorkbenchView;
@@ -78,7 +87,9 @@ friend class VocalSketchModuleUi;
     friend class ProjectBarHud;
     friend class AudioStudioModal;
     friend class PianoRollDrawer;
+    friend class TrackCardGroupUi;
     friend class AudioTrackModuleUi;
+    friend class InputChipWidget;
     friend class QwertyKeyboardController;
     friend class mimo::data::SongProjectManager;
     friend struct MiMOEyeDrawerAccess;
@@ -180,6 +191,20 @@ private:
     bool colorLegendModalOpen = false;
     bool audioStudioModalOpen = false;
     juce::String pianoRollDrawerNodeId;
+    mimo::data::TimelineProject timeline;
+    int lastSyncTimelineBeat = -1;
+    bool wasTimelineRecording = false;
+    ActiveTab lastObservedTab = ActiveTab::Studio;
+    void syncTimelineTracksWithStudio();
+    void pushTrackMixToSongMixer(const mimo::data::TimelineTrack& trk);
+    void swapInstrumentOnCanvasNode(const juce::String& instNodeId, const CatalogItem& item);
+    void addEffectToTimelineTrack(const juce::String& trackId, const CatalogItem& fx);
+    void removeEffectFromTimelineTrack(const juce::String& fxNodeId);
+    void applyCatalogModuleToTimelineTrack(int targetTrackIdx, const CatalogItem& item, bool isEffect);
+    void switchNodePatternVariant(const juce::String& nodeId, int targetVariant);
+    void recordAutomationForNodeParam(const juce::String& nodeId, const juce::String& paramKey, float normVal,
+                                      const juce::String& sourceLabel = {});
+    void applyAutomationPlayback(double beatPos, bool& needsRepaint);
     int settingsModalTab = 0; // 0: Ingressi & Audio Master, 1: Librerie & Plugin, 2: Studio & Aspetto
     bool qwertyKeyboardEnabled = false;
     int qwertyOctave = 3;
@@ -464,7 +489,7 @@ private:
     juce::String projectToastText;
     double projectToastExpireSec = 0.0;
     std::unique_ptr<juce::FileChooser> projectFileChooser;
-    void markProjectDirty() noexcept { projectDirty = true; }
+    void markProjectDirty() noexcept { projectDirty = true; timeline.bumpRevision(); }
     void showProjectToast(const juce::String& msg) noexcept
     {
         projectToastText = msg;
@@ -576,8 +601,14 @@ private:
     float dockTapFlash = 0.0f;
 
     juce::String draggedGroupId;
+    juce::String selectedGroupId;
+    juce::String hoveredGroupId;
+    juce::String dropTargetGroupId;
+    int groupResizeEdgeMask = 0; // 1=L, 2=R, 4=T, 8=B
+    int hoveredGroupEdgeMask = 0;
     juce::Point<float> dragStartGroupMouse;
     juce::Rectangle<float> dragStartGroupBounds;
+    std::unordered_map<juce::String, juce::Rectangle<float>> dragStartGroupBoundsMap;
     std::unordered_map<juce::String, juce::Point<float>> dragStartGroupNodeOffsets;
     bool isResizingGroup = false;
 

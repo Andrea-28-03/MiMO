@@ -43,11 +43,16 @@ public:
             }
             juce::PopupMenu menu;
             const int nMacros = juce::jlimit(1, mimo::dsp::Vst3BridgeProcessor::kMaxMacros, bridge.getMacroCount());
-            menu.addSectionHeader("Scegli quale Macro MiMO collegare (poi muovi una manopola sotto):");
+            menu.addSectionHeader("Learn al tocco: scegli Macro (poi muovi un controllo sotto)");
             for (int i = 0; i < nMacros; ++i)
             {
                 const auto ms = bridge.getMacroUiState(i);
-                menu.addItem(100 + i, "Macro " + juce::String(i + 1) + " (" + ms.paramName + ")");
+                menu.addItem(100 + i, "M" + juce::String(i + 1) + ": " + ms.paramName);
+            }
+            if (nMacros < mimo::dsp::Vst3BridgeProcessor::kMaxMacros)
+            {
+                menu.addSeparator();
+                menu.addItem(200 + nMacros, "+ Aggiungi controllo M" + juce::String(nMacros + 1) + " e attiva Learn");
             }
             menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&learnBtn),
                                [safeThis = juce::Component::SafePointer<ContainerComponent>(this)](int res)
@@ -57,6 +62,13 @@ public:
                                        if (res >= 100 && res < 100 + mimo::dsp::Vst3BridgeProcessor::kMaxMacros)
                                        {
                                            self->bridge.setLearnSlot(res - 100);
+                                           self->refreshState();
+                                       }
+                                       else if (res >= 200 && res < 200 + mimo::dsp::Vst3BridgeProcessor::kMaxMacros)
+                                       {
+                                           const int slot = res - 200;
+                                           self->bridge.setMacroCount(slot + 1);
+                                           self->bridge.setLearnSlot(slot);
                                            self->refreshState();
                                        }
                                    }

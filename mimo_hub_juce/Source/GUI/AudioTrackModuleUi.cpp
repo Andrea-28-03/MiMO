@@ -1,6 +1,7 @@
 #include "AudioTrackModuleUi.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
+#include "InputChipWidget.h"
 #include "../Audio/Modules/Instruments/VocalAudioTrackNode.h"
 
 namespace mimo
@@ -78,7 +79,10 @@ void AudioTrackModuleUi::paintVocalTrackNode(juce::Graphics& g,
     g.setColour(MiMOLookAndFeel::fountainInk);
     g.setFont(juce::Font(13.0f, juce::Font::bold));
     g.drawText(node.label, static_cast<int>(box.getX() + 14), static_cast<int>(box.getY() + 10),
-               static_cast<int>(box.getWidth() - 70), 20, juce::Justification::centredLeft);
+               static_cast<int>(box.getWidth() - 150), 20, juce::Justification::centredLeft);
+
+    const juce::Rectangle<float> micChip(box.getRight() - 134.0f, box.getY() + 10.0f, 102.0f, 18.0f);
+    InputChipWidget::paintMicChip(g, comp, micChip, seed + 77);
 
     auto* vt = findVocalTrack(comp, node.id);
     const auto L = computeLayout(box);
@@ -198,6 +202,10 @@ bool AudioTrackModuleUi::handleMouseDown(MainComponent& comp,
     auto* vt = findVocalTrack(comp, node.id);
     if (vt == nullptr) return false;
     const juce::Rectangle<float> box(node.pos.x, node.pos.y, node.size.x, node.size.y);
+    const juce::Rectangle<float> micChip(box.getRight() - 134.0f, box.getY() + 10.0f, 102.0f, 18.0f);
+    if (InputChipWidget::handleMicChipClick(comp, micChip, worldPt))
+        return true;
+
     const auto L = computeLayout(box);
 
     if (L.armBtn.contains(worldPt)) { vt->setRecArmed(!vt->isRecArmed()); comp.repaint(); return true; }
@@ -272,6 +280,10 @@ bool AudioTrackModuleUi::handleMouseDrag(MainComponent& comp,
     auto* vt = findVocalTrack(comp, node.id);
     if (vt == nullptr) return false;
     const juce::Rectangle<float> box(node.pos.x, node.pos.y, node.size.x, node.size.y);
+    const juce::Rectangle<float> micChip(box.getRight() - 134.0f, box.getY() + 10.0f, 102.0f, 18.0f);
+    if (InputChipWidget::handleMicChipClick(comp, micChip, worldPt))
+        return true;
+
     const auto L = computeLayout(box);
 
     if (L.waveBox.contains(worldPt))

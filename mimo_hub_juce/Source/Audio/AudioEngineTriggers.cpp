@@ -4,17 +4,134 @@
 namespace mimo::audio
 {
 
-void AudioEngine::triggerInstrument(const juce::String& targetNodeId, int subVoice, float velocity)
+namespace
 {
+int mapSubVoiceToMidiNote(const AudioEngine::GraphNode* targetNode, int subVoice) noexcept
+{
+    const int sv = std::max(0, subVoice);
+    if (targetNode != nullptr)
+    {
+        const bool isDrumNode =
+            (targetNode->processor != nullptr &&
+             (dynamic_cast<const dsp::AnalogDrumKit*>(targetNode->processor.get()) != nullptr ||
+              dynamic_cast<const dsp::DaisyDrumVoice*>(targetNode->processor.get()) != nullptr)) ||
+            targetNode->id.containsIgnoreCase("drum") ||
+            targetNode->engine.containsIgnoreCase("drum");
+        if (isDrumNode)
+        {
+            static constexpr int kDrumNotes[8] = { 36, 38, 42, 45, 39, 46, 49, 51 };
+            return kDrumNotes[sv % 8];
+        }
+        if (targetNode->processor != nullptr &&
+            dynamic_cast<const dsp::SoundFontInstrumentProcessor*>(targetNode->processor.get()) != nullptr)
+        {
+            static constexpr int kSfNotes[8] = { 60, 64, 67, 72, 48, 52, 55, 62 };
+            return kSfNotes[sv % 8];
+        }
+    }
+    static constexpr int kMelodicNotes[8] = { 48, 50, 52, 55, 57, 60, 62, 64 };
+    return kMelodicNotes[sv % 8];
+}
+} // namespace
+
+void AudioEngine::triggerInstrument(const juce::String& targetNodeId, int subVoice, float velocity, bool recordToTimeline)
+{
+    const float clampedVel = juce::jlimit(0.1f, 1.0f, velocity);
+    {
+        const std::lock_guard<std::mutex> lock(triggerMutex);
+        pendingTriggers.push_back({ targetNodeId, subVoice, clampedVel, -1, false });
+    }
+    if (recordToTimeline && transport.isRecording() && transport.isPlaying())
+    {
+        const double beatPos = transport.getContinuousBeatPos();
+        const GraphNode* targetPtr = nullptr;
+        {
+            const std::lock_guard<std::mutex> lock(graphMutex);
+            for (const auto& n : graphNodes)
+                if (n->id == targetNodeId) { targetPtr = n.get(); break; }
+        }
+        const int mappedPitch = mapSubVoiceToMidiNote(targetPtr, subVoice);
+        timelineRecorder.pushMidiEvent(targetNodeId, mappedPitch, clampedVel, true, beatPos);
+        timelineRecorder.pushMidiEvent(targetNodeId, mappedPitch, 0.0f, false, beatPos + 0.25);
+    }
+}
+
+void AudioEngine::triggerTimelinePreviewNote(const juce::String& nodeId, int midiNote, float velocity, bool isNoteOn)
+{
+    if (nodeId.isEmpty())
+        return;
+
+    std::vector<juce::String> targets;
+    {
+        const std::lock_guard<std::mutex> lock(graphMutex);
+        auto matchesAlias = [](const juce::String& a, const juce::String& b) noexcept -> bool
+        {
+            return a == b ||
+                   (a == "hw-eye" && b == "hw-webcam") ||
+                   (a == "hw-webcam" && b == "hw-eye");
+        };
+        auto addTargetUnique = [&](const juce::String& candId)
+        {
+            if (candId.isEmpty()) return;
+            for (const auto& n : graphNodes)
+                if (n->id == candId && n->isInstrument && std::find(targets.begin(), targets.end(), candId) == targets.end())
+                    targets.push_back(candId);
+        };
+
+        for (const auto& n : graphNodes)
+        {
+            if (matchesAlias(n->id, nodeId) && n->isInstrument)
+            {
+                targets.push_back(n->id);
+                break;
+            }
+        }
+        if (targets.empty())
+        {
+            for (const auto& r : activeRoutes)
+            {
+                if (r.isModulation) continue;
+                juce::String cand;
+                if (matchesAlias(r.sourceNodeId, nodeId) &&
+                    (r.targetPinId == "inst:in" || r.sourcePinId == "inst:dx" || r.sourcePinId == "inst:sx" ||
+                     r.sourcePinId == "inst:out" || r.sourcePinId == "midi:out" || r.sourcePinId.startsWith("trigger:") ||
+                     r.targetPinId == "midi:in" || r.targetPinId == "note:in" || r.targetPinId.startsWith("trigger:")))
+                    cand = r.targetNodeId;
+                else if (matchesAlias(r.targetNodeId, nodeId) && r.sourcePinId == "inst:out")
+                    cand = r.sourceNodeId;
+                if (cand.isEmpty()) continue;
+
+                addTargetUnique(cand);
+                for (const auto& mid : graphNodes)
+                {
+                    if (mid->id == cand && (mid->isEffect || mid->id == "rockpi"))
+                    {
+                        for (const auto& r2 : activeRoutes)
+                        {
+                            if (r2.isModulation) continue;
+                            if (r2.sourceNodeId == mid->id) addTargetUnique(r2.targetNodeId);
+                            if (r2.targetNodeId == mid->id && r2.sourcePinId == "inst:out") addTargetUnique(r2.sourceNodeId);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        if (targets.empty())
+            targets.push_back(nodeId);
+    }
+
+    const int safeNote = juce::jlimit(0, 127, midiNote);
+    const float clampedVel = juce::jlimit(0.05f, 1.0f, velocity);
     const std::lock_guard<std::mutex> lock(triggerMutex);
-    pendingTriggers.push_back({ targetNodeId, subVoice, juce::jlimit(0.1f, 1.0f, velocity), -1, false });
+    for (const auto& tid : targets)
+        pendingTriggers.push_back({ tid, safeNote % 12, clampedVel, safeNote, !isNoteOn, true });
 }
 
 void AudioEngine::triggerMidiFromAllKeyboards(int midiNote, float velocity, bool isNoteOn)
 {
-    pushRetroMidiEvent(midiNote, velocity, isNoteOn);
-
     std::vector<juce::String> kbdIds;
+    juce::String fallbackInstrumentId;
     {
         const std::lock_guard<std::mutex> lock(graphMutex);
         const bool globalRec = transport.isRecording();
@@ -22,6 +139,9 @@ void AudioEngine::triggerMidiFromAllKeyboards(int midiNote, float velocity, bool
         {
             if (n->id.startsWith("hw-midi-keyboard") && !n->isBypassed.load())
                 kbdIds.push_back(n->id);
+            else if (fallbackInstrumentId.isEmpty() && n->isInstrument && !n->isBypassed.load())
+                fallbackInstrumentId = n->id;
+
             if (isNoteOn && n->processor != nullptr)
             {
                 if (auto* pr = dynamic_cast<dsp::PianoRollNode*>(n->processor.get()))
@@ -32,6 +152,8 @@ void AudioEngine::triggerMidiFromAllKeyboards(int midiNote, float velocity, bool
             }
         }
     }
+    if (kbdIds.empty() && fallbackInstrumentId.isNotEmpty())
+        kbdIds.push_back(fallbackInstrumentId);
     for (const auto& id : kbdIds)
         triggerMidiFromSource(id, midiNote, velocity, isNoteOn);
 }
@@ -58,9 +180,27 @@ void AudioEngine::triggerMidiFromSource(const juce::String& sourceId, int midiNo
                 break;
             }
         }
+        auto matchesSourceAlias = [&](const juce::String& a) -> bool
+        {
+            return a == sourceId ||
+                   (sourceId == "hw-eye" && a == "hw-webcam") ||
+                   (sourceId == "hw-webcam" && a == "hw-eye");
+        };
+        auto addUniqueAction = [&](const juce::String& dstId, int subV)
+        {
+            for (const auto& ex : actions)
+                if (ex.nodeId == dstId) return;
+            actions.push_back({ dstId, subV, midiNote, !isNoteOn });
+        };
+
         for (const auto& r : activeRoutes)
         {
-            if (r.sourceNodeId != sourceId)
+            if (matchesSourceAlias(r.targetNodeId) && r.sourcePinId == "inst:out")
+            {
+                addUniqueAction(r.sourceNodeId, midiNote % 12);
+                continue;
+            }
+            if (!matchesSourceAlias(r.sourceNodeId))
                 continue;
 
             if (r.sourcePinId == "audio:out")
@@ -81,7 +221,7 @@ void AudioEngine::triggerMidiFromSource(const juce::String& sourceId, int midiNo
                 continue;
             }
 
-            if (r.sourcePinId == "cv:pitch" || r.sourcePinId == "mod:vel" || r.sourcePinId == "mod:gate")
+            if (r.isModulation || r.sourcePinId == "cv:pitch" || r.sourcePinId == "mod:vel" || r.sourcePinId == "mod:gate")
                 continue;
 
             if (r.targetPinId == "trigger:kick")       { if (isNoteOn) actions.push_back({ r.targetNodeId, 0, -1, false }); continue; }
@@ -94,15 +234,36 @@ void AudioEngine::triggerMidiFromSource(const juce::String& sourceId, int midiNo
             {
                 for (const auto& r2 : activeRoutes)
                     if (r2.sourceNodeId == "rockpi" && !r2.isModulation && !r2.sourcePinId.startsWith("audio:"))
-                        actions.push_back({ r2.targetNodeId, midiNote % 12, midiNote, !isNoteOn });
+                        addUniqueAction(r2.targetNodeId, midiNote % 12);
             }
             else
             {
-                actions.push_back({ r.targetNodeId, midiNote % 12, midiNote, !isNoteOn });
+                addUniqueAction(r.targetNodeId, midiNote % 12);
+                for (const auto& n : graphNodes)
+                {
+                    if (n->id == r.targetNodeId && n->isEffect)
+                    {
+                        for (const auto& r2 : activeRoutes)
+                            if (r2.sourceNodeId == n->id && !r2.isModulation)
+                                addUniqueAction(r2.targetNodeId, midiNote % 12);
+                        break;
+                    }
+                }
             }
         }
         if (kbdHasAudioOut && sourceId.startsWithIgnoreCase("hw-midi-keyboard"))
             actions.push_back({ sourceId, midiNote % 12, midiNote, !isNoteOn });
+        else if (actions.empty())
+        {
+            for (const auto& n : graphNodes)
+            {
+                if (n->id == sourceId && n->isInstrument)
+                {
+                    actions.push_back({ sourceId, midiNote % 12, midiNote, !isNoteOn });
+                    break;
+                }
+            }
+        }
     }
 
     for (const auto& m : mods)
@@ -110,9 +271,28 @@ void AudioEngine::triggerMidiFromSource(const juce::String& sourceId, int midiNo
 
     if (!actions.empty())
     {
-        const std::lock_guard<std::mutex> lock(triggerMutex);
-        for (const auto& a : actions)
-            pendingTriggers.push_back({ a.nodeId, a.subVoice, vel, a.midiNote, a.isNoteOff });
+        const bool recOn = transport.isRecording() && transport.isPlaying();
+        const double beatPos = recOn ? transport.getContinuousBeatPos() : 0.0;
+        {
+            const std::lock_guard<std::mutex> lock(triggerMutex);
+            for (const auto& a : actions)
+            {
+                pendingTriggers.push_back({ a.nodeId, a.subVoice, vel, a.midiNote, a.isNoteOff });
+                if (recOn)
+                {
+                    if (a.midiNote >= 0)
+                    {
+                        timelineRecorder.pushMidiEvent(a.nodeId, a.midiNote, vel, !a.isNoteOff, beatPos);
+                    }
+                    else if (!a.isNoteOff)
+                    {
+                        const int mappedPitch = juce::jlimit(24, 108, 36 + std::max(0, a.subVoice));
+                        timelineRecorder.pushMidiEvent(a.nodeId, mappedPitch, vel, true, beatPos);
+                        timelineRecorder.pushMidiEvent(a.nodeId, mappedPitch, 0.0f, false, beatPos + 0.25);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -285,8 +465,24 @@ void AudioEngine::triggerFromSource(const juce::String& sourceId, int subVoice, 
 
     if (!targets.empty())
     {
+        const bool recOn = transport.isRecording() && transport.isPlaying();
+        const double beatPos = recOn ? transport.getContinuousBeatPos() : 0.0;
         for (const auto& target : targets)
-            triggerInstrument(target.nodeId, target.voiceIdx, velocity);
+        {
+            triggerInstrument(target.nodeId, target.voiceIdx, velocity, false);
+            if (recOn)
+            {
+                const GraphNode* targetPtr = nullptr;
+                {
+                    const std::lock_guard<std::mutex> lock(graphMutex);
+                    for (const auto& n : graphNodes)
+                        if (n->id == target.nodeId) { targetPtr = n.get(); break; }
+                }
+                const int mappedPitch = mapSubVoiceToMidiNote(targetPtr, target.voiceIdx);
+                timelineRecorder.pushMidiEvent(target.nodeId, mappedPitch, velocity, true, beatPos);
+                timelineRecorder.pushMidiEvent(target.nodeId, mappedPitch, 0.0f, false, beatPos + 0.25);
+            }
+        }
     }
 }
 
@@ -368,6 +564,8 @@ void AudioEngine::releasePreviousMidiNotes(GraphNode& src) noexcept
 {
     if (src.lastSentMidiCount == 0)
         return;
+    const bool recOn = transport.isRecording() && transport.isPlaying();
+    const double beatPos = recOn ? transport.getContinuousBeatPos() : 0.0;
     for (const auto& r : activeRoutes)
     {
         if (r.sourceNodeId != src.id)
@@ -385,7 +583,11 @@ void AudioEngine::releasePreviousMidiNotes(GraphNode& src) noexcept
                         if (target->id == rHw.targetNodeId && target->isInstrument && target->processor != nullptr)
                             for (uint8_t k = 0; k < src.lastSentMidiCount && k < 4; ++k)
                                 if (src.lastSentMidiNotes[k] >= 0)
+                                {
                                     target->processor->releaseMidiNote(src.lastSentMidiNotes[k]);
+                                    if (recOn)
+                                        timelineRecorder.pushMidiEventAudioThread(target->id.toRawUTF8(), src.lastSentMidiNotes[k], 0.0f, false, beatPos);
+                                }
                 }
             }
         }
@@ -396,7 +598,11 @@ void AudioEngine::releasePreviousMidiNotes(GraphNode& src) noexcept
                 if (target->id == r.targetNodeId && target->processor != nullptr)
                     for (uint8_t k = 0; k < src.lastSentMidiCount && k < 4; ++k)
                         if (src.lastSentMidiNotes[k] >= 0)
+                        {
                             target->processor->releaseMidiNote(src.lastSentMidiNotes[k]);
+                            if (recOn)
+                                timelineRecorder.pushMidiEventAudioThread(target->id.toRawUTF8(), src.lastSentMidiNotes[k], 0.0f, false, beatPos);
+                        }
             }
         }
     }
@@ -410,10 +616,17 @@ void AudioEngine::sendMidiNotesToTargets(GraphNode& src, const int* notes, int c
     if (safeCount <= 0)
         return;
 
-    forEachMidiOutTarget(src, [&](NodeAudioProcessor& proc)
+    const bool recOn = transport.isRecording() && transport.isPlaying();
+    const double beatPos = recOn ? transport.getContinuousBeatPos() : 0.0;
+
+    forEachMidiOutTarget(src, [&](NodeAudioProcessor& proc, const char* targetId)
     {
         for (int k = 0; k < safeCount; ++k)
+        {
             proc.triggerMidiNote(notes[k], velocity);
+            if (recOn)
+                timelineRecorder.pushMidiEventAudioThread(targetId, notes[k], velocity, true, beatPos);
+        }
     });
 
     for (int k = 0; k < safeCount; ++k)
@@ -423,16 +636,24 @@ void AudioEngine::sendMidiNotesToTargets(GraphNode& src, const int* notes, int c
 
 void AudioEngine::dispatchSingleMidiEventToTargets(GraphNode& src, int midiNote, float velocity, bool isNoteOn) noexcept
 {
-    forEachMidiOutTarget(src, [&](NodeAudioProcessor& proc)
+    const bool recOn = transport.isRecording() && transport.isPlaying();
+    const double beatPos = recOn ? transport.getContinuousBeatPos() : 0.0;
+
+    forEachMidiOutTarget(src, [&](NodeAudioProcessor& proc, const char* targetId)
     {
         if (isNoteOn) proc.triggerMidiNote(midiNote, velocity);
         else          proc.releaseMidiNote(midiNote);
+        if (recOn)
+            timelineRecorder.pushMidiEventAudioThread(targetId, midiNote, velocity, isNoteOn, beatPos);
     });
 }
 
 void AudioEngine::dispatchTriggerPin(const juce::String& sourceNodeId, const juce::String& matchPinId,
                                      int defaultVoiceIdx, float velocity, float pitchCv) noexcept
 {
+    const bool recOn = transport.isRecording() && transport.isPlaying();
+    const double beatPos = recOn ? transport.getContinuousBeatPos() : 0.0;
+
     for (const auto& r : activeRoutes)
     {
         if (r.sourceNodeId != sourceNodeId || r.sourcePinId != matchPinId)
@@ -458,6 +679,14 @@ void AudioEngine::dispatchTriggerPin(const juce::String& sourceNodeId, const juc
                 if (target->isInstrument && pitchCv >= 0.0f && r.targetPinId == "trigger:in")
                     target->processor->setParameter("pitch", pitchCv);
                 target->processor->trigger(voiceIdx, velocity);
+                if (recOn && matchPinId != "trigger:reset" && target->isInstrument)
+                {
+                    const int mappedPitch = (pitchCv >= 0.0f && r.targetPinId == "trigger:in")
+                                                ? juce::jlimit(24, 108, static_cast<int>(std::lround(36.0f + pitchCv * 48.0f)))
+                                                : mapSubVoiceToMidiNote(target.get(), voiceIdx);
+                    timelineRecorder.pushMidiEventAudioThread(target->id.toRawUTF8(), mappedPitch, velocity, true, beatPos);
+                    timelineRecorder.pushMidiEventAudioThread(target->id.toRawUTF8(), mappedPitch, 0.0f, false, beatPos + 0.25);
+                }
             }
 
             if (target->isHardware && !target->isBypassed.load())
@@ -475,6 +704,14 @@ void AudioEngine::dispatchTriggerPin(const juce::String& sourceNodeId, const juc
                                 if (pitchCv >= 0.0f)
                                     instNode->processor->setParameter("pitch", pitchCv);
                                 instNode->processor->trigger(voiceIdx, velocity);
+                                if (recOn && matchPinId != "trigger:reset")
+                                {
+                                    const int mappedPitch = (pitchCv >= 0.0f)
+                                                                ? juce::jlimit(24, 108, static_cast<int>(std::lround(36.0f + pitchCv * 48.0f)))
+                                                                : mapSubVoiceToMidiNote(instNode.get(), voiceIdx);
+                                    timelineRecorder.pushMidiEventAudioThread(instNode->id.toRawUTF8(), mappedPitch, velocity, true, beatPos);
+                                    timelineRecorder.pushMidiEventAudioThread(instNode->id.toRawUTF8(), mappedPitch, 0.0f, false, beatPos + 0.25);
+                                }
                             }
                         }
                     }

@@ -93,6 +93,21 @@ public:
             restartPhase();
     }
     bool isPlaying() const noexcept { return playing.load(std::memory_order_acquire); }
+    void setTransportPlaying(bool isPlaying) noexcept override { setPlaying(isPlaying); }
+    void rewindTransport() noexcept override { restartPhase(); }
+    void syncToTransportBeat(double beatPos, float newBpm) noexcept override
+    {
+        setBpm(newBpm);
+        const double wrapped = std::fmod(std::max(0.0, beatPos), 64.0);
+        phase = wrapped;
+        for (int ch = 0; ch < 3; ++ch)
+        {
+            const double mult = getRatioMultiplier(channelRatioIdx[static_cast<size_t>(ch)].load(std::memory_order_acquire));
+            lastStepIdx[static_cast<size_t>(ch)] = static_cast<long long>(std::floor(wrapped * mult + 1e-9));
+            pulsePending[static_cast<size_t>(ch)].store(false, std::memory_order_release);
+        }
+        resetPulsePending.store(false, std::memory_order_release);
+    }
 
     void setChannelRatioIndex(int ch, int idx) noexcept
     {
@@ -261,7 +276,7 @@ private:
 class PhraseDirectorNode : public mimo::audio::NodeAudioProcessor
 {
 public:
-    static constexpr int kMaxBlocks = 8;
+    static constexpr int kMaxBlocks = 32;
 
     struct SongBlock
     {
@@ -368,6 +383,44 @@ public:
         }
     }
     bool isPlaying() const noexcept { return playing.load(std::memory_order_acquire); }
+    void setTransportPlaying(bool isPlaying) noexcept override { setPlaying(isPlaying); }
+    void rewindTransport() noexcept override { jumpToBlock(0, false); }
+    void syncToTransportBeat(double beatPos, float newBpm) noexcept override
+    {
+        setBpm(newBpm);
+        const int count = getActiveBlockCount();
+        const int bpb = std::max(1, getBeatsPerBar());
+        long long totalSongBeats = 0;
+        for (int i = 0; i < count; ++i)
+            totalSongBeats += static_cast<long long>(getBlockData(i).bars) * bpb;
+        if (totalSongBeats <= 0) totalSongBeats = 4;
+        const double wholeBeat = std::max(0.0, beatPos);
+        const long long beatInt = static_cast<long long>(std::floor(wholeBeat + 1e-9));
+        long long rem = beatInt % totalSongBeats;
+        beatAccum = wholeBeat - std::floor(wholeBeat);
+        for (int i = 0; i < count; ++i)
+        {
+            const auto blk = getBlockData(i);
+            const long long blkBeats = static_cast<long long>(std::max(1, blk.bars)) * bpb;
+            if (rem < blkBeats || i == count - 1)
+            {
+                const int barIdx = static_cast<int>(rem / bpb);
+                const int beatInBar = static_cast<int>(rem % bpb);
+                const int prevBlk = currentBlockIdx.exchange(i, std::memory_order_release);
+                currentBarIdx.store(barIdx, std::memory_order_release);
+                currentBeatIdx.store(beatInBar, std::memory_order_release);
+                if (prevBlk != i)
+                {
+                    chordRoot.store(blk.chordRoot, std::memory_order_release);
+                    chordType.store(blk.chordType, std::memory_order_release);
+                    chordSyncDirty.store(true, std::memory_order_release);
+                }
+                updateOverallProgress();
+                break;
+            }
+            rem -= blkBeats;
+        }
+    }
     void setLoopEnabled(bool on) noexcept { loopSong.store(on, std::memory_order_release); }
     bool isLoopEnabled() const noexcept { return loopSong.load(std::memory_order_acquire); }
     void setActiveBlockCount(int count) noexcept { activeBlocks.store(juce::jlimit(2, kMaxBlocks, count), std::memory_order_release); }

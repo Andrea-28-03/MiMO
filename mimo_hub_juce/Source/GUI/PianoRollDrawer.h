@@ -23,7 +23,7 @@ public:
     static bool handleMouseDown(MainComponent& comp, const juce::Point<float>& pt, const juce::MouseEvent& e);
     static bool handleMouseDrag(MainComponent& comp, const juce::Point<float>& pt, const juce::MouseEvent& e);
     static bool handleMouseUp(MainComponent& comp);
-    static bool handleMouseWheel(MainComponent& comp, const juce::MouseWheelDetails& wheel);
+    static bool handleMouseWheel(MainComponent& comp, const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel);
 private:
     static dsp::PianoRollNode* findPianoRoll(MainComponent& comp);
 };

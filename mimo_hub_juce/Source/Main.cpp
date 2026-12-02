@@ -1,6 +1,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "BinaryData.h"
 #include "GUI/MainComponent.h"
+#include "Data/SongProjectManager.h"
 #include <cstdlib>
 
 namespace mimo
@@ -33,6 +34,11 @@ public:
     void closeButtonPressed() override
     {
         juce::JUCEApplication::getInstance()->systemRequestedQuit();
+    }
+
+    MainComponent* getMainComponent() noexcept
+    {
+        return dynamic_cast<MainComponent*>(getContentComponent());
     }
 
 private:
@@ -94,6 +100,18 @@ public:
 
     void systemRequestedQuit() override
     {
+        if (mainWindow != nullptr)
+        {
+            if (auto* mc = mainWindow->getMainComponent())
+            {
+                mimo::data::SongProjectManager::confirmQuitIfDirty(*mc, [this](bool shouldQuit)
+                {
+                    if (shouldQuit)
+                        quit();
+                });
+                return;
+            }
+        }
         quit();
     }
 

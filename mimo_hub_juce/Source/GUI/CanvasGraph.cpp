@@ -97,7 +97,7 @@ float CanvasGeometry::getNodeCalculatedHeight(const CanvasNode& node)
     if (node.id.startsWith("buddy-invert"))
         return 160.0f;
     if (node.id.startsWith("buddy-vocal-sketch"))
-        return 296.0f;
+        return 324.0f;
     if (node.type == NodeType::SongMixer || node.id.startsWith("node-song-mixer") || node.id.startsWith("song-mixer"))
         return 496.0f;
     if (node.id.startsWith("node-submaster"))
@@ -934,6 +934,15 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
                                  { node.pos.x + node.size.x, node.pos.y + 66.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::TriggerDiamond });
             }
+            else if (node.id.startsWithIgnoreCase("util-trig-button"))
+            {
+                pins.push_back({ node.id, "trigger:out", true, false, juce::Colour(0xFFFF7A18),
+                                 { node.pos.x + node.size.x, node.pos.y + 46.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::TriggerDiamond });
+                pins.push_back({ node.id, "mod:gate", true, false, MiMOLookAndFeel::crayonCyan,
+                                 { node.pos.x + node.size.x, node.pos.y + 84.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::ModulationTri });
+            }
             else if (node.id.startsWithIgnoreCase("buddy-vocal-sketch"))
             {
                 pins.push_back({ node.id, "audio:in", false, false, MiMOLookAndFeel::fountainInk,
@@ -1057,6 +1066,9 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
                 pins.push_back({ node.id, "mod:chord", true, true, MiMOLookAndFeel::crayonLilac,
                                  { node.pos.x + node.size.x, node.pos.y + 114.0f }, { 1.0f, 0.0f },
                                  MiMOLookAndFeel::PinShapeType::ModulationTri });
+                pins.push_back({ node.id, "sync:chord", true, false, chordGreen,
+                                 { node.pos.x + node.size.x, node.pos.y + 142.0f }, { 1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::SyncSquare });
             }
             else if (isScale)
             {
@@ -1491,6 +1503,18 @@ juce::String CanvasGeometry::findAudioCableNear(const std::vector<CanvasCable>& 
         if (!findPinInfo(c.sourceNodeId, c.sourcePinId, p1, n1)
             || !findPinInfo(c.targetNodeId, c.targetPinId, p2, n2))
             continue;
+
+        const auto allPins_check = true; (void)allPins_check;
+        if (c.isWirelessBus)
+        {
+            const juce::Point<float> dir1 = (n1.getDistanceFromOrigin() > 0.1f) ? n1 : juce::Point<float>(1.0f, 0.0f);
+            const juce::Point<float> dir2 = (n2.getDistanceFromOrigin() > 0.1f) ? n2 : juce::Point<float>(-1.0f, 0.0f);
+            const juce::Rectangle<float> b1(p1.x + dir1.x * 48.0f - 42.0f, p1.y + dir1.y * 20.0f - 10.0f, 84.0f, 20.0f);
+            const juce::Rectangle<float> b2(p2.x + dir2.x * 48.0f - 42.0f, p2.y + dir2.y * 20.0f - 10.0f, 84.0f, 20.0f);
+            if (b1.expanded(4.0f).contains(worldPt) || b2.expanded(4.0f).contains(worldPt))
+                return c.id;
+            continue;
+        }
 
         const float dist = std::max(40.0f, p1.getDistanceFrom(p2) * 0.45f);
         const auto cp1 = p1 + n1 * dist;
@@ -2139,6 +2163,18 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
         };
         return node;
     }
+    if (item.id.startsWithIgnoreCase("util-trig-button"))
+    {
+        node.type = NodeType::InstrumentNode;
+        node.label = item.name.isNotEmpty() ? item.name : "Tasto Trigger";
+        node.subtitle = "Trigger & Gate Manuale";
+        node.pos = worldPos;
+        node.targetPos = worldPos;
+        node.size = { 176.0f, 128.0f };
+        node.crayonColour = item.colour;
+        node.hasInstrument = false;
+        return node;
+    }
     if (item.id.startsWithIgnoreCase("buddy-vocal-sketch"))
     {
         node.type = NodeType::InstrumentNode;
@@ -2146,7 +2182,7 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
         node.subtitle = "Canticchia & Esplodi Canzone";
         node.pos = worldPos;
         node.targetPos = worldPos;
-        node.size = { 330.0f, 296.0f };
+        node.size = { 330.0f, 324.0f };
         node.crayonColour = item.colour;
         node.hasInstrument = false;
         return node;

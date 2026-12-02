@@ -57,6 +57,8 @@ public:
     void noteOff() noexcept override;
     void triggerMidiNote(int midiNote, float velocity) noexcept override;
     void releaseMidiNote(int midiNote) noexcept override;
+    void allNotesOffPanic() noexcept override;
+    bool shouldResetOnPanic() const noexcept override { return false; }
     void setParameter(const juce::String& paramKey, float normalizedValue) override;
     void setBpm(float newBpm) override;
 
@@ -101,6 +103,15 @@ public:
     // Accesso protetto per apertura/gestione finestra Editor nativa
     juce::AudioProcessorEditor* createNativeEditorIfSupported();
     bool hasNativeEditor() const;
+    void fillStatusSnapshot(PluginBridgeState& outState,
+                            juce::String& outName,
+                            juce::String& outStatus,
+                            juce::String& outId,
+                            juce::String& outPath,
+                            bool& outIsInst,
+                            bool& outHasEd,
+                            int& outLearn,
+                            int& outMacroCount) const;
 
     // Flag per sincronizzare la UI della Card (caricamento finito o Learn acquisito)
     bool consumeUiSyncDirty() noexcept { return uiSyncDirty.exchange(false, std::memory_order_acq_rel); }
@@ -171,9 +182,12 @@ private:
     std::atomic<PluginBridgeState> bridgeState { PluginBridgeState::Empty };
     std::atomic<bool> loadedIsInstrument { false };
     std::atomic<bool> defaultInstrumentHint { false };
+    std::atomic<bool> cachedHasEditor { false };
     std::atomic<bool> uiSyncDirty { false };
     std::atomic<bool> macroCacheStale { false };
     std::atomic<bool> shuttingDown { false };
+    std::atomic<bool> panicSilencePending { false };
+    std::atomic<double> lastMetaRefreshMs { 0.0 };
 
     std::atomic<int> activeMacroCount { 4 };
     std::atomic<int> learnSlot { -1 };

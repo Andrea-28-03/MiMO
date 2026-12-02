@@ -64,6 +64,18 @@ public:
     float getBpm() const noexcept override { return bpm.load(); }
     void setTransportPlaying(bool on) noexcept override { running.store(on); }
     void rewindTransport() noexcept override { samplesElapsed = 0.0; currentStep.store(0); triggerFired.store(false); }
+    void syncToTransportBeat(double beatPos, float newBpm) noexcept override
+    {
+        const float clampedBpm = juce::jlimit(30.0f, 300.0f, newBpm);
+        bpm.store(clampedBpm);
+        const int n = std::max(1, steps.load());
+        const double stepFloat = std::max(0.0, beatPos) * 4.0;
+        const long long stIdx = static_cast<long long>(std::floor(stepFloat + 1e-9));
+        currentStep.store(static_cast<int>(stIdx % n));
+        const double stepSamples = sr * (60.0 / static_cast<double>(clampedBpm)) * 0.25;
+        samplesElapsed = (stepFloat - std::floor(stepFloat)) * stepSamples;
+        triggerFired.store(false);
+    }
 
     void setParameter(const juce::String& key, float norm) override
     {
@@ -203,6 +215,55 @@ private:
     std::atomic<int> lastOut { 0 };
     std::atomic<float> lastVel { 0.9f };
     std::array<std::atomic<bool>, 4> outFired;
+};
+
+// ============================================================================
+// TASTO TRIGGER MANUALE (util-trig-button)
+// Pulsante tattile che al click del mouse invia un Trigger (trigger:out) e Gate (mod:gate).
+// ============================================================================
+class TriggerButtonNode : public mimo::audio::NodeAudioProcessor
+{
+public:
+    void reset(double /*sampleRate*/) noexcept override
+    {
+        trigPending.store(false);
+        held.store(false);
+    }
+
+    void fireManualTrigger(float velocity = 1.0f) noexcept
+    {
+        trigVel.store(juce::jlimit(0.05f, 1.0f, velocity), std::memory_order_relaxed);
+        trigPending.store(true, std::memory_order_release);
+    }
+
+    void setHeld(bool isHeld) noexcept { held.store(isHeld, std::memory_order_release); }
+    bool isHeld() const noexcept { return held.load(std::memory_order_acquire); }
+
+    bool pullTrigger(float& outVel) noexcept
+    {
+        if (!trigPending.exchange(false, std::memory_order_acq_rel))
+            return false;
+        outVel = trigVel.load(std::memory_order_relaxed);
+        return true;
+    }
+
+    float getModulationValue(const juce::String& /*pinId*/) const noexcept override
+    {
+        return held.load(std::memory_order_acquire) ? 1.0f : 0.0f;
+    }
+
+    void setParameter(const juce::String& paramKey, float normalizedValue) override
+    {
+        if (paramKey == "vel")
+            trigVel.store(juce::jlimit(0.05f, 1.0f, normalizedValue), std::memory_order_relaxed);
+    }
+
+    void processBlock(float* /*left*/, float* /*right*/, int /*numSamples*/) noexcept override {}
+
+private:
+    std::atomic<bool> trigPending { false };
+    std::atomic<bool> held { false };
+    std::atomic<float> trigVel { 1.0f };
 };
 
 } // namespace mimo::dsp

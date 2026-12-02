@@ -113,6 +113,18 @@ public:
                                int seed, bool isModulated = false,
                                juce::Colour modColour = crayonOchre);
 
+    static void drawCrayonToggleButton(juce::Graphics& g, juce::Rectangle<float> bounds,
+                                       bool isOn, juce::Colour crayonColour,
+                                       const juce::String& label, int seed,
+                                       bool isModulated = false,
+                                       juce::Colour modColour = crayonOchre);
+
+    static void drawCrayonFader(juce::Graphics& g, juce::Rectangle<float> bounds,
+                                float normValue, juce::Colour crayonColour,
+                                const juce::String& label, const juce::String& valueText,
+                                int seed, bool isModulated = false,
+                                juce::Colour modColour = crayonOchre);
+
     static void drawModWheel(juce::Graphics& g, juce::Rectangle<float> bounds,
                              float normValue, juce::Colour accentColour,
                              const juce::String& label, const juce::String& valueText,
@@ -122,6 +134,7 @@ public:
     // Icone tracciate a mano libera
     static void drawCameraIcon(juce::Graphics& g, juce::Rectangle<float> bounds);
     static void drawStudioIcon(juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour accent);
+    static void drawTimelineIcon(juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour accent);
     static void drawLiveIcon(juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour accent);
     static void drawCommunityIcon(juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour accent);
     static void drawDesignIcon(juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour accent);

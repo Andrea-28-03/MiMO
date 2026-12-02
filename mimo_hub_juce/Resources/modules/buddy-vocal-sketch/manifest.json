@@ -1,0 +1,63 @@
+{
+  "schema_version": "4.0",
+  "id": "buddy-vocal-sketch",
+  "name": "Vocal Sketch Buddy",
+  "family": "tempo",
+  "engine": "native_cpp",
+  "summary": "Canticchia o fai beatbox e trasforma la tua idea in una Parte Canzone modificabile sul Canvas.",
+  "ports": {
+    "inputs": [
+      { "id": "audio:in", "kind": "audio" },
+      { "id": "sync:bpm", "kind": "sync" }
+    ],
+    "outputs": [
+      { "id": "midi:out", "kind": "midi" },
+      { "id": "trigger:kick", "kind": "trigger" },
+      { "id": "trigger:snare", "kind": "trigger" },
+      { "id": "trigger:hat", "kind": "trigger" },
+      { "id": "sync:chord", "kind": "sync" }
+    ]
+  },
+  "parameters": [
+    {
+      "key": "mode",
+      "label": "Modalita",
+      "tier": "basic",
+      "control": "dropdown",
+      "min": 0,
+      "max": 2,
+      "default": 2,
+      "unit": "",
+      "curve": "stepped",
+      "modulatable": false,
+      "description": "Sceglie tra Melodia, Beatbox o Idea Canzone completa."
+    },
+    {
+      "key": "quantize",
+      "label": "Quantizza",
+      "tier": "basic",
+      "control": "knob",
+      "min": 0,
+      "max": 100,
+      "default": 85,
+      "unit": "%",
+      "curve": "linear",
+      "modulatable": false,
+      "description": "Allinea le note canticchiate alla griglia ritmica."
+    },
+    {
+      "key": "bpm",
+      "label": "BPM",
+      "tier": "basic",
+      "control": "knob",
+      "min": 40,
+      "max": 240,
+      "default": 120,
+      "unit": "",
+      "curve": "linear",
+      "modulatable": false,
+      "description": "Tempo di riferimento quando Sync BPM e attivo."
+    }
+  ],
+  "rockpi_macros": ["mode", "quantize", "bpm"]
+}

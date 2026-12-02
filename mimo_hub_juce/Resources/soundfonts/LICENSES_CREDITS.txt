@@ -1,0 +1,248 @@
+MiMO Hub - Commercial-Safe SoundFont2 (.sf2) Banks & Licenses
+=============================================================
+
+All curated SoundFont2 banks bundled with MiMO Hub are compiled strictly from
+permissive / public-domain commercial-safe audio libraries:
+  - CC0-1.0 Universal (Public Domain Dedication)
+  - The Unlicense (Public Domain Dedication)
+  - MIT License
+
+Major Upstream Libraries Used:
+  1. Versilian Community Sample Library (VCSL) - Versilian Studios (CC0-1.0)
+     https://github.com/sgossner/VCSL
+  2. FreePats SFZ Instruments Collection - FreePats Project & Contributors (CC0-1.0)
+     https://github.com/freepats
+  3. SFZ Instruments Community Archive - Karoryfer Samples, D. Smolken, Bigcat,
+     Jeff Learman, Zamenhof & Contributors (CC0-1.0 / Unlicense)
+     https://github.com/sfzinstruments
+  4. FluidR3_GM & FluidR3_GS - Frank Wen (MIT License)
+     Copyright (c) 2000-2002, 2008 Frank Wen (MIT)
+
+Per-Category Preset Attribution:
+--------------------------------
+
+[01] Piano (01_Piano.sf2) - 12 presets
+  - P00 Steinway B Grand | CC0-1.0 | Versilian Studios (VCSL) | VCSL Grand Piano Steinway B
+  - P01 Kawai Concert Grand | CC0-1.0 | Versilian Studios (VCSL) | VCSL Grand Piano Kawai
+  - P02 Osiris Upright Natural | CC0-1.0 | sfzinstruments / Osiris | Osiris Piano (Natural)
+  - P03 Osiris Upright Warm | CC0-1.0 | sfzinstruments / Osiris | Osiris Piano (Warm)
+  - P04 Knight Upright Piano | CC0-1.0 | Versilian Studios (VCSL) | VCSL Upright Piano Knight
+  - P05 Yamaha Studio Upright | CC0-1.0 | Versilian Studios (VCSL) | VCSL Upright Piano Yamaha
+  - P06 Upright Piano KW | CC0-1.0 | FreePats / Kinwei | FreePats Upright Piano KW
+  - P07 Vintage Piano FB | CC0-1.0 | FreePats / Roberto | FreePats Old Piano FB
+  - P08 Yamaha Grand (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P0
+  - P09 Bright Grand (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P1
+  - P10 Electric Grand (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P2
+  - P11 Honky-Tonk Saloon | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P3
+
+[02] Electric Keys & Harpsi (02_Electric_Keys.sf2) - 14 presets
+  - P00 TX81Z FM Piano | CC0-1.0 | Versilian Studios (VCSL) | VCSL TX81Z FM Piano
+  - P01 TX81Z Piano 1 | CC0-1.0 | Versilian Studios (VCSL) | VCSL TX81Z Piano 1
+  - P02 TX81Z Clavisynth | CC0-1.0 | Versilian Studios (VCSL) | VCSL TX81Z Clavisynth
+  - P03 FM Electric Piano 1 | CC0-1.0 | FreePats | FreePats FM-Piano1
+  - P04 FM Electric Piano 2 | CC0-1.0 | FreePats | FreePats FM-Piano2
+  - P05 French Harpsichord | CC0-1.0 | Versilian Studios (VCSL) | VCSL Harpsichord French
+  - P06 Italian Harpsichord | CC0-1.0 | Versilian Studios (VCSL) | VCSL Harpsichord Italian
+  - P07 Rhodes Classic EP | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P4
+  - P08 Legend DX EP 2 | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P5
+  - P09 Detuned Chorus EP | MIT | Frank Wen (FluidR3) | FluidR3_GM B8 P4
+  - P10 Detuned DX EP 2 | MIT | Frank Wen (FluidR3) | FluidR3_GM B8 P5
+  - P11 Harpsichord Stereo | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P6
+  - P12 Coupled Harpsichord | MIT | Frank Wen (FluidR3) | FluidR3_GM B8 P6
+  - P13 Funk Clavinet | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P7
+
+[03] Mallets, Bells & Glass (03_Mallets_Bells.sf2) - 15 presets
+  - P00 Marimba Concert | CC0-1.0 | Versilian Studios (VCSL) | VCSL Marimba
+  - P01 Vibraphone Hard | CC0-1.0 | Versilian Studios (VCSL) | VCSL Vibraphone Hard
+  - P02 Vibraphone Soft | CC0-1.0 | Versilian Studios (VCSL) | VCSL Vibraphone Soft
+  - P03 Xylophone Medium | CC0-1.0 | Versilian Studios (VCSL) | VCSL Xylophone Medium
+  - P04 Glockenspiel Bright | CC0-1.0 | Versilian Studios (VCSL) | VCSL Glockenspiel
+  - P05 Tubular Bells Concert | CC0-1.0 | Versilian Studios (VCSL) | VCSL Tubular Bells
+  - P06 Tubular Bells Warm | CC0-1.0 | FreePats | FreePats TubularBells
+  - P07 Hand Chimes Resonant | CC0-1.0 | Versilian Studios (VCSL) | VCSL Hand Chimes
+  - P08 Handpan Hang D Minor | CC0-1.0 | FreePats | FreePats Hang-D-minor
+  - P09 Steel Drum Trinidad | Unlicense | Jeff Learman | jlearman SteelDrum
+  - P10 Wine Glasses Singing | CC0-1.0 | Versilian Studios (VCSL) | VCSL Wine Glasses Fast
+  - P11 Crystal Glass Bells | CC0-1.0 | FreePats | FreePats Glass
+  - P12 Celesta (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P8
+  - P13 Music Box (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P10
+  - P14 Dulcimer (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P15
+
+[04] Organs & Reed Keys (04_Organ_Reed.sf2) - 14 presets
+  - P00 Pipe Organ Great Full | CC0-1.0 | Versilian Studios (VCSL) | VCSL Pipe Organ Loud
+  - P01 Pipe Organ Quiet Choir | CC0-1.0 | Versilian Studios (VCSL) | VCSL Pipe Organ Quiet
+  - P02 Pipe Organ Sub Pedal | CC0-1.0 | Versilian Studios (VCSL) | VCSL Pipe Organ Pedal
+  - P03 Renaissance Organ 8ft | CC0-1.0 | Versilian Studios (VCSL) | VCSL Renaissance Organ 8'
+  - P04 Renaissance Organ 4ft | CC0-1.0 | Versilian Studios (VCSL) | VCSL Renaissance Organ 4'
+  - P05 Renaissance Organ Full | CC0-1.0 | Versilian Studios (VCSL) | VCSL Renaissance Organ Full
+  - P06 Button Accordion | CC0-1.0 | FreePats / HN | FreePats Button Accordion HN
+  - P07 Hohner Blues Harmonica | CC0-1.0 | Versilian Studios (VCSL) | VCSL Hohner Special20
+  - P08 Hohner Chromatic Vib | CC0-1.0 | Versilian Studios (VCSL) | VCSL Hohner Super64 Vib
+  - P09 Drawbar Organ (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P16
+  - P10 Percussive Jazz Organ | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P17
+  - P11 Rock Overdrive Organ | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P18
+  - P12 Italian Accordion (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B8 P21
+  - P13 Tango Bandoneon | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P23
+
+[05] Guitars, Harp & Plucked (05_Guitars_Harp.sf2) - 14 presets
+  - P00 Spanish Classical Gtr | CC0-1.0 | FreePats | FreePats SpanishClassicalGuitar
+  - P01 Emily Clean Electric | CC0-1.0 | Karoryfer Samples | karoryfer Emilyguitar Clean
+  - P02 Emily Rock Electric | CC0-1.0 | Karoryfer Samples | karoryfer Emilyguitar Basic
+  - P03 Concert Pedal Harp | CC0-1.0 | Versilian Studios (VCSL) | VCSL Concert Harp
+  - P04 Celtic Folk Harp | CC0-1.0 | Versilian Studios (VCSL) | VCSL Folk Harp
+  - P05 Ukulele Acoustic | CC0-1.0 | FreePats | FreePats Ukulele
+  - P06 Folk Strumstick | CC0-1.0 | Versilian Studios (VCSL) | VCSL Strumstick Finger
+  - P07 Ganjo Resonator | CC0-1.0 | sfzinstruments | sfzinstruments Ganjo
+  - P08 Nylon Guitar (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P24
+  - P09 12-String Acoustic | MIT | Frank Wen (FluidR3) | FluidR3_GM B8 P25
+  - P10 Jazz Hollowbody | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P26
+  - P11 Funk Strat Clean | MIT | Frank Wen (FluidR3) | FluidR3_GM B8 P28
+  - P12 Overdrive Lead Gtr | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P29
+  - P13 Distortion Power Gtr | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P30
+
+[06] Bass Acoustic & Synth (06_Bass.sf2) - 13 presets
+  - P00 Rubner Double Bass Pz | CC0-1.0 | D. Smolken / Karoryfer | dsmolken Double Bass Pizz
+  - P01 Rubner Double Bass Arc | CC0-1.0 | D. Smolken / Karoryfer | dsmolken Double Bass Arco
+  - P02 Fingered Electric Bass | CC0-1.0 | FreePats / YR | FreePats FingerBassYR
+  - P03 Picked Electric Bass | CC0-1.0 | FreePats / YR | FreePats PickedBassYR
+  - P04 Lately TX81Z Bass | CC0-1.0 | FreePats | FreePats LatelyBass
+  - P05 Analog Synth Bass 1 | CC0-1.0 | FreePats | FreePats SynthBass1
+  - P06 Sub Synth Bass 2 | CC0-1.0 | FreePats | FreePats SynthBass2
+  - P07 Growly Bass Clean | CC0-1.0 | Karoryfer Samples | karoryfer GrowlyBass Clean
+  - P08 Growly Bass Dirty | CC0-1.0 | Karoryfer Samples | karoryfer GrowlyBass Dirty
+  - P09 Growly Bass Vicious | CC0-1.0 | Karoryfer Samples | karoryfer GrowlyBass Vicious
+  - P10 Funk Slap Bass (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P36
+  - P11 Fretless Bass (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P35
+  - P12 Acid Reso Bass (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B8 P38
+
+[07] Strings & Vocal Choir (07_Strings_Choir.sf2) - 14 presets
+  - P00 Solo Cello Bowed | CC0-1.0 | Bigcat & Karoryfer | karoryfer-bigcat Cello Bowed
+  - P01 Solo Cello Pizzicato | CC0-1.0 | Bigcat & Karoryfer | karoryfer-bigcat Cello Plucked
+  - P02 Synth Strings Ens 1 | CC0-1.0 | FreePats | FreePats SynthStrings1
+  - P03 Synth Strings Warm 2 | CC0-1.0 | FreePats | FreePats SynthStrings2
+  - P04 Solo Violin (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P40
+  - P05 Slow Solo Violin | MIT | Frank Wen (FluidR3) | FluidR3_GM B8 P40
+  - P06 Solo Viola (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P41
+  - P07 Pizzicato Section | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P45
+  - P08 Full String Ensemble | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P48
+  - P09 Slow String Swell | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P49
+  - P10 Tremolo Strings | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P44
+  - P11 Ahh Concert Choir | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P52
+  - P12 Ooh Vocal Choir | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P53
+  - P13 Solo Vox Lead | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P85
+
+[08] Brass, Sax & Winds (08_Brass_Winds.sf2) - 16 presets
+  - P00 Tenor Sax Natural | CC0-1.0 | Versilian Studios (VCSL) | VCSL Tenor Sax Non-Vib
+  - P01 Saxello Expressive | CC0-1.0 | Versilian Studios (VCSL) | VCSL Saxello Vibrato
+  - P02 Soprano Recorder | CC0-1.0 | Versilian Studios (VCSL) | VCSL Baroque Soprano Recorder
+  - P03 Alto Recorder Vib | CC0-1.0 | Versilian Studios (VCSL) | VCSL Baroque Alto Recorder
+  - P04 Tenor Recorder | CC0-1.0 | Versilian Studios (VCSL) | VCSL Baroque Tenor Recorder
+  - P05 BearSax Solo Poly | CC0-1.0 | Karoryfer Samples | karoryfer Bear-Sax Poly
+  - P06 War Tuba Brass Poly | CC0-1.0 | Karoryfer Samples | karoryfer War-Tuba Poly
+  - P07 Weresax Alto Sax | CC0-1.0 | Karoryfer Samples | karoryfer Weresax
+  - P08 Brass Trumpet (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P56
+  - P09 Harmon Muted Trumpet | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P59
+  - P10 Trombone Slide (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P57
+  - P11 French Horns (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P60
+  - P12 Full Brass Section | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P61
+  - P13 Concert Flute (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P73
+  - P14 Clarinet (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P71
+  - P15 Oboe Reed (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P68
+
+[09] World & Ethnic (09_World_Ethnic.sf2) - 16 presets
+  - P00 Erhu Chinese Fiddle | CC0-1.0 | sfzinstruments | aliexpress Erhu Long
+  - P01 Cithara Barbarica Lyre | CC0-1.0 | sfzinstruments | cithara-barbarica Finger
+  - P02 Dan Tranh Zither | CC0-1.0 | Versilian Studios (VCSL) | VCSL Dan Tranh Normal
+  - P03 Kalimba Kenya Thumb | CC0-1.0 | Versilian Studios (VCSL) | VCSL Kalimba Kenya
+  - P04 Kalimba Tanzania | CC0-1.0 | Versilian Studios (VCSL) | VCSL Kalimba Tanzania
+  - P05 Mbira Nyamaropa Low B | CC0-1.0 | Versilian Studios (VCSL) | VCSL Mbira Nyamaropa
+  - P06 Nyunga Nyunga Thumb | CC0-1.0 | Versilian Studios (VCSL) | VCSL Nyunga Nyunga
+  - P07 African Balafon | CC0-1.0 | Versilian Studios (VCSL) | VCSL Balafon Traditional
+  - P08 Clay Ocarina Folk | CC0-1.0 | FreePats | FreePats Ocarina
+  - P09 Highland Bagpipe | CC0-1.0 | FreePats | FreePats Bagpipe Small
+  - P10 Bobobo Bamboo Flute | CC0-1.0 | Karoryfer Samples | karoryfer Gogodze Bobobo
+  - P11 Didgeridoo Phrases | CC0-1.0 | Versilian Studios (VCSL) | VCSL Didgeridoo
+  - P12 Indian Sitar (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P104
+  - P13 Shakuhachi Bamboo | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P77
+  - P14 Japanese Koto (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P107
+  - P15 Andean Pan Flute | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P75
+
+[10] Synth Leads & Brass (10_Synth_Leads.sf2) - 13 presets
+  - P00 Pure Square Lead | CC0-1.0 | FreePats | FreePats SynthSquare
+  - P01 Synth Fifths Saw | CC0-1.0 | FreePats | FreePats SynthFifths
+  - P02 Calliope Air Lead | CC0-1.0 | FreePats | FreePats SynthCalliope
+  - P03 Analog Bass & Lead | CC0-1.0 | FreePats | FreePats SynthBassLead
+  - P04 Synth Brass 1 Poly | CC0-1.0 | FreePats | FreePats SynthBrass1
+  - P05 Synth Brass 2 Fat | CC0-1.0 | FreePats | FreePats SynthBrass2
+  - P06 Cowsynth Fancy Pluck | CC0-1.0 | Karoryfer Samples | karoryfer Cowsynth Pluck
+  - P07 Cowsynth Baggy Lead | CC0-1.0 | Karoryfer Samples | karoryfer Cowsynth Baggy
+  - P08 Sawtooth Lead (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P81
+  - P09 Pure Sine Sub Lead | MIT | Frank Wen (FluidR3) | FluidR3_GM B8 P80
+  - P10 Charang Rock Synth | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P84
+  - P11 Polysynth 80s (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P90
+  - P12 Fantasia Bell Synth | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P88
+
+[11] Synth Pads & Atmos (11_Synth_Pads.sf2) - 14 presets
+  - P00 Analog Sweep Pad | CC0-1.0 | FreePats | FreePats SweepPad
+  - P01 New Age Dream Pad | CC0-1.0 | FreePats | FreePats NewAge
+  - P02 Crystal Shimmer Pad | CC0-1.0 | FreePats | FreePats SynthCrystal
+  - P03 Bowed Glass Pad | CC0-1.0 | FreePats | FreePats SynthPadBowed
+  - P04 Ethereal Choir Pad | CC0-1.0 | FreePats | FreePats SynthPadChoir
+  - P05 Cinematic Soundtrack | CC0-1.0 | FreePats | FreePats SynthSoundtrack
+  - P06 Cowsynth Lonely Pad | CC0-1.0 | Karoryfer Samples | karoryfer Cowsynth Lonely Pad
+  - P07 Cowsynth Fancy Organ | CC0-1.0 | Karoryfer Samples | karoryfer Cowsynth Fancy Organ
+  - P08 Warm Analog Pad (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P89
+  - P09 Halo Shimmer (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P94
+  - P10 Ice Rain Texture | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P96
+  - P11 Space Voice Pad | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P91
+  - P12 Atmosphere Pad (GM) | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P99
+  - P13 Echo Drops Ambient | MIT | Frank Wen (FluidR3) | FluidR3_GM B0 P102
+
+[12] Drums & Percussion (12_Drums_Percussion.sf2) - 14 presets
+  - P00 Standard Acoustic Kit | MIT | Frank Wen (FluidR3) | FluidR3_GM B128 P0
+  - P01 TR-808 Classic Kit | MIT | Frank Wen (FluidR3) | FluidR3_GM B128 P25
+  - P02 Electronic Electro Kit | MIT | Frank Wen (FluidR3) | FluidR3_GM B128 P24
+  - P03 Power Rock Kit | MIT | Frank Wen (FluidR3) | FluidR3_GM B128 P16
+  - P04 Jazz Brush Kit | MIT | Frank Wen (FluidR3) | FluidR3_GM B128 P40
+  - P05 Jazz Live Kit | MIT | Frank Wen (FluidR3) | FluidR3_GM B128 P32
+  - P06 Orchestra Concert Kit | MIT | Frank Wen (FluidR3) | FluidR3_GM B128 P48
+  - P07 VCSL World & Drum Kit | CC0-1.0 | Versilian Studios (VCSL) | VCSL Multi-Percussion GM Kit
+  - P08 Unruly Kit (Sticks) | CC0-1.0 | Karoryfer Samples | karoryfer Unruly Drums Sticks
+  - P09 Unruly Kit (Brushes) | CC0-1.0 | Karoryfer Samples | karoryfer Unruly Drums Brushes
+  - P10 World Percussion Set | CC0-1.0 | FreePats | FreePats WorldPercussion
+  - P11 Synth Percussion Set | CC0-1.0 | FreePats | FreePats SynthesizerPercussion
+  - P12 Cajon Multi-Hit Kit | CC0-1.0 | Karoryfer Samples | karoryfer Gogodze Cajon
+  - P13 Symphonic Timpani | CC0-1.0 | FreePats | FreePats Timpani
+
+[13] Experimental Acoustic (13_Experimental_Acoustic.sf2) - 13 presets
+  - P00 Scary Prepared Piano | CC0-1.0 | Karoryfer Samples | karoryfer Scarypiano
+  - P01 Horse Pulse Pluck | CC0-1.0 | Karoryfer Samples | karoryfer HorsePulse Pluck
+  - P02 Horse Pulse Bowed Scrape | CC0-1.0 | Karoryfer Samples | karoryfer HorsePulse Scrape
+  - P03 Body Percussion Claps | CC0-1.0 | sfzinstruments | sfzinstruments Body Percussion
+  - P04 Bowed Psaltery | CC0-1.0 | Versilian Studios (VCSL) | VCSL Psaltery LongBow
+  - P05 Anvil & Brake Drum | CC0-1.0 | Versilian Studios (VCSL) | VCSL Anvil + Brake Drum
+  - P06 Flexatone & Vibraslap | CC0-1.0 | Versilian Studios (VCSL) | VCSL Flexatone + Vibraslap + Slit Drum
+  - P07 Ocean Drum & Bowed Cymb | CC0-1.0 | Versilian Studios (VCSL) | VCSL Ocean Drum + Bowed Cymbal + Gong
+  - P08 Siren, Train & Chimes | CC0-1.0 | Versilian Studios (VCSL) | VCSL Siren + Train Whistle + Ball Whistle + Mark Trees
+  - P09 Unruly Hardware Clicks | CC0-1.0 | Karoryfer Samples | karoryfer Unruly Clicks
+  - P10 Bearcussion Vocal Perc | CC0-1.0 | Karoryfer Samples | karoryfer Bear-Sax Bearcussion
+  - P11 Bearborg Hybrid Organ | CC0-1.0 | Karoryfer Samples | karoryfer Bear-Sax Bearborg
+  - P12 War Tubaborg Hybrid | CC0-1.0 | Karoryfer Samples | karoryfer War-Tuba Tubaborg
+
+[14] Experimental Synth & FX (14_Experimental_Synth.sf2) - 16 presets
+  - P00 Blackheart Cyborg Str | CC0-1.0 | Karoryfer Samples | karoryfer String Cyborgs Blackheart
+  - P01 Blackheart Noise Mach | CC0-1.0 | Karoryfer Samples | karoryfer String Cyborgs Noise
+  - P02 Caveman Cosmonaut | CC0-1.0 | Karoryfer Samples | karoryfer Caveman Cosmonaut
+  - P03 Squidpipes Alien Pipe | CC0-1.0 | Karoryfer Samples | karoryfer Squidpipes
+  - P04 Squidotron Weird Lead | CC0-1.0 | Karoryfer Samples | karoryfer Squidotron
+  - P05 Squynth Digital Texture | CC0-1.0 | Karoryfer Samples | karoryfer Squynth
+  - P06 Stickmuster Glitch 1 | CC0-1.0 | sfzinstruments / Zamenhof | Zamenhof Stickmusterstuch Error Eins
+  - P07 Stickmuster Glitch 2 | CC0-1.0 | sfzinstruments / Zamenhof | Zamenhof Stickmusterstuch Error Zwei
+  - P08 Cowsynth Asthmatic Org | CC0-1.0 | Karoryfer Samples | karoryfer Cowsynth Asthmatic Organ
+  - P09 Saxcordion Hybrid | CC0-1.0 | Karoryfer Samples | karoryfer Weresax Saxcordion
+  - P10 Sci-Fi Space Textures | CC0-1.0 | FreePats | FreePats SynthSciFi
+  - P11 Goblins Dark Atmos | CC0-1.0 | FreePats | FreePats SynthGoblins
+  - P12 GS Laser Gun & Sci-Fi | MIT | Frank Wen (FluidR3) | FluidR3_GS B2 P127
+  - P13 GS StarShip Warp | MIT | Frank Wen (FluidR3) | FluidR3_GS B8 P125
+  - P14 GS Vinyl Scratch | MIT | Frank Wen (FluidR3) | FluidR3_GS B4 P124
+  - P15 GS SFX Soundboard | MIT | Frank Wen (FluidR3) | FluidR3_GS B128 P56

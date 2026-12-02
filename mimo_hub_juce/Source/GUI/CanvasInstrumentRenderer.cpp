@@ -415,7 +415,12 @@ void CanvasRenderer::paintInstrumentNode(juce::Graphics& g, MainComponent& comp,
             bool isModulated = false; juce::Colour modCol = MiMOLookAndFeel::crayonCyan;
             for (const auto& c : comp.cables)
                 if (c.targetNodeId == node.id && (c.targetPinId == ("mod:" + p.key) || c.targetPinId == ("param:direct." + p.key))) { isModulated = true; modCol = c.colour; break; }
-            MiMOLookAndFeel::drawCrayonKnob(g, kh.worldBounds, p.getNormalized(), isLfo ? juce::Colour(0xFFF59E42) : node.crayonColour, p.label, p.getFormattedValue(), (node.id + p.key).hashCode(), isModulated, modCol);
+            if (p.controlStyle == KnobParam::ControlStyle::ToggleButton)
+                MiMOLookAndFeel::drawCrayonToggleButton(g, kh.worldBounds, p.getNormalized() >= 0.5f, isLfo ? juce::Colour(0xFFF59E42) : node.crayonColour, p.label, (node.id + p.key).hashCode(), isModulated, modCol);
+            else if (p.controlStyle == KnobParam::ControlStyle::Fader)
+                MiMOLookAndFeel::drawCrayonFader(g, kh.worldBounds, p.getNormalized(), isLfo ? juce::Colour(0xFFF59E42) : node.crayonColour, p.label, p.getFormattedValue(), (node.id + p.key).hashCode(), isModulated, modCol);
+            else
+                MiMOLookAndFeel::drawCrayonKnob(g, kh.worldBounds, p.getNormalized(), isLfo ? juce::Colour(0xFFF59E42) : node.crayonColour, p.label, p.getFormattedValue(), (node.id + p.key).hashCode(), isModulated, modCol);
         }
     }
 

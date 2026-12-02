@@ -78,29 +78,54 @@ public:
 
     void feedAudioInput(const float* inL, const float* inR, int numSamples) noexcept
     {
-        if (numSamples <= 0) return;
-        const int n = std::min(numSamples, kScratchMax);
-        if (inL != nullptr)
-            std::copy_n(inL, n, scratchInL.data());
-        else
-            std::fill_n(scratchInL.data(), n, 0.0f);
-
-        if (inR != nullptr)
-            std::copy_n(inR, n, scratchInR.data());
-        else
-            std::copy_n(scratchInL.data(), n, scratchInR.data());
-        hasFreshInput = n;
+        if (numSamples <= 0 || inL == nullptr) return;
+        int wr = inRingWrite.load(std::memory_order_relaxed);
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const size_t idx = static_cast<size_t>(wr % kInRingSize);
+            inRingL[idx] = inL[i];
+            inRingR[idx] = (inR != nullptr) ? inR[i] : inL[i];
+            ++wr;
+        }
+        inRingWrite.store(wr, std::memory_order_release);
     }
 
     void processBlock(float* left, float* right, int numSamples) noexcept override
     {
         if (left == nullptr || numSamples <= 0) return;
         const int n = std::min(numSamples, kScratchMax);
+        const int wr = inRingWrite.load(std::memory_order_acquire);
+        int rd = inRingRead.load(std::memory_order_relaxed);
+        if (wr - rd > kInRingSize)
+            rd = wr - kInRingSize;
+        const int avail = std::max(0, wr - rd);
+        const int takeIn = std::min(n, avail);
+        for (int i = 0; i < takeIn; ++i)
+        {
+            const size_t idx = static_cast<size_t>((rd + i) % kInRingSize);
+            scratchInL[static_cast<size_t>(i)] = inRingL[idx];
+            scratchInR[static_cast<size_t>(i)] = inRingR[idx];
+        }
+        if (takeIn > 0)
+        {
+            for (int i = takeIn; i < n; ++i)
+            {
+                scratchInL[static_cast<size_t>(i)] = 0.0f;
+                scratchInR[static_cast<size_t>(i)] = 0.0f;
+            }
+            inRingRead.store(rd + takeIn, std::memory_order_release);
+            hasFreshInput = n;
+        }
+        else
+        {
+            hasFreshInput = 0;
+        }
         const int t = juce::jlimit(0, kMaxTakes - 1, activeTake.load(std::memory_order_acquire));
         const bool rec = isRecordingNow.load(std::memory_order_acquire);
-        const bool play = transportPlaying.load(std::memory_order_acquire);
+        const bool suppressed = isSequencerClockSuppressed();
+        const bool play = transportPlaying.load(std::memory_order_acquire) && !suppressed;
         const bool muted = isMuted.load(std::memory_order_acquire);
-        const int mon = monitorMode.load(std::memory_order_acquire); // 0=Off, 1=Auto, 2=Direct
+        const int mon = suppressed ? 0 : monitorMode.load(std::memory_order_acquire); // 0=Off, 1=Auto, 2=Direct
         const float g = gain.load(std::memory_order_acquire);
 
         int pos = playheadSample.load(std::memory_order_acquire);
@@ -263,6 +288,7 @@ public:
 
 private:
     static constexpr int kScratchMax = 2048;
+    static constexpr int kInRingSize = 16384;
     double sr = 48000.0;
     float envGain = 0.0f;
     int hasFreshInput = 0;
@@ -270,6 +296,10 @@ private:
     std::array<std::vector<float>, kMaxTakes> takeL;
     std::array<std::vector<float>, kMaxTakes> takeR;
     std::array<std::atomic<int>, kMaxTakes> takeLengthSamples {};
+    std::array<float, kInRingSize> inRingL {};
+    std::array<float, kInRingSize> inRingR {};
+    std::atomic<int> inRingWrite { 0 };
+    std::atomic<int> inRingRead { 0 };
     std::array<float, kScratchMax> scratchInL {};
     std::array<float, kScratchMax> scratchInR {};
 

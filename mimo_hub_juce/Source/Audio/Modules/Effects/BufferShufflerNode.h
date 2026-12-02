@@ -46,12 +46,18 @@ public:
     {
         if (paramKey == "vol" || paramKey == "volume")
         {
-            volParam.store(juce::jlimit(0.0f, 1.5f, normalizedValue));
-            setOutputGain(volParam.load());
+            const float vol = (normalizedValue > 1.0f)
+                ? juce::jlimit(0.0f, 1.5f, normalizedValue)
+                : juce::jlimit(0.0f, 1.5f, normalizedValue * 1.5f);
+            volParam.store(vol);
+            setOutputGain(vol);
         }
         else if (paramKey == "grid")
         {
-            gridParam.store(static_cast<int>(std::round(juce::jlimit(0.0f, 3.0f, normalizedValue)))); // 0: 1/4, 1: 1/8, 2: 1/16, 3: 1/32
+            const float scaled = (normalizedValue > 1.0f)
+                ? juce::jlimit(0.0f, 3.0f, normalizedValue)
+                : juce::jlimit(0.0f, 1.0f, normalizedValue) * 3.0f;
+            gridParam.store(static_cast<int>(std::round(scaled))); // 0: 1/4, 1: 1/8, 2: 1/16, 3: 1/32
         }
         else if (paramKey == "repeats")
         {
@@ -84,9 +90,9 @@ public:
     void setBpm(float newBpm) override
     {
         if (newBpm >= 30.0f && newBpm <= 300.0f)
-            bpm = newBpm;
+            bpm.store(newBpm, std::memory_order_release);
     }
-    float getBpm() const noexcept override { return bpm; }
+    float getBpm() const noexcept override { return bpm.load(std::memory_order_acquire); }
 
     void processBlock(float* left, float* right, int numSamples) noexcept override
     {
@@ -102,7 +108,8 @@ public:
         // Divisioni di griglia ritmica (in frazioni di quarto a 120 bpm default)
         // 0: 1/4 (1 beat), 1: 1/8 (0.5 beat), 2: 1/16 (0.25 beat), 3: 1/32 (0.125 beat)
         static constexpr float gridFractions[4] = { 1.0f, 0.5f, 0.25f, 0.125f };
-        const float beatDurationSamples = static_cast<float>(sampleRate * 60.0 / static_cast<double>(bpm));
+        const float curBpm = juce::jlimit(30.0f, 300.0f, bpm.load(std::memory_order_acquire));
+        const float beatDurationSamples = static_cast<float>(sampleRate * 60.0 / static_cast<double>(curBpm));
         const int sliceSamples = std::max(128, static_cast<int>(beatDurationSamples * gridFractions[juce::jlimit(0, 3, gridIdx)]));
 
         for (int i = 0; i < numSamples; ++i)
@@ -193,7 +200,7 @@ public:
 
 private:
     double sampleRate = 48000.0;
-    float bpm = 120.0f;
+    std::atomic<float> bpm { 120.0f };
     int bufferSize = 131072;
     std::vector<float> bufL;
     std::vector<float> bufR;

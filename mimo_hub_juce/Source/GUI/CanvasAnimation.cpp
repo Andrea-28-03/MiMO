@@ -10,9 +10,37 @@
 namespace mimo
 {
 
+namespace
+{
+juce::String describeModSource(const CanvasNode* srcNode, const juce::String& pinId)
+{
+    if (srcNode == nullptr)
+        return {};
+    if (srcNode->isHandVisionNode())
+    {
+        if (pinId == "mod:dx_x" || pinId == "mod:x") return "Mano DX (X)";
+        if (pinId == "mod:dx_y" || pinId == "mod:y") return "Mano DX (Y)";
+        if (pinId == "mod:dx_z" || pinId == "mod:z" || pinId == "mod:mot") return "Mano DX (Z)";
+        if (pinId == "mod:dx_fist" || pinId == "mod:fist") return "Mano DX (Pugno)";
+        if (pinId == "mod:dx_tilt" || pinId == "mod:tilt") return "Mano DX (Tilt)";
+        if (pinId == "mod:sx_x") return "Mano SX (X)";
+        if (pinId == "mod:sx_y") return "Mano SX (Y)";
+        if (pinId == "mod:sx_z") return "Mano SX (Z)";
+        if (pinId == "mod:sx_fist") return "Mano SX (Pugno)";
+        if (pinId == "mod:sx_tilt") return "Mano SX (Tilt)";
+        if (pinId.startsWith("mod:sx_")) return "Mano SX (" + pinId.substring(7) + ")";
+        if (pinId.startsWith("mod:dx_")) return "Mano DX (" + pinId.substring(7) + ")";
+        return "Mani 3D";
+    }
+    return srcNode->label.isNotEmpty() ? srcNode->label : srcNode->id;
+}
+} // namespace
+
 void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
 {
     if (comp.dragMode == MainComponent::DragMode::TurnKnob || comp.dragMode == MainComponent::DragMode::TurnInnerKnob)
+        return;
+    if (comp.activeTab == MainComponent::ActiveTab::Timeline && !comp.audioEngine.getGlobalTransport().isRecording())
         return;
 
     // 2 quick passes so chained CV nodes (e.g. Eye -> Buddy Math -> Synth Knob) propagate with zero lag
@@ -269,11 +297,26 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
 
         if (modVal >= 0.0f)
         {
+            const auto trModSnap = comp.audioEngine.getGlobalTransport().getSnapshot();
+            const bool timelinePlayingNoRec = (comp.activeTab == MainComponent::ActiveTab::Timeline || comp.timeline.ghostHandsEnabled) &&
+                                              trModSnap.playing && !trModSnap.recording;
+            auto isDrivenByTimelineGhost = [&](const juce::String& targetId, const juce::String& pKey) -> bool
+            {
+                if (!timelinePlayingNoRec) return false;
+                const auto it = comp.timeline.ghostVisualStates.find(
+                    mimo::data::TimelineProject::makeGhostKey(targetId, pKey));
+                return it != comp.timeline.ghostVisualStates.end() && it->second.hasAutomation && !it->second.overridden;
+            };
+
+            const juce::String srcHumanLabel = describeModSource(srcNode, c.sourcePinId);
             modVal = juce::jlimit(0.0f, 1.0f, modVal);
             if (c.targetPinId == "inst:tone")
             {
-                const float targetHz = 120.0f + modVal * 6800.0f;
-                comp.synthFilterCutoffHz.store(targetHz);
+                if (!isDrivenByTimelineGhost(c.targetNodeId, "tone"))
+                {
+                    const float targetHz = 120.0f + modVal * 6800.0f;
+                    comp.synthFilterCutoffHz.store(targetHz);
+                }
             }
             else if (c.targetPinId == "mod:in")
             {
@@ -338,6 +381,7 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
                             {
                                 if (!dst.directParams.empty()) dst.directParams[0].setFromNormalized(nextNorm);
                                 comp.audioEngine.setModulation(dst.id, "master", nextNorm);
+                                comp.recordAutomationForNodeParam(dst.id, "master", nextNorm, srcHumanLabel);
                                 needsRepaint = true;
                             }
                         }
@@ -364,6 +408,7 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
                                     else if (sub == "pan")  ch.pan    = -1.0f  + nextNorm * 2.0f;
                                     else if (sub == "vol")  ch.volume = nextNorm * 1.5f;
                                     comp.audioEngine.setModulation(dst.id, paramKey, nextNorm);
+                                    comp.recordAutomationForNodeParam(dst.id, paramKey, nextNorm, srcHumanLabel);
                                     needsRepaint = true;
                                 }
                             }
@@ -375,12 +420,15 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
                     {
                         if (dp.key == paramKey)
                         {
+                            if (isDrivenByTimelineGhost(dst.id, dp.key))
+                                continue;
                             const float curNorm = dp.getNormalized();
                             const float nextNorm = (dspMod >= 0.0f) ? modVal : (curNorm * 0.12f + modVal * 0.88f);
                             if (std::abs(nextNorm - curNorm) > 0.0005f)
                             {
                                 dp.setFromNormalized(nextNorm);
                                 comp.audioEngine.setModulation(dst.id, dp.key, nextNorm);
+                                comp.recordAutomationForNodeParam(dst.id, dp.key, nextNorm, srcHumanLabel);
                                 if (CanvasGraphHelper::supportsCt200ToneSelector(dst))
                                 {
                                     auto& bank = mimo::dsp::MiMOSoundBank::instance();
@@ -428,12 +476,15 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
                         {
                             if (p.key == paramKey)
                             {
+                                if (isDrivenByTimelineGhost(dst.id, p.key))
+                                    continue;
                                 const float curNorm = p.getNormalized();
                                 const float nextNorm = (dspMod >= 0.0f) ? modVal : (curNorm * 0.12f + modVal * 0.88f);
                                 if (std::abs(nextNorm - curNorm) > 0.0005f)
                                 {
                                     p.setFromNormalized(nextNorm);
                                     comp.audioEngine.setModulation(dst.id, p.key, nextNorm);
+                                    comp.recordAutomationForNodeParam(dst.id, p.key, nextNorm, srcHumanLabel);
                                     needsRepaint = true;
                                 }
                             }
@@ -834,10 +885,84 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
             needsRepaint = true;
     }
 
+    const auto recSnap = comp.audioEngine.getGlobalTransport().getSnapshot();
+    bool timelineDrivingHand = false;
+    if (recSnap.playing && (comp.activeTab == MainComponent::ActiveTab::Timeline || comp.timeline.ghostHandsEnabled))
+    {
+        for (const auto& trk : comp.timeline.tracks)
+        {
+            if (trk.mute) continue;
+            for (const auto& lane : trk.automationLanes)
+            {
+                if (!lane.bypassed && !lane.ghostOverridden && !lane.points.empty() &&
+                    (lane.paramKey == "hand_x" || lane.paramKey == "hand_y" || lane.paramKey == "hand_z"))
+                {
+                    timelineDrivingHand = true;
+                    break;
+                }
+            }
+            if (timelineDrivingHand) break;
+        }
+    }
+
+    static bool sHandWasActive = false;
     if (comp.latestEyeState.hasHand)
-        comp.audioEngine.setHand3D(comp.latestEyeState.palmX, comp.latestEyeState.palmY, comp.latestEyeState.palmZ, true);
-    else
+    {
+        const bool suppressLiveHandInTimeline = (comp.activeTab == MainComponent::ActiveTab::Timeline && !recSnap.recording);
+        if (!suppressLiveHandInTimeline)
+        {
+            comp.audioEngine.setHand3D(comp.latestEyeState.palmX, comp.latestEyeState.palmY, comp.latestEyeState.palmZ, true);
+            sHandWasActive = true;
+        }
+        else if (!timelineDrivingHand && sHandWasActive)
+        {
+            comp.audioEngine.setHand3D(0.5f, 0.5f, 0.5f, false);
+            sHandWasActive = false;
+        }
+
+        if (recSnap.playing && recSnap.recording)
+        {
+            bool anyArmedTrack = false;
+            for (const auto& t : comp.timeline.tracks)
+                if (!t.disconnectedFromMixer && t.recordArmed) { anyArmedTrack = true; break; }
+
+            auto isThereminNodeId = [&](const juce::String& nid) -> bool
+            {
+                for (const auto& sn : comp.nodes)
+                    if (sn.id == nid && (sn.instrumentEngine.containsIgnoreCase("Theremin") || sn.id.containsIgnoreCase("theremin")))
+                        return true;
+                return false;
+            };
+
+            for (const auto& trk : comp.timeline.tracks)
+            {
+                if (trk.disconnectedFromMixer) continue;
+                if (anyArmedTrack && !trk.recordArmed) continue;
+
+                juce::String thereminTargetId;
+                if (isThereminNodeId(trk.nodeId))
+                    thereminTargetId = trk.nodeId;
+                else
+                {
+                    for (const auto& instId : trk.attachedInstrumentIds)
+                    {
+                        if (isThereminNodeId(instId)) { thereminTargetId = instId; break; }
+                    }
+                }
+                if (thereminTargetId.isNotEmpty())
+                {
+                    comp.recordAutomationForNodeParam(thereminTargetId, "hand_x", comp.latestEyeState.palmX, "Mano DX (X)");
+                    comp.recordAutomationForNodeParam(thereminTargetId, "hand_y", comp.latestEyeState.palmY, "Mano DX (Y)");
+                    comp.recordAutomationForNodeParam(thereminTargetId, "hand_z", comp.latestEyeState.palmZ, "Mano DX (Z)");
+                }
+            }
+        }
+    }
+    else if (!timelineDrivingHand && sHandWasActive)
+    {
         comp.audioEngine.setHand3D(0.5f, 0.5f, 0.5f, false);
+        sHandWasActive = false;
+    }
 
     if (comp.audioEngine.pollAnyActiveDirectorOrClock() && comp.activeTab == ActiveTab::Studio)
         needsRepaint = true;
@@ -873,7 +998,7 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
             needsRepaint = true;
         }
     }
-    const int tabCount = comp.creatorModeEnabled ? 4 : 3;
+    const int tabCount = comp.creatorModeEnabled ? 5 : 4;
     const int activeTabIdx = juce::jlimit(0, tabCount - 1, static_cast<int>(comp.activeTab));
     const auto targetTabRect = BottomDock::getDockTabBounds(comp, activeTabIdx);
     if (!comp.dockAnimInitialized)

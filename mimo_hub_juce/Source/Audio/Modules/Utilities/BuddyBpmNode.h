@@ -77,6 +77,18 @@ public:
         beatTriggered.store(false);
         barTriggered.store(false);
     }
+    void syncToTransportBeat(double beatPos, float newBpm) noexcept override
+    {
+        bpm.store(juce::jlimit(30.0f, 300.0f, newBpm));
+        const double b = std::max(0.0, beatPos);
+        const double frac = b - std::floor(b);
+        phaseAcc = frac;
+        beatCounter = static_cast<int>(static_cast<long long>(std::floor(b + 1e-9)) % 4);
+        beatIndex.store(beatCounter);
+        beatPhase.store(static_cast<float>(frac));
+        beatTriggered.store(false);
+        barTriggered.store(false);
+    }
 
     bool pullBeatTrigger() noexcept
     {

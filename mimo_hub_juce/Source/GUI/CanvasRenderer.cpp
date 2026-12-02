@@ -3,6 +3,8 @@
 #include "PresetCatalog.h"
 #include "MiMOLookAndFeel.h"
 #include "ThemeAssetPack.h"
+#include "TrackCardGroupUi.h"
+#include "StudioGhostOverlay.h"
 #include <algorithm>
 
 namespace mimo
@@ -28,9 +30,13 @@ void CanvasRenderer::paintStudioCanvas(juce::Graphics& g, MainComponent& comp)
     // 3. Disegna ciascun Nodo del Canvas seguito immediatamente dai suoi Pin (Z-Index Rigoroso & Occlusione, Task 12.1.5)
     for (const auto& node : comp.nodes)
     {
+        if (TrackCardGroupUi::isNodeHiddenByCollapsedGroup(comp, node.id))
+            continue;
         paintCanvasNode(g, comp, node);
         paintPinsForNode(g, comp, allPins, node.id);
     }
+
+    StudioGhostOverlay::paintWorldGhostIndicators(g, comp);
 
     // 4. Selezione Multipla Lasso Pastello
     paintMarqueeSelection(g, comp);
@@ -43,63 +49,10 @@ void CanvasRenderer::paintGroups(juce::Graphics& g, MainComponent& comp)
 {
     for (const auto& grp : comp.groups)
     {
-        const auto b = grp.bounds;
-        if (b.isEmpty()) continue;
-
-        // Sfondo morbido 16% tint di famiglia/gruppo (Regola V4 #2)
-        g.setColour(grp.crayonColour.withAlpha(0.16f));
-        g.fillRoundedRectangle(b, 14.0f);
-
-        // Bordo a tratto tratteggiato sketchbook
-        g.setColour(grp.crayonColour.withAlpha(0.65f));
-        juce::Path borderPath;
-        borderPath.addRoundedRectangle(b, 14.0f);
-        juce::PathStrokeType stroke(1.8f);
-        float dashes[] = { 8.0f, 6.0f };
-        stroke.createDashedStroke(borderPath, borderPath, dashes, 2);
-        g.strokePath(borderPath, stroke);
-
-        // Header pill in alto a sinistra
-        const float pillW = std::max(120.0f, static_cast<float>(grp.name.length()) * 8.5f + 48.0f);
-        juce::Rectangle<float> headerPill(b.getX() + 14.0f, b.getY() - 12.0f, pillW, 24.0f);
-
-        g.setColour(MiMOLookAndFeel::paperCard);
-        g.fillRoundedRectangle(headerPill, 6.0f);
-        g.setColour(grp.crayonColour);
-        g.drawRoundedRectangle(headerPill, 6.0f, 1.4f);
-
-        // Nome Gruppo
-        g.setFont(juce::Font(11.0f, juce::Font::bold));
-        g.setColour(MiMOLookAndFeel::fountainInk);
-
-        const bool isEditing = (comp.isEditingGroup() && comp.editingGroupId == grp.id);
-        if (isEditing)
-        {
-            const bool blink = ((juce::Time::getMillisecondCounter() / 450) % 2 == 0);
-            g.drawText(comp.editingGroupText + (blink ? "|" : ""),
-                       static_cast<int>(headerPill.getX() + 8.0f), static_cast<int>(headerPill.getY()),
-                       static_cast<int>(headerPill.getWidth() - 30.0f), static_cast<int>(headerPill.getHeight()),
-                       juce::Justification::centredLeft);
-        }
+        if (grp.isCollapsed)
+            TrackCardGroupUi::paintCollapsedTrackCard(g, comp, grp);
         else
-        {
-            g.drawText(grp.name, static_cast<int>(headerPill.getX() + 8.0f), static_cast<int>(headerPill.getY()),
-                       static_cast<int>(headerPill.getWidth() - 30.0f), static_cast<int>(headerPill.getHeight()),
-                       juce::Justification::centredLeft);
-        }
-
-        // Tasto Elimina Gruppo [X] sulla pill
-        juce::Rectangle<float> closeBtn(headerPill.getRight() - 18.0f, headerPill.getY() + 3.0f, 16.0f, 18.0f);
-        g.setColour(MiMOLookAndFeel::crayonCherry);
-        g.setFont(juce::Font(10.0f, juce::Font::bold));
-        g.drawText("x", closeBtn.toNearestInt(), juce::Justification::centred);
-
-        // Maniglia di ridimensionamento in basso a destra
-        const float rx = b.getRight() - 14.0f;
-        const float ry = b.getBottom() - 14.0f;
-        g.setColour(grp.crayonColour.withAlpha(0.70f));
-        g.drawLine(rx + 8.0f, ry, rx, ry + 8.0f, 1.6f);
-        g.drawLine(rx + 8.0f, ry + 4.0f, rx + 4.0f, ry + 8.0f, 1.6f);
+            TrackCardGroupUi::paintExpandedGroup(g, comp, grp);
     }
 }
 
@@ -241,9 +194,27 @@ void CanvasRenderer::paintCables(juce::Graphics& g, MainComponent& comp, const s
     for (size_t i = 0; i < comp.cables.size(); ++i)
     {
         const auto& c = comp.cables[i];
+        const auto* srcColGrp = TrackCardGroupUi::findCollapsedGroupForNode(comp, c.sourceNodeId);
+        const auto* dstColGrp = TrackCardGroupUi::findCollapsedGroupForNode(comp, c.targetNodeId);
+        if (srcColGrp != nullptr && srcColGrp == dstColGrp)
+            continue;
+
         juce::Point<float> p1, p2, n1, n2;
         findPinInfo(c.sourceNodeId, c.sourcePinId, p1, n1);
         findPinInfo(c.targetNodeId, c.targetPinId, p2, n2);
+
+        if (srcColGrp != nullptr)
+        {
+            const auto cb = TrackCardGroupUi::getCollapsedCardBounds(*srcColGrp);
+            p1 = { cb.getRight(), cb.getCentreY() };
+            n1 = { 1.0f, 0.0f };
+        }
+        if (dstColGrp != nullptr)
+        {
+            const auto cb = TrackCardGroupUi::getCollapsedCardBounds(*dstColGrp);
+            p2 = { cb.getX(), cb.getCentreY() };
+            n2 = { -1.0f, 0.0f };
+        }
         const bool isHover = (c.id == comp.hoveredAudioCableId || comp.isCableSelected(c.id));
         const bool isTrigCable = (c.isTrigger || c.sourcePinId.startsWith("trigger:") || c.targetPinId.startsWith("trigger:"));
 
@@ -351,14 +322,40 @@ void CanvasRenderer::paintCables(juce::Graphics& g, MainComponent& comp, const s
             }
         }
 
-        MiMOLookAndFeel::drawInkCable(g, p1, p2, c.freehandNorm,
-                                      static_cast<int>(i) * 37 + 11, comp.boilTick,
-                                      c.isModulation,
-                                      cableColor,
-                                      isHover, false,
-                                      n1, n2,
-                                      isTrigCable,
-                                      (cableMatches && isTrigCable) ? pulseVal : 0.0f);
+        if (c.isWirelessBus)
+        {
+            const juce::String bName = c.busName.isNotEmpty() ? c.busName : "Bus";
+            const juce::Point<float> dir1 = (n1.getDistanceFromOrigin() > 0.1f) ? n1 : juce::Point<float>(1.0f, 0.0f);
+            const juce::Point<float> dir2 = (n2.getDistanceFromOrigin() > 0.1f) ? n2 : juce::Point<float>(-1.0f, 0.0f);
+            const juce::Rectangle<float> b1(p1.x + dir1.x * 48.0f - 42.0f, p1.y + dir1.y * 20.0f - 10.0f, 84.0f, 20.0f);
+            const juce::Rectangle<float> b2(p2.x + dir2.x * 48.0f - 42.0f, p2.y + dir2.y * 20.0f - 10.0f, 84.0f, 20.0f);
+
+            auto drawBusBadge = [&](const juce::Rectangle<float>& r, const juce::Point<float>& pinPt, const juce::String& txt)
+            {
+                g.setColour(cableColor.withAlpha(0.75f));
+                g.drawLine(pinPt.x, pinPt.y, r.getCentreX(), r.getCentreY(), 1.6f);
+                g.setColour(MiMOLookAndFeel::paperCard);
+                g.fillRoundedRectangle(r, 6.0f);
+                g.setColour(cableColor.withAlpha(isHover ? 1.0f : 0.85f));
+                g.drawRoundedRectangle(r, 6.0f, isHover ? 2.0f : 1.3f);
+                g.setColour(MiMOLookAndFeel::fountainInk);
+                g.setFont(juce::Font(8.8f, juce::Font::bold));
+                g.drawText(txt, r.toNearestInt(), juce::Justification::centred, true);
+            };
+            drawBusBadge(b1, p1, "-> " + bName);
+            drawBusBadge(b2, p2, bName + " ->");
+        }
+        else
+        {
+            MiMOLookAndFeel::drawInkCable(g, p1, p2, c.freehandNorm,
+                                          static_cast<int>(i) * 37 + 11, comp.boilTick,
+                                          c.isModulation,
+                                          cableColor,
+                                          isHover, false,
+                                          n1, n2,
+                                          isTrigCable,
+                                          (cableMatches && isTrigCable) ? pulseVal : 0.0f);
+        }
     }
 }
 

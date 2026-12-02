@@ -17,6 +17,9 @@ public:
 
     static bool handlePolaroidMouseDown(MainComponent& comp, const juce::Point<float>& pt);
     static bool handleLiveMouseDown(MainComponent& comp, const juce::Point<float>& pt, const juce::MouseEvent& e);
+    static bool handleLiveMouseMove(MainComponent& comp, const juce::Point<float>& pt);
+    static void handleLiveMouseWheel(MainComponent& comp, const juce::Point<float>& pt, float deltaY);
+    static juce::Rectangle<float> getFilterPillBounds(const MainComponent& comp, int filterIdx) noexcept;
 
     static void triggerSnapPolaroid(MainComponent& comp);
     static void commitPolaroidToAlbum(MainComponent& comp, const PolaroidItem& item);

@@ -220,6 +220,19 @@ public:
             ringTriggers[static_cast<size_t>(r)].store(false);
         }
     }
+    void syncToTransportBeat(double beatPos, float newBpm) noexcept override
+    {
+        bpm.store(juce::jlimit(30.0f, 300.0f, newBpm));
+        const double barNorm = std::fmod(std::max(0.0, beatPos) * 0.25, 1.0);
+        phase = barNorm;
+        scanAngleNorm.store(static_cast<float>(barNorm));
+        for (int r = 0; r < kMaxRings; ++r)
+        {
+            const int n = std::max(1, ringSteps[static_cast<size_t>(r)].load());
+            lastStepIdx[r] = static_cast<int>(std::floor(barNorm * static_cast<double>(n))) % n;
+            ringTriggers[static_cast<size_t>(r)].store(false);
+        }
+    }
 
     void setParameter(const juce::String& paramKey, float normalizedValue) override
     {
@@ -566,6 +579,25 @@ public:
         {
             trackTriggers[t].store(false);
             trackCurrentStep[t].store(0);
+            ratchetRemaining[t] = 0;
+            ratchetAccSamples[t] = 0.0;
+        }
+    }
+    void syncToTransportBeat(double beatPos, float newBpm) noexcept override
+    {
+        const float clampedBpm = juce::jlimit(30.0f, 300.0f, newBpm);
+        bpm.store(clampedBpm);
+        const double stepFloat = std::max(0.0, beatPos) * 4.0;
+        const long long totalSteps = static_cast<long long>(std::floor(stepFloat + 1e-9));
+        const int sc = std::max(1, stepCount.load());
+        currentStep.store(static_cast<int>(totalSteps % sc));
+        const double baseStep = sr * (60.0 / static_cast<double>(clampedBpm)) * 0.25;
+        samplesElapsed = (stepFloat - std::floor(stepFloat)) * baseStep;
+        for (int t = 0; t < 4; ++t)
+        {
+            const int ts = std::max(1, trackSteps[t].load());
+            trackCurrentStep[t].store(static_cast<int>(totalSteps % ts));
+            trackTriggers[t].store(false);
             ratchetRemaining[t] = 0;
             ratchetAccSamples[t] = 0.0;
         }
@@ -1068,6 +1100,19 @@ public:
         polyTriggerReady.store(false);
         for (int p = 0; p < kNumPitches; ++p)
             activeSustain[p] = 0;
+    }
+    void syncToTransportBeat(double beatPos, float newBpm) noexcept override
+    {
+        const float clampedBpm = juce::jlimit(30.0f, 300.0f, newBpm);
+        bpm.store(clampedBpm);
+        const int sc = std::max(1, stepCount.load());
+        const double stepFloat = std::max(0.0, beatPos) * 4.0;
+        const long long totalSteps = static_cast<long long>(std::floor(stepFloat + 1e-9));
+        currentStep.store(static_cast<int>(totalSteps % sc));
+        const double stepSamples = sr * (60.0 / static_cast<double>(clampedBpm)) * 0.25;
+        samplesElapsed = (stepFloat - std::floor(stepFloat)) * stepSamples;
+        triggerFired.store(false);
+        polyTriggerReady.store(false);
     }
 
     void setSteps(int newSteps) override { stepCount.store(juce::jlimit(1, kMaxSteps, newSteps)); }

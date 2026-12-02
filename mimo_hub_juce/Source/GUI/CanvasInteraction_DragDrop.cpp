@@ -1,4 +1,5 @@
 #include "CanvasInteraction.h"
+#include "TrackCardGroupUi.h"
 #include "CanvasContextMenu.h"
 #include "CanvasStage14Modules.h"
 #include "RhythmSeqModuleUi.h"
@@ -331,6 +332,9 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
     const auto pt = e.position;
     comp.currentMousePos = pt;
 
+    if (TrackCardGroupUi::handleMouseDrag(comp, comp.screenToWorld(pt)))
+        return;
+
     if (comp.dragMode == MainComponent::DragMode::InteractModule)
     {
         const auto worldPt = comp.screenToWorld(pt);
@@ -360,6 +364,7 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
         const auto worldPt = comp.screenToWorld(pt);
         const auto delta = worldPt - comp.dragStartMouse;
 
+        std::vector<juce::String> movedIds;
         for (auto& n : comp.nodes)
         {
             if (comp.isNodeSelected(n.id))
@@ -372,8 +377,10 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
 
                 n.targetPos = n.pos;
                 n.isAnimatingPos = false;
+                movedIds.push_back(n.id);
             }
         }
+        TrackCardGroupUi::syncGroupsOnMemberMove(comp, movedIds, delta, e.mods.isAltDown());
 
         if (comp.selectedNodeIds.size() <= 1 && isNodeCompletelyUnconnected(comp, comp.draggedNodeId))
         {
@@ -413,7 +420,10 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
         {
             if (grp.id == comp.draggedGroupId)
             {
+                const auto oldPos = grp.bounds.getPosition();
                 grp.bounds.setPosition(comp.dragStartGroupBounds.getPosition() + delta);
+                if (grp.isCollapsed && !grp.expandedBounds.isEmpty())
+                    grp.expandedBounds.setPosition(grp.expandedBounds.getPosition() + (grp.bounds.getPosition() - oldPos));
                 for (const auto& nid : grp.nodeIds)
                 {
                     auto itOffset = comp.dragStartNodeOffsets.find(nid);
@@ -439,13 +449,51 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
     else if (comp.dragMode == MainComponent::DragMode::ResizeGroup)
     {
         const auto worldPt = comp.screenToWorld(pt);
+        const auto delta = worldPt - comp.dragStartMouse;
         for (auto& grp : comp.groups)
         {
             if (grp.id == comp.draggedGroupId)
             {
-                const float newW = std::max(120.0f, worldPt.x - grp.bounds.getX());
-                const float newH = std::max(80.0f, worldPt.y - grp.bounds.getY());
-                grp.bounds.setSize(newW, newH);
+                juce::Rectangle<float> r = comp.dragStartGroupBounds;
+                const int mask = comp.groupResizeEdgeMask != 0
+                                 ? comp.groupResizeEdgeMask
+                                 : (TrackCardGroupUi::EdgeRight | TrackCardGroupUi::EdgeBottom);
+                constexpr float minW = 180.0f;
+                constexpr float minH = 110.0f;
+
+                float memMinX = 1e9f, memMinY = 1e9f, memMaxX = -1e9f, memMaxY = -1e9f;
+                bool hasMembers = false;
+                for (const auto& nid : grp.nodeIds)
+                {
+                    for (const auto& n : comp.nodes)
+                    {
+                        if (n.id == nid)
+                        {
+                            memMinX = std::min(memMinX, n.pos.x);
+                            memMinY = std::min(memMinY, n.pos.y);
+                            memMaxX = std::max(memMaxX, n.pos.x + n.size.x);
+                            memMaxY = std::max(memMaxY, n.pos.y + n.size.y);
+                            hasMembers = true;
+                            break;
+                        }
+                    }
+                }
+
+                const float limitLeft   = hasMembers ? std::min(r.getRight() - minW, memMinX - 24.0f) : (r.getRight() - minW);
+                const float limitRight  = hasMembers ? std::max(r.getX() + minW, memMaxX + 24.0f)     : (r.getX() + minW);
+                const float limitTop    = hasMembers ? std::min(r.getBottom() - minH, memMinY - 36.0f) : (r.getBottom() - minH);
+                const float limitBottom = hasMembers ? std::max(r.getY() + minH, memMaxY + 24.0f)    : (r.getY() + minH);
+
+                if ((mask & TrackCardGroupUi::EdgeLeft) != 0)
+                    r.setLeft(std::min(limitLeft, r.getX() + delta.x));
+                if ((mask & TrackCardGroupUi::EdgeRight) != 0)
+                    r.setRight(std::max(limitRight, r.getRight() + delta.x));
+                if ((mask & TrackCardGroupUi::EdgeTop) != 0)
+                    r.setTop(std::min(limitTop, r.getY() + delta.y));
+                if ((mask & TrackCardGroupUi::EdgeBottom) != 0)
+                    r.setBottom(std::max(limitBottom, r.getBottom() + delta.y));
+                grp.bounds = r;
+                grp.expandedBounds = r;
                 break;
             }
         }
@@ -577,6 +625,7 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
                         else
                         {
                             comp.audioEngine.setModulation(n.id, p.key, newNorm);
+                            comp.recordAutomationForNodeParam(n.id, p.key, newNorm);
                             if (p.key == "bpm" && (n.id.startsWithIgnoreCase("buddy-bpm") ||
                                                    CanvasStage14Modules::isClockedMasterId(n.id) ||
                                                    CanvasStage14Modules::isPhraseDirectorId(n.id)))
@@ -699,6 +748,7 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
                         else if (sub == "pan")  ch.pan    = -1.0f  + newNorm * 2.0f;
                         else if (sub == "vol")  ch.volume = newNorm * 1.5f;
                         comp.audioEngine.setModulation(n.id, comp.draggedParamKey, newNorm);
+                        comp.recordAutomationForNodeParam(n.id, comp.draggedParamKey, newNorm);
                     }
                 }
             }
@@ -817,6 +867,9 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
 
 void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEvent& e)
 {
+    if (TrackCardGroupUi::handleMouseUp(comp))
+        return;
+
     if (comp.virtualKeyboardActiveNote >= 0 && comp.virtualKeyboardActiveNodeId.isNotEmpty())
     {
         comp.audioEngine.triggerMidiFromSource(comp.virtualKeyboardActiveNodeId, comp.virtualKeyboardActiveNote, 0.0f, false);
@@ -1085,6 +1138,7 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
         comp.pushUndoSnapshot();
         comp.dragMode = MainComponent::DragMode::None;
         comp.draggedGroupId.clear();
+        comp.groupResizeEdgeMask = 0;
         comp.repaint();
     }
     else if (comp.dragMode == MainComponent::DragMode::ResizePhraseNode)
@@ -1120,6 +1174,13 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
             if (tryInsertNodeOnCable(comp, comp.draggedNodeId, comp.hoveredAudioCableId))
                 comp.syncAudioRoutes();
         }
+
+        std::vector<juce::String> movedIds;
+        for (const auto& n : comp.nodes)
+            if (comp.isNodeSelected(n.id) || n.id == comp.draggedNodeId)
+                movedIds.push_back(n.id);
+        TrackCardGroupUi::finalizeNodeDropIntoGroup(comp, movedIds);
+        comp.dragStartGroupBoundsMap.clear();
 
         comp.hoveredAudioCableId.clear();
         comp.pushUndoSnapshot();
@@ -1215,6 +1276,19 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
 
             if (comp.hoveredAudioCableId.isNotEmpty() && droppedNodeId.isNotEmpty())
                 tryInsertNodeOnCable(comp, droppedNodeId, comp.hoveredAudioCableId);
+
+            if (droppedNodeId.isNotEmpty())
+            {
+                for (auto git = comp.groups.rbegin(); git != comp.groups.rend(); ++git)
+                {
+                    if (!git->isCollapsed && git->bounds.contains(worldPt))
+                    {
+                        TrackCardGroupUi::addNodeToGroup(*git, droppedNodeId);
+                        TrackCardGroupUi::fitGroupToMembers(comp, *git);
+                        break;
+                    }
+                }
+            }
 
             comp.syncAudioRoutes();
             comp.pushUndoSnapshot();

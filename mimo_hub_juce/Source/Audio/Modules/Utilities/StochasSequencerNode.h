@@ -61,6 +61,34 @@ public:
     void setBpm(float newBpm) override { bpmParam.store(juce::jlimit(30.0f, 300.0f, newBpm)); }
     float getBpm() const noexcept override { return bpmParam.load(); }
 
+    void setTransportPlaying(bool isPlaying) noexcept override
+    {
+        transportRunning.store(isPlaying);
+        if (!isPlaying)
+        {
+            gateLevel = 0.0f;
+            gateActiveAtomic.store(false, std::memory_order_release);
+        }
+    }
+    void rewindTransport() noexcept override
+    {
+        phase = 0.0;
+        currentStep = 0;
+        gateLevel = 0.0f;
+        gateActiveAtomic.store(false, std::memory_order_release);
+        noteTriggered.store(false, std::memory_order_release);
+    }
+    void syncToTransportBeat(double beatPos, float newBpm) noexcept override
+    {
+        bpmParam.store(juce::jlimit(30.0f, 300.0f, newBpm));
+        const int sc = std::max(1, stepsParam.load());
+        const double stepFloat = std::max(0.0, beatPos) * 4.0;
+        const long long stIdx = static_cast<long long>(std::floor(stepFloat + 1e-9));
+        currentStep = static_cast<int>(stIdx % sc);
+        phase = stepFloat - std::floor(stepFloat);
+        noteTriggered.store(false, std::memory_order_release);
+    }
+
     void setSteps(int newSteps) override { stepsParam.store(juce::jlimit(1, 16, newSteps)); }
     int getSteps() const noexcept override { return stepsParam.load(); }
 
@@ -134,9 +162,24 @@ public:
         return getPitchCV();
     }
 
+    void triggerMidiNote(int midiNote, float velocity) noexcept override
+    {
+        externalMidiNote = juce::jlimit(0, 127, midiNote);
+        useExternalMidiNote = true;
+        atomicMidiNote.store(externalMidiNote, std::memory_order_release);
+        previewEnv = juce::jlimit(0.25f, 1.0f, velocity);
+        gateLevel = 1.0f;
+        gateActiveAtomic.store(true, std::memory_order_release);
+        triggerPulse = 1.0f;
+    }
+
     void processBlock(float* left, float* right, int numSamples) noexcept override
     {
         if (numSamples <= 0)
+            return;
+
+        const bool runAutonomousClock = transportRunning.load(std::memory_order_acquire) && !isSequencerClockSuppressed();
+        if (!runAutonomousClock && previewEnv <= 0.001f)
             return;
 
         const float vol = volParam.load();
@@ -153,17 +196,20 @@ public:
 
         for (int i = 0; i < numSamples; ++i)
         {
-            phase += phaseInc;
-            if (phase >= 1.0)
+            if (runAutonomousClock)
             {
-                phase -= 1.0;
-                stepStochas();
-            }
+                phase += phaseInc;
+                if (phase >= 1.0)
+                {
+                    phase -= 1.0;
+                    stepStochas();
+                }
 
-            if (phase > 0.55)
-            {
-                gateLevel = 0.0f;
-                gateActiveAtomic.store(false, std::memory_order_release);
+                if (phase > 0.55)
+                {
+                    gateLevel = 0.0f;
+                    gateActiveAtomic.store(false, std::memory_order_release);
+                }
             }
 
             triggerPulse *= 0.993f;
@@ -172,7 +218,8 @@ public:
             float synth = 0.0f;
             if (previewEnv > 0.001f)
             {
-                const float hz = 440.0f * std::pow(2.0f, (static_cast<float>(getCurrentNote()) - 69.0f) / 12.0f);
+                const int playNote = useExternalMidiNote ? externalMidiNote : getCurrentNote();
+                const float hz = 440.0f * std::pow(2.0f, (static_cast<float>(playNote) - 69.0f) / 12.0f);
                 previewPhase += hz * (juce::MathConstants<float>::twoPi / static_cast<float>(sampleRate));
                 if (previewPhase >= juce::MathConstants<float>::twoPi) previewPhase -= juce::MathConstants<float>::twoPi;
 
@@ -195,6 +242,7 @@ public:
 private:
     void stepStochas() noexcept
     {
+        useExternalMidiNote = false;
         const int activeSteps = std::max(1, stepsParam.load());
         const float globalProb = probParam.load();
         currentStep = (currentStep + 1) % activeSteps;
@@ -230,6 +278,8 @@ private:
     float previewEnv = 0.0f;
     float previewPhase = 0.0f;
     float lpFilterState = 0.0f;
+    int externalMidiNote = 60;
+    bool useExternalMidiNote = false;
 
     std::atomic<float> volParam { 1.0f };
     std::atomic<float> bpmParam { 120.0f };
@@ -241,6 +291,7 @@ private:
     std::atomic<int> atomicMidiNote { 60 };
     std::atomic<bool> gateActiveAtomic { false };
     std::atomic<bool> noteTriggered { false };
+    std::atomic<bool> transportRunning { true };
 };
 
 } // namespace mimo::dsp

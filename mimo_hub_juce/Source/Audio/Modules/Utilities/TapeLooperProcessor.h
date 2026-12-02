@@ -156,6 +156,19 @@ public:
 
     void setBpm(float newBpm) override { bpm.store(juce::jlimit(30.0f, 300.0f, newBpm)); }
     float getBpm() const noexcept override { return bpm.load(); }
+    void setTransportPlaying(bool isPlaying) noexcept override
+    {
+        const auto st = static_cast<State>(currentState.load());
+        if (!isPlaying && (st == State::Playing || st == State::Overdubbing || st == State::RecordingFirstLoop))
+            setTransportAction(4);
+        else if (isPlaying && st == State::Stopped && loopLengthSamples > 0)
+            setTransportAction(2);
+    }
+    void rewindTransport() noexcept override
+    {
+        playHead = 0.0;
+        playheadNorm.store(0.0f);
+    }
 
     void setParameter(const juce::String& paramKey, float normalizedValue) override
     {
@@ -183,6 +196,8 @@ public:
     void processBlock(float* left, float* right, int numSamples) noexcept override
     {
         if (bufferL.empty() || (left == nullptr && right == nullptr))
+            return;
+        if (isSequencerClockSuppressed())
             return;
 
         const int maxCapacity = static_cast<int>(bufferL.size());

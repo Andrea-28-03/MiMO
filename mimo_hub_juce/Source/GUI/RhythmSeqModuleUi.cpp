@@ -30,12 +30,13 @@ bool RhythmSeqModuleUi::isStochasId(const juce::String& id) noexcept    { return
 bool RhythmSeqModuleUi::isParsimoniousId(const juce::String& id) noexcept { return id.startsWithIgnoreCase("buddy-parsimonious"); }
 bool RhythmSeqModuleUi::isEuclideanId(const juce::String& id) noexcept  { return id.startsWithIgnoreCase("buddy-euclidean"); }
 bool RhythmSeqModuleUi::isTrigRouterId(const juce::String& id) noexcept { return id.startsWithIgnoreCase("util-trig-router"); }
+bool RhythmSeqModuleUi::isTrigButtonId(const juce::String& id) noexcept { return id.startsWithIgnoreCase("util-trig-button"); }
 
 bool RhythmSeqModuleUi::isHandledId(const juce::String& id) noexcept
 {
     return isDrumGridId(id) || isCircleSeqId(id) || isStepSeqId(id) || isPianoRollId(id)
         || isArpId(id) || isGridsId(id) || isMarblesId(id) || isStochasId(id)
-        || isParsimoniousId(id) || isEuclideanId(id) || isTrigRouterId(id)
+        || isParsimoniousId(id) || isEuclideanId(id) || isTrigRouterId(id) || isTrigButtonId(id)
         || isBuddyMathId(id) || isBuddyNumberId(id) || isScaleLockId(id)
         || isStyleDirectorId(id);
 }
@@ -826,6 +827,12 @@ bool RhythmSeqModuleUi::handleMouseUpIfHandled(MainComponent& comp,
         node.drumFillHeld = false;
         if (auto* ds = findProc<dsp::DrumGridSequencerNode>(comp, node.id))
             ds->setFillMode(false);
+    }
+    if (isTrigButtonId(node.id))
+    {
+        if (auto* tb = findProc<dsp::TriggerButtonNode>(comp, node.id))
+            tb->setHeld(false);
+        comp.repaint();
     }
     comp.pushUndoSnapshot();
     return true;

@@ -41,21 +41,38 @@ public:
         setDryWet(1.0f);
     }
 
+    void setChord(int rootNote, int typeIdx) override
+    {
+        mimo::audio::NodeAudioProcessor::setChord(rootNote, typeIdx);
+        rootNoteParam.store(((rootNote % 12) + 12) % 12, std::memory_order_release);
+        const int t = juce::jlimit(0, 7, typeIdx);
+        if (t == 1 || t == 3)      scaleParam.store(2, std::memory_order_release); // Min
+        else if (t == 4)           scaleParam.store(5, std::memory_order_release); // Dor
+        else if (t == 2)           scaleParam.store(4, std::memory_order_release); // Blues/7
+        else                       scaleParam.store(1, std::memory_order_release); // Maj
+    }
+
     void setParameter(const juce::String& paramKey, float normalizedValue) override
     {
         if (paramKey == "vol" || paramKey == "volume")
         {
-            volParam.store(juce::jlimit(0.0f, 1.5f, normalizedValue));
-            setOutputGain(volParam.load());
+            const float vol = (normalizedValue > 1.0f)
+                ? juce::jlimit(0.0f, 1.5f, normalizedValue)
+                : juce::jlimit(0.0f, 1.5f, normalizedValue * 1.5f);
+            volParam.store(vol);
+            setOutputGain(vol);
         }
         else if (paramKey == "speed")
         {
             speedParam.store(normalizedValue > 1.0f ? juce::jlimit(0.0f, 100.0f, normalizedValue)
-                                                    : normalizedValue * 100.0f);
+                                                    : juce::jlimit(0.0f, 1.0f, normalizedValue) * 100.0f);
         }
         else if (paramKey == "scale")
         {
-            scaleParam.store(static_cast<int>(std::round(juce::jlimit(0.0f, 5.0f, normalizedValue))));
+            const float scaled = (normalizedValue > 1.0f)
+                ? juce::jlimit(0.0f, 5.0f, normalizedValue)
+                : juce::jlimit(0.0f, 1.0f, normalizedValue) * 5.0f;
+            scaleParam.store(static_cast<int>(std::round(scaled)));
         }
         else if (paramKey == "mix")
         {
@@ -220,6 +237,7 @@ private:
         };
 
         const auto& scaleMask = scales[juce::jlimit(0, 5, scaleType)];
+        const int root = rootNoteParam.load(std::memory_order_acquire) % 12;
 
         int bestNote = nearestMidi;
         int minDistance = 999;
@@ -227,7 +245,7 @@ private:
         for (int offset = -6; offset <= 6; ++offset)
         {
             int testNote = nearestMidi + offset;
-            int pitchClass = (testNote % 12 + 12) % 12;
+            int pitchClass = ((testNote - root) % 12 + 12) % 12;
             if (scaleMask[pitchClass])
             {
                 int dist = std::abs(offset);
@@ -258,6 +276,7 @@ private:
     std::atomic<float> volParam { 1.0f };
     std::atomic<float> speedParam { 85.0f };
     std::atomic<int>   scaleParam { 0 }; // 0 = Cromatico di default
+    std::atomic<int>   rootNoteParam { 0 }; // 0 = C di default
     std::atomic<float> mixParam { 1.0f }; // 100% wet di default
 };
 

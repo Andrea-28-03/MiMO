@@ -1036,18 +1036,25 @@ void SidebarComponent::paintSettingsPanel(juce::Graphics& g, MainComponent& comp
     drawPresetBtn(getSettingsVol150BtnBounds(w, h), "Boost 150%", 872);
     drawPresetBtn(getSettingsVolUpBtnBounds(w, h), "+10%", 873);
 
-    // 5. Pulsanti Scorciatoie & Legenda Colori (V4.1.2)
-    juce::Rectangle<float> shortcutsBtn(panel.getX() + 14.0f, panel.getY() + 164.0f, (panel.getWidth() - 34.0f) * 0.5f, 28.0f);
+    // 5. Pulsanti Scorciatoie, Legenda Colori & Audio Studio (V4.1.2 / V4.7.4)
+    const float row5W = (panel.getWidth() - 40.0f) / 3.0f;
+    juce::Rectangle<float> shortcutsBtn(panel.getX() + 14.0f, panel.getY() + 164.0f, row5W, 28.0f);
     MiMOLookAndFeel::drawSketchBox(g, shortcutsBtn, 888, MiMOLookAndFeel::familyInput, 0.30f);
     g.setColour(MiMOLookAndFeel::fountainInk);
-    g.setFont(juce::Font(10.2f, juce::Font::bold));
-    g.drawText("Scorciatoie...", shortcutsBtn.toNearestInt(), juce::Justification::centred);
+    g.setFont(juce::Font(9.6f, juce::Font::bold));
+    g.drawText("Scorciatoie", shortcutsBtn.toNearestInt(), juce::Justification::centred);
 
-    juce::Rectangle<float> legendBtn(shortcutsBtn.getRight() + 6.0f, panel.getY() + 164.0f, (panel.getWidth() - 34.0f) * 0.5f, 28.0f);
+    juce::Rectangle<float> legendBtn(shortcutsBtn.getRight() + 6.0f, panel.getY() + 164.0f, row5W, 28.0f);
     MiMOLookAndFeel::drawSketchBox(g, legendBtn, 887, MiMOLookAndFeel::familyTempo, 0.32f);
     g.setColour(MiMOLookAndFeel::fountainInk);
-    g.setFont(juce::Font(10.2f, juce::Font::bold));
-    g.drawText("Legenda Colori [L]", legendBtn.toNearestInt(), juce::Justification::centred);
+    g.setFont(juce::Font(9.6f, juce::Font::bold));
+    g.drawText("Colori [L]", legendBtn.toNearestInt(), juce::Justification::centred);
+
+    juce::Rectangle<float> audioBtn(legendBtn.getRight() + 6.0f, panel.getY() + 164.0f, row5W, 28.0f);
+    MiMOLookAndFeel::drawSketchBox(g, audioBtn, 886, MiMOLookAndFeel::familyMix, 0.36f);
+    g.setColour(MiMOLookAndFeel::fountainInk);
+    g.setFont(juce::Font(9.6f, juce::Font::bold));
+    g.drawText("Audio & MIDI", audioBtn.toNearestInt(), juce::Justification::centred);
 
     // 6. Sezione Scanner & Cartelle VST3 (Fase 15.2)
     g.setColour(MiMOLookAndFeel::inkMuted.withAlpha(0.35f));
@@ -1201,11 +1208,15 @@ bool SidebarComponent::handleMouseDown(MainComponent& comp, const juce::Point<fl
             if (getSettingsVol150BtnBounds(w, h).contains(pt))  { comp.setAppMasterVolume(1.5f); comp.saveSettings(); return true; }
             if (getSettingsVolUpBtnBounds(w, h).contains(pt))   { comp.setAppMasterVolume(comp.appMasterVolume.load() + 0.10f); comp.saveSettings(); return true; }
 
-            juce::Rectangle<float> shortcutsBtn(panel.getX() + 14.0f, panel.getY() + 164.0f, (panel.getWidth() - 34.0f) * 0.5f, 28.0f);
+            const float row5W = (panel.getWidth() - 40.0f) / 3.0f;
+            juce::Rectangle<float> shortcutsBtn(panel.getX() + 14.0f, panel.getY() + 164.0f, row5W, 28.0f);
             if (shortcutsBtn.contains(pt)) { comp.settingsOpen = false; comp.shortcutsModalOpen = true; comp.repaint(); return true; }
 
-            juce::Rectangle<float> legendBtn(shortcutsBtn.getRight() + 6.0f, panel.getY() + 164.0f, (panel.getWidth() - 34.0f) * 0.5f, 28.0f);
+            juce::Rectangle<float> legendBtn(shortcutsBtn.getRight() + 6.0f, panel.getY() + 164.0f, row5W, 28.0f);
             if (legendBtn.contains(pt)) { comp.settingsOpen = false; comp.colorLegendModalOpen = true; comp.repaint(); return true; }
+
+            juce::Rectangle<float> audioBtn(legendBtn.getRight() + 6.0f, panel.getY() + 164.0f, row5W, 28.0f);
+            if (audioBtn.contains(pt)) { comp.settingsOpen = false; comp.audioStudioModalOpen = true; comp.repaint(); return true; }
 
             juce::Rectangle<float> addVstDirBtn(panel.getRight() - 114.0f, panel.getY() + 228.0f, 100.0f, 26.0f);
             if (addVstDirBtn.contains(pt))
@@ -1279,7 +1290,15 @@ bool SidebarComponent::handleMouseDown(MainComponent& comp, const juce::Point<fl
     }
 
     if (getCameraButtonBounds(w, h, comp.sidebarOpen).contains(pt))   { comp.sidebarSearchFocused = false; comp.triggerSnapPolaroid(); return true; }
-    if (getSettingsButtonBounds(w, h, comp.sidebarOpen).contains(pt)) { comp.sidebarSearchFocused = false; comp.settingsOpen = !comp.settingsOpen; comp.repaint(); return true; }
+    if (getSettingsButtonBounds(w, h, comp.sidebarOpen).contains(pt))
+    {
+        comp.sidebarSearchFocused = false;
+        comp.settingsOpen = false;
+        comp.audioStudioModalOpen = !comp.audioStudioModalOpen;
+        HardwareManager::updateHardwareDeviceStates(comp);
+        comp.repaint();
+        return true;
+    }
 
     if (comp.sidebarSearchQuery.isNotEmpty() && getSidebarSearchClearBounds(w, h).contains(pt))
     {
@@ -1337,6 +1356,8 @@ bool SidebarComponent::handleMouseDown(MainComponent& comp, const juce::Point<fl
             juce::Rectangle<float> card(static_cast<float>(w - 300), cy, 284.0f, 40.0f);
             if (card.contains(pt))
             {
+                if (comp.sidebarAuditionEnabled)
+                    comp.audioEngine.triggerAuditionTone(item.name, item.isEffect);
                 comp.dragMode = MainComponent::DragMode::DragSidebarItem;
                 comp.draggedCatalogItem = item;
                 comp.currentMousePos = pt;
@@ -1419,6 +1440,8 @@ bool SidebarComponent::handleMouseDown(MainComponent& comp, const juce::Point<fl
 
                     if (itemCard.contains(pt))
                     {
+                        if (comp.sidebarAuditionEnabled)
+                            comp.audioEngine.triggerAuditionTone(item.name, item.isEffect);
                         comp.dragMode = MainComponent::DragMode::DragSidebarItem;
                         comp.draggedCatalogItem = item;
                         comp.currentMousePos = pt;

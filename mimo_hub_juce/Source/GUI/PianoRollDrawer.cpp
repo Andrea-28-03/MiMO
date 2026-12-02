@@ -10,11 +10,17 @@ namespace
 {
 struct DrawerState
 {
-    int viewStartPitch = 6;   // 0..12 (finestra visibile di 24 semitoni dentro 36)
-    int dragMode = 0;         // 0=none, 1=paint, 2=resizeLen, 3=velLane, 4=humanizeSlider
+    int viewStartPitch = 6;   // base semitone in 0..(kNumPitches - visibleRows)
+    int visibleRows = 24;     // vertical zoom (12..36 semitones)
+    int viewStartStep = 0;    // horizontal pan offset
+    int visibleSteps = 0;     // 0 = fit all pr->getSteps()
+    int dragMode = 0;         // 0=none, 1=paint, 2=resizeLen, 3=velLane, 4=humanizeSlider, 5=pan
     int activePitch = -1;
     int activeStep = -1;
     bool paintOn = true;
+    juce::Point<float> panStartPt;
+    int panOrigStep = 0;
+    int panOrigPitch = 6;
 };
 
 static DrawerState& getState()
@@ -101,10 +107,13 @@ void PianoRollDrawer::paint(juce::Graphics& g, MainComponent& comp)
     const juce::Rectangle<float> closeBtn(box.getRight() - 32.0f, box.getY() + 8.0f, 22.0f, 22.0f);
     drawBtn(closeBtn, "X", MiMOLookAndFeel::crayonCherry, 0.7f, 9);
 
-    // Grid & Piano Keys (24 visible rows out of 36)
-    const auto& st = getState();
-    const int visibleRows = 24;
-    const int visSteps = juce::jlimit(1, 32, steps);
+    // Grid & Piano Keys (zoomable rows & steps)
+    auto& st = getState();
+    const int visibleRows = juce::jlimit(12, dsp::PianoRollNode::kNumPitches, st.visibleRows);
+    st.viewStartPitch = juce::jlimit(0, std::max(0, dsp::PianoRollNode::kNumPitches - visibleRows), st.viewStartPitch);
+    const int visSteps = (st.visibleSteps > 0) ? juce::jlimit(4, steps, st.visibleSteps) : steps;
+    const int startStep = juce::jlimit(0, std::max(0, steps - visSteps), st.viewStartStep);
+    st.viewStartStep = startStep;
     const juce::Rectangle<float> kbBox(box.getX() + 14.0f, box.getY() + 40.0f, 44.0f, box.getHeight() - 108.0f);
     const juce::Rectangle<float> gridBox(kbBox.getRight() + 4.0f, kbBox.getY(), box.getRight() - 14.0f - (kbBox.getRight() + 4.0f), kbBox.getHeight());
     const float rh = gridBox.getHeight() / static_cast<float>(visibleRows);
@@ -155,10 +164,11 @@ void PianoRollDrawer::paint(juce::Graphics& g, MainComponent& comp)
     }
 
     // Playhead & Beat grid
-    const int curStep = pr->getCurrentStep() % visSteps;
-    for (int s = 0; s < visSteps; ++s)
+    const int curStep = pr->getCurrentStep() % steps;
+    for (int col = 0; col < visSteps; ++col)
     {
-        const float sx = gridBox.getX() + static_cast<float>(s) * cw;
+        const int s = startStep + col;
+        const float sx = gridBox.getX() + static_cast<float>(col) * cw;
         g.setColour((s % 4 == 0) ? juce::Colours::white.withAlpha(0.18f) : juce::Colours::white.withAlpha(0.05f));
         g.drawLine(sx, gridBox.getY(), sx, gridBox.getBottom(), 1.0f);
         if (s == curStep)
@@ -169,25 +179,30 @@ void PianoRollDrawer::paint(juce::Graphics& g, MainComponent& comp)
     }
 
     // Active polyphonic note bars (with variable length & velocity opacity)
-    for (int row = 0; row < visibleRows; ++row)
     {
-        const int pitch36 = juce::jlimit(0, dsp::PianoRollNode::kNumPitches - 1, st.viewStartPitch + (visibleRows - 1 - row));
-        const float ry = gridBox.getY() + static_cast<float>(row) * rh + 1.0f;
-        for (int s = 0; s < visSteps; ++s)
+        juce::Graphics::ScopedSaveState gsNotes(g);
+        g.reduceClipRegion(gridBox.toNearestInt());
+        for (int row = 0; row < visibleRows; ++row)
         {
-            if (pr->isPolyNoteActive(pitch36, s))
+            const int pitch36 = juce::jlimit(0, dsp::PianoRollNode::kNumPitches - 1, st.viewStartPitch + (visibleRows - 1 - row));
+            const float ry = gridBox.getY() + static_cast<float>(row) * rh + 1.0f;
+            for (int s = 0; s < startStep + visSteps; ++s)
             {
-                const int len = juce::jlimit(1, visSteps - s, pr->getPolyNoteLength(pitch36, s));
-                const float vel = pr->getPolyNoteVelocity(pitch36, s);
-                const juce::Rectangle<float> nr(gridBox.getX() + static_cast<float>(s) * cw + 1.0f, ry,
-                                                cw * static_cast<float>(len) - 2.0f, rh - 2.0f);
-                g.setColour(melCol.withAlpha(0.45f + vel * 0.50f));
-                g.fillRoundedRectangle(nr, 2.5f);
-                g.setColour(juce::Colours::white.withAlpha(0.45f));
-                g.drawRoundedRectangle(nr, 2.5f, 1.0f);
-                // Right-edge resize handle
-                g.setColour(juce::Colours::white.withAlpha(0.65f));
-                g.fillRect(nr.getRight() - 3.0f, nr.getY() + 2.0f, 2.0f, nr.getHeight() - 4.0f);
+                if (pr->isPolyNoteActive(pitch36, s))
+                {
+                    const int len = juce::jlimit(1, steps - s, pr->getPolyNoteLength(pitch36, s));
+                    if (s + len <= startStep) continue;
+                    const float vel = pr->getPolyNoteVelocity(pitch36, s);
+                    const juce::Rectangle<float> nr(gridBox.getX() + static_cast<float>(s - startStep) * cw + 1.0f, ry,
+                                                    cw * static_cast<float>(len) - 2.0f, rh - 2.0f);
+                    g.setColour(melCol.withAlpha(0.45f + vel * 0.50f));
+                    g.fillRoundedRectangle(nr, 2.5f);
+                    g.setColour(juce::Colours::white.withAlpha(0.45f));
+                    g.drawRoundedRectangle(nr, 2.5f, 1.0f);
+                    // Right-edge resize handle
+                    g.setColour(juce::Colours::white.withAlpha(0.65f));
+                    g.fillRect(nr.getRight() - 3.0f, nr.getY() + 2.0f, 2.0f, nr.getHeight() - 4.0f);
+                }
             }
         }
     }
@@ -199,10 +214,11 @@ void PianoRollDrawer::paint(juce::Graphics& g, MainComponent& comp)
     g.setColour(MiMOLookAndFeel::inkMuted);
     g.setFont(juce::Font(8.5f, juce::Font::bold));
     g.drawText("VEL", static_cast<int>(kbBox.getX()), static_cast<int>(velRect.getY()), static_cast<int>(kbBox.getWidth()), static_cast<int>(velRect.getHeight()), juce::Justification::centred);
-    for (int s = 0; s < visSteps; ++s)
+    for (int col = 0; col < visSteps; ++col)
     {
+        const int s = startStep + col;
         const float v = pr->getStepVelocity(s);
-        const float vx = velRect.getX() + static_cast<float>(s) * cw + 2.0f;
+        const float vx = velRect.getX() + static_cast<float>(col) * cw + 2.0f;
         const float vh = (velRect.getHeight() - 6.0f) * v;
         g.setColour((s == curStep) ? MiMOLookAndFeel::crayonCyan : melCol.withAlpha(0.80f));
         g.fillRoundedRectangle(vx, velRect.getBottom() - 3.0f - vh, std::max(3.0f, cw - 4.0f), vh, 2.0f);
@@ -255,8 +271,10 @@ bool PianoRollDrawer::handleMouseDown(MainComponent& comp, const juce::Point<flo
     if (clrBtn.contains(pt)) { pr->clearAllNotes(); comp.pushUndoSnapshot(); comp.repaint(); return true; }
 
     auto& st = getState();
-    const int visibleRows = 24;
-    const int visSteps = juce::jlimit(1, 32, pr->getSteps());
+    const int totalSteps = juce::jlimit(1, 64, pr->getSteps());
+    const int visibleRows = juce::jlimit(12, dsp::PianoRollNode::kNumPitches, st.visibleRows);
+    const int visSteps = (st.visibleSteps > 0) ? juce::jlimit(4, totalSteps, st.visibleSteps) : totalSteps;
+    const int startStep = juce::jlimit(0, std::max(0, totalSteps - visSteps), st.viewStartStep);
     const juce::Rectangle<float> kbBox(box.getX() + 14.0f, box.getY() + 40.0f, 44.0f, box.getHeight() - 108.0f);
     const juce::Rectangle<float> gridBox(kbBox.getRight() + 4.0f, kbBox.getY(), box.getRight() - 14.0f - (kbBox.getRight() + 4.0f), kbBox.getHeight());
     const juce::Rectangle<float> velRect(gridBox.getX(), gridBox.getBottom() + 6.0f, gridBox.getWidth(), 50.0f);
@@ -273,7 +291,8 @@ bool PianoRollDrawer::handleMouseDown(MainComponent& comp, const juce::Point<flo
     if (velRect.contains(pt))
     {
         st.dragMode = 3;
-        const int s = juce::jlimit(0, visSteps - 1, static_cast<int>((pt.x - velRect.getX()) / (velRect.getWidth() / static_cast<float>(visSteps))));
+        const int col = juce::jlimit(0, visSteps - 1, static_cast<int>((pt.x - velRect.getX()) / (velRect.getWidth() / static_cast<float>(visSteps))));
+        const int s = startStep + col;
         pr->setStepVelocity(s, juce::jlimit(0.15f, 1.0f, (velRect.getBottom() - pt.y) / velRect.getHeight()));
         comp.repaint();
         return true;
@@ -281,11 +300,20 @@ bool PianoRollDrawer::handleMouseDown(MainComponent& comp, const juce::Point<flo
 
     if (gridBox.contains(pt))
     {
+        if (e.mods.isMiddleButtonDown() || (e.mods.isAltDown() && !e.mods.isRightButtonDown()))
+        {
+            st.dragMode = 5;
+            st.panStartPt = pt;
+            st.panOrigStep = startStep;
+            st.panOrigPitch = st.viewStartPitch;
+            return true;
+        }
         const float rh = gridBox.getHeight() / static_cast<float>(visibleRows);
         const float cw = gridBox.getWidth() / static_cast<float>(visSteps);
         const int row = juce::jlimit(0, visibleRows - 1, static_cast<int>((pt.y - gridBox.getY()) / rh));
         const int pitch36 = juce::jlimit(0, dsp::PianoRollNode::kNumPitches - 1, st.viewStartPitch + (visibleRows - 1 - row));
-        const int s = juce::jlimit(0, visSteps - 1, static_cast<int>((pt.x - gridBox.getX()) / cw));
+        const int col = juce::jlimit(0, visSteps - 1, static_cast<int>((pt.x - gridBox.getX()) / cw));
+        const int s = startStep + col;
 
         if (e.mods.isRightButtonDown())
         {
@@ -302,7 +330,7 @@ bool PianoRollDrawer::handleMouseDown(MainComponent& comp, const juce::Point<flo
                 if (pr->isPolyNoteActive(pitch36, cs))
                 {
                     const int len = pr->getPolyNoteLength(pitch36, cs);
-                    if (cs + len - 1 == s && (pt.x - (gridBox.getX() + static_cast<float>(s) * cw)) > cw * 0.65f)
+                    if (cs + len - 1 == s && (pt.x - (gridBox.getX() + static_cast<float>(col) * cw)) > cw * 0.65f)
                     {
                         hitStart = cs;
                         break;
@@ -341,13 +369,25 @@ bool PianoRollDrawer::handleMouseDrag(MainComponent& comp, const juce::Point<flo
     if (st.dragMode == 0) return false;
 
     const auto box = getDrawerBounds(comp);
-    const int visibleRows = 24;
-    const int visSteps = juce::jlimit(1, 32, pr->getSteps());
+    const int totalSteps = juce::jlimit(1, 64, pr->getSteps());
+    const int visibleRows = juce::jlimit(12, dsp::PianoRollNode::kNumPitches, st.visibleRows);
+    const int visSteps = (st.visibleSteps > 0) ? juce::jlimit(4, totalSteps, st.visibleSteps) : totalSteps;
+    const int startStep = juce::jlimit(0, std::max(0, totalSteps - visSteps), st.viewStartStep);
     const juce::Rectangle<float> kbBox(box.getX() + 14.0f, box.getY() + 40.0f, 44.0f, box.getHeight() - 108.0f);
     const juce::Rectangle<float> gridBox(kbBox.getRight() + 4.0f, kbBox.getY(), box.getRight() - 14.0f - (kbBox.getRight() + 4.0f), kbBox.getHeight());
     const juce::Rectangle<float> velRect(gridBox.getX(), gridBox.getBottom() + 6.0f, gridBox.getWidth(), 50.0f);
     const float cw = gridBox.getWidth() / static_cast<float>(visSteps);
 
+    if (st.dragMode == 5)
+    {
+        const float rh = std::max(4.0f, gridBox.getHeight() / static_cast<float>(visibleRows));
+        const int dSteps = juce::roundToInt(-(pt.x - st.panStartPt.x) / std::max(4.0f, cw));
+        const int dRows = juce::roundToInt((pt.y - st.panStartPt.y) / rh);
+        st.viewStartStep = juce::jlimit(0, std::max(0, totalSteps - visSteps), st.panOrigStep + dSteps);
+        st.viewStartPitch = juce::jlimit(0, std::max(0, dsp::PianoRollNode::kNumPitches - visibleRows), st.panOrigPitch + dRows);
+        comp.repaint();
+        return true;
+    }
     if (st.dragMode == 4)
     {
         const float humX = box.getX() + 280.0f + 26.0f + 46.0f + 34.0f + 116.0f + 80.0f + 76.0f;
@@ -357,14 +397,14 @@ bool PianoRollDrawer::handleMouseDrag(MainComponent& comp, const juce::Point<flo
     }
     if (st.dragMode == 3)
     {
-        const int s = juce::jlimit(0, visSteps - 1, static_cast<int>((pt.x - velRect.getX()) / cw));
+        const int s = juce::jlimit(0, totalSteps - 1, startStep + juce::jlimit(0, visSteps - 1, static_cast<int>((pt.x - velRect.getX()) / cw)));
         pr->setStepVelocity(s, juce::jlimit(0.15f, 1.0f, (velRect.getBottom() - pt.y) / velRect.getHeight()));
         comp.repaint();
         return true;
     }
     if (st.dragMode == 2 && st.activePitch >= 0 && st.activeStep >= 0)
     {
-        const int s = juce::jlimit(st.activeStep, visSteps - 1, static_cast<int>((pt.x - gridBox.getX()) / cw));
+        const int s = juce::jlimit(st.activeStep, totalSteps - 1, startStep + juce::jlimit(0, visSteps - 1, static_cast<int>((pt.x - gridBox.getX()) / cw)));
         pr->setPolyNoteLength(st.activePitch, st.activeStep, (s - st.activeStep) + 1);
         comp.repaint();
         return true;
@@ -374,7 +414,7 @@ bool PianoRollDrawer::handleMouseDrag(MainComponent& comp, const juce::Point<flo
         const float rh = gridBox.getHeight() / static_cast<float>(visibleRows);
         const int row = juce::jlimit(0, visibleRows - 1, static_cast<int>((pt.y - gridBox.getY()) / rh));
         const int pitch36 = juce::jlimit(0, dsp::PianoRollNode::kNumPitches - 1, st.viewStartPitch + (visibleRows - 1 - row));
-        const int s = juce::jlimit(0, visSteps - 1, static_cast<int>((pt.x - gridBox.getX()) / cw));
+        const int s = juce::jlimit(0, totalSteps - 1, startStep + juce::jlimit(0, visSteps - 1, static_cast<int>((pt.x - gridBox.getX()) / cw)));
         pr->setPolyNoteActive(pitch36, s, e.mods.isRightButtonDown() ? false : st.paintOn);
         comp.repaint();
         return true;
@@ -387,20 +427,51 @@ bool PianoRollDrawer::handleMouseUp(MainComponent& comp)
     auto& st = getState();
     if (st.dragMode != 0)
     {
+        const bool wasPan = (st.dragMode == 5);
         st.dragMode = 0;
         st.activePitch = -1;
         st.activeStep = -1;
-        comp.pushUndoSnapshot();
+        if (!wasPan)
+            comp.pushUndoSnapshot();
         return true;
     }
     return false;
 }
 
-bool PianoRollDrawer::handleMouseWheel(MainComponent& comp, const juce::MouseWheelDetails& wheel)
+bool PianoRollDrawer::handleMouseWheel(MainComponent& comp, const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
     if (comp.pianoRollDrawerNodeId.isEmpty()) return false;
+    auto* pr = findPianoRoll(comp);
+    if (pr == nullptr) return false;
     auto& st = getState();
-    st.viewStartPitch = juce::jlimit(0, dsp::PianoRollNode::kNumPitches - 24,
+    const int totalSteps = juce::jlimit(1, 64, pr->getSteps());
+    const int curVisSteps = (st.visibleSteps > 0) ? juce::jlimit(4, totalSteps, st.visibleSteps) : totalSteps;
+
+    if (e.mods.isCtrlDown() || e.mods.isCommandDown())
+    {
+        const int stepDelta = (wheel.deltaY >= 0.0f) ? -2 : 2;
+        const int nextVis = juce::jlimit(4, totalSteps, curVisSteps + stepDelta);
+        st.visibleSteps = (nextVis >= totalSteps) ? 0 : nextVis;
+        st.viewStartStep = juce::jlimit(0, std::max(0, totalSteps - (st.visibleSteps > 0 ? st.visibleSteps : totalSteps)), st.viewStartStep);
+        comp.repaint();
+        return true;
+    }
+    if (e.mods.isAltDown())
+    {
+        st.visibleRows = juce::jlimit(12, dsp::PianoRollNode::kNumPitches, st.visibleRows + (wheel.deltaY >= 0.0f ? -2 : 2));
+        st.viewStartPitch = juce::jlimit(0, std::max(0, dsp::PianoRollNode::kNumPitches - st.visibleRows), st.viewStartPitch);
+        comp.repaint();
+        return true;
+    }
+    if (e.mods.isShiftDown() || std::abs(wheel.deltaX) > std::abs(wheel.deltaY))
+    {
+        const float raw = (std::abs(wheel.deltaX) > 0.001f) ? -wheel.deltaX : -wheel.deltaY;
+        const int d = (raw >= 0.0f) ? 2 : -2;
+        st.viewStartStep = juce::jlimit(0, std::max(0, totalSteps - curVisSteps), st.viewStartStep + d);
+        comp.repaint();
+        return true;
+    }
+    st.viewStartPitch = juce::jlimit(0, std::max(0, dsp::PianoRollNode::kNumPitches - st.visibleRows),
                                      st.viewStartPitch + (wheel.deltaY > 0 ? 2 : -2));
     comp.repaint();
     return true;

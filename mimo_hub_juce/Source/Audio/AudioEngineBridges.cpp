@@ -12,6 +12,38 @@ std::shared_ptr<AudioEngine::GraphNode> AudioEngine::findGraphNodeSafe(const juc
     return nullptr;
 }
 
+std::shared_ptr<AudioEngine::GraphNode> AudioEngine::findGraphNodeTryLock(const juce::String& nodeId) const
+{
+    std::unique_lock<std::mutex> lock(graphMutex, std::try_to_lock);
+    if (!lock.owns_lock())
+        return nullptr;
+    for (const auto& n : graphNodes)
+        if (n->id == nodeId)
+            return n;
+    return nullptr;
+}
+
+bool AudioEngine::tryGetVst3StatusSnapshot(const juce::String& nodeId, Vst3BridgeStatusSnapshot& outSnap) const
+{
+    auto target = findGraphNodeTryLock(nodeId);
+    if (target == nullptr)
+        return false;
+    if (auto* vst = dynamic_cast<dsp::Vst3BridgeProcessor*>(target->processor.get()))
+    {
+        vst->fillStatusSnapshot(outSnap.state,
+                                outSnap.pluginName,
+                                outSnap.statusMsg,
+                                outSnap.pluginId,
+                                outSnap.pluginPath,
+                                outSnap.isInstrument,
+                                outSnap.hasEditor,
+                                outSnap.learnSlot,
+                                outSnap.macroCount);
+        return true;
+    }
+    return false;
+}
+
 AudioEngine::Vst3BridgeStatusSnapshot AudioEngine::getVst3StatusSnapshot(const juce::String& nodeId) const
 {
     Vst3BridgeStatusSnapshot snap;
@@ -20,15 +52,15 @@ AudioEngine::Vst3BridgeStatusSnapshot AudioEngine::getVst3StatusSnapshot(const j
         return snap;
     if (auto* vst = dynamic_cast<dsp::Vst3BridgeProcessor*>(target->processor.get()))
     {
-        snap.state = vst->getBridgeState();
-        snap.pluginName = vst->getLoadedPluginName();
-        snap.statusMsg = vst->getStatusMessage();
-        snap.pluginId = vst->getLoadedPluginIdentifier();
-        snap.pluginPath = vst->getLoadedPluginPath();
-        snap.isInstrument = vst->isLoadedPluginInstrument();
-        snap.hasEditor = vst->hasNativeEditor();
-        snap.learnSlot = vst->getLearnSlot();
-        snap.macroCount = vst->getMacroCount();
+        vst->fillStatusSnapshot(snap.state,
+                                snap.pluginName,
+                                snap.statusMsg,
+                                snap.pluginId,
+                                snap.pluginPath,
+                                snap.isInstrument,
+                                snap.hasEditor,
+                                snap.learnSlot,
+                                snap.macroCount);
     }
     return snap;
 }
@@ -96,22 +128,22 @@ bool AudioEngine::pollVst3UiSync(const juce::String& nodeId,
                                  std::array<dsp::Vst3MacroUiState, dsp::Vst3BridgeProcessor::kMaxMacros>& outMacros,
                                  std::array<int, dsp::Vst3BridgeProcessor::kMaxMacros>& outIndices)
 {
-    auto target = findGraphNodeSafe(nodeId);
+    auto target = findGraphNodeTryLock(nodeId);
     if (target == nullptr)
         return false;
     auto* vst = dynamic_cast<dsp::Vst3BridgeProcessor*>(target->processor.get());
     if (vst == nullptr || !vst->consumeUiSyncDirty())
         return false;
     vst->refreshMacroMetadataCacheIfNeeded();
-    outSnap.state = vst->getBridgeState();
-    outSnap.pluginName = vst->getLoadedPluginName();
-    outSnap.statusMsg = vst->getStatusMessage();
-    outSnap.pluginId = vst->getLoadedPluginIdentifier();
-    outSnap.pluginPath = vst->getLoadedPluginPath();
-    outSnap.isInstrument = vst->isLoadedPluginInstrument();
-    outSnap.hasEditor = vst->hasNativeEditor();
-    outSnap.learnSlot = vst->getLearnSlot();
-    outSnap.macroCount = vst->getMacroCount();
+    vst->fillStatusSnapshot(outSnap.state,
+                            outSnap.pluginName,
+                            outSnap.statusMsg,
+                            outSnap.pluginId,
+                            outSnap.pluginPath,
+                            outSnap.isInstrument,
+                            outSnap.hasEditor,
+                            outSnap.learnSlot,
+                            outSnap.macroCount);
     outIndices = vst->getMacroParamIndices();
     for (int i = 0; i < dsp::Vst3BridgeProcessor::kMaxMacros; ++i)
         outMacros[static_cast<size_t>(i)] = vst->getMacroUiState(i);

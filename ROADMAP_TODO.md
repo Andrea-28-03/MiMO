@@ -663,14 +663,14 @@
 ### 🗺️ FASE V4.9: Arrangiamento Organico MiMO — "Mappa della Canzone", Varianti Pattern & Automazioni Gestuali
 *Obiettivo: Trasformare un'idea o un loop di 4 battute in una canzone completa dall'Intro all'Outro senza duplicare moduli né riempire il canvas di cavi.*
 
-- [ ] **V4.9.1. Evoluzione `PhraseDirectorNode` → `🗺️ Song Map` (Sezioni Illimitate, Pattern `A–D` & Progressioni Armoniche)** `[@LOGIC @AUDIO @HUB]`
+- [x] **V4.9.1. Evoluzione `PhraseDirectorNode` → `🗺️ Song Map` (Sezioni Illimitate, Pattern `A–D` & Progressioni Armoniche)** `[@LOGIC @AUDIO @HUB]`
   - Superare il limite di 8 blocchi, 5 scene e 1 solo accordo fisso: timeline a **blocchi/sezioni illimitati** (*Intro → Strofa 1 → Pre-Rit → Ritornello → Bridge → Outro*) trascinabili, duplicabili e colorabili, con **progressione di accordi multi-battuta** per sezione (editabile o generata da `Parsimonious` / `Harmonic Director`).
   - **Varianti Pattern (`A / B / C / D`) & Matrice Presenza:** ogni sequencer/strumento ospita varianti leggere `A–D`; nella *Song Map* (apribile come vista inferiore o switch rapido `Canvas / Canzone / Mixer`) accendi/spegni tracce e scegli il pattern attivo per sezione **senza duplicare i moduli sul canvas**.
   - **Transizioni Musicali Perfette:** cambio sezione quantizzato al battito 1 della battuta successiva + **Tail Spillover** (le code di delay e riverbero sfumano naturalmente nella nuova sezione senza tagli bruschi).
-- [ ] **V4.9.2. Automazioni "Dipinte & Gestuali" (*Motion Recording* su Manopole, MIDI & Webcam 3D)** `[@LOGIC @AUDIO @HUB @HARDWARE]`
+- [x] **V4.9.2. Automazioni "Dipinte & Gestuali" (*Motion Recording* su Manopole, MIDI & Webcam 3D)** `[@LOGIC @AUDIO @HUB @HARDWARE]`
   - Premendo `● AUTO` in riproduzione, i movimenti su qualsiasi manopola, fader Mixer, controller MIDI o **mano davanti alla Webcam 3D** vengono registrati come curve fluide (con smoothing anti-gradino) legate alla sezione o all'intera *Song Map*.
   - Corsia visuale ridisegnabile a mano libera o per punti di Bézier (build-up, filtri, fade) con bypass istantaneo per singolo parametro.
-- [ ] **V4.9.3. Anti-Spaghetti su Brani Complessi: Gruppi Collassabili ("Track Card") & Connessioni Bus Nominate** `[@HUB @STANDARDS]`
+- [x] **V4.9.3. Anti-Spaghetti su Brani Complessi: Gruppi Collassabili ("Track Card") & Connessioni Bus Nominate** `[@HUB @STANDARDS]`
   - Evolvere i Gruppi `Ctrl+G` in **Contenitori Collassabili**: con 1 click un'intera catena (Sequencer + Strumento + Effetti) si chiude in una **Track Card compatta** con VU-Meter, Mute, Solo, Volume e 4 Macro principali, mantenendo il canvas pulito anche con 16+ tracce.
   - **Badge Bus Wireless (`→ Bus Spazio`):** opzione per rimpiazzare cavi ripetitivi (Mandate effetti / Sync) con tag cliccabili e leggibili sul pin.
 

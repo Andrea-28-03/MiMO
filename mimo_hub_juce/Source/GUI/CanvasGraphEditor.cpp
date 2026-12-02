@@ -1,4 +1,5 @@
 #include "CanvasGraphEditor.h"
+#include "TrackCardGroupUi.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
 #include <algorithm>
@@ -998,6 +999,8 @@ void CanvasGraphEditor::deleteNode(MainComponent& comp, const juce::String& node
             [&](const CanvasCable& c) { return c.sourceNodeId == nodeId || c.targetNodeId == nodeId; }),
             comp.cables.end());
     }
+
+    TrackCardGroupUi::removeNodeFromAllGroups(comp, nodeId);
 
     comp.nodes.erase(std::remove_if(comp.nodes.begin(), comp.nodes.end(),
         [&](const CanvasNode& n) { return n.id == nodeId; }),

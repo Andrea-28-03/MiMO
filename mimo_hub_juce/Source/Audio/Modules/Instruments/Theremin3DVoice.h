@@ -45,6 +45,7 @@ public:
         phase = 0.0f;
         vibratoPhase = 0.0f;
         handPresent = false;
+        midiNoteActive = false;
         triggerHit = 0.0f;
     }
 
@@ -52,6 +53,8 @@ public:
 
     void setHand3D(float x, float y, float z, bool isPresent) noexcept
     {
+        if (!isPresent && midiNoteActive)
+            return;
         rawX = juce::jlimit(0.0f, 1.0f, x);
         rawY = juce::jlimit(0.0f, 1.0f, y);
         rawZ = juce::jlimit(0.0f, 1.0f, z);
@@ -75,6 +78,7 @@ public:
         const float vel = juce::jlimit(0.1f, 1.0f, velocity);
         const float hz = 440.0f * std::pow(2.0f, (static_cast<float>(clamped) - 69.0f) / 12.0f);
         handPresent = true;
+        midiNoteActive = true;
         pitchSmoother.setTarget(hz);
         ampSmoother.setTarget(0.25f + vel * 0.75f);
         triggerHit = vel;
@@ -82,6 +86,7 @@ public:
 
     void releaseMidiNote(int /*midiNote*/) noexcept override
     {
+        midiNoteActive = false;
         handPresent = false;
         ampSmoother.setTarget(0.0f);
     }
@@ -254,6 +259,7 @@ private:
     float rawY = 0.5f;
     float rawZ = 0.0f;
     bool handPresent = false;
+    bool midiNoteActive = false;
 
     float phase = 0.0f;
     float vibratoPhase = 0.0f;

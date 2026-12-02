@@ -1,4 +1,5 @@
 #include "CanvasContextMenu.h"
+#include "TrackCardGroupUi.h"
 #include "MainComponent.h"
 #include "PresetCatalog.h"
 #include "MiMOLookAndFeel.h"
@@ -392,6 +393,46 @@ void CanvasContextMenu::showContextMenu(MainComponent& comp, juce::Point<float> 
                 });
             }
 
+            if (auto* parentGrp = TrackCardGroupUi::findGroupForNode(comp, clickedNodeId))
+            {
+                const juce::String grpName = parentGrp->name;
+                m.addSeparator();
+                addAction(m, "Rimuovi dal Gruppo (" + grpName + ")", true,
+                    [safeComp = juce::Component::SafePointer<MainComponent>(&comp), clickedNodeId]()
+                    {
+                        if (auto* c = safeComp.getComponent())
+                        {
+                            c->pushUndoSnapshot();
+                            TrackCardGroupUi::removeNodeFromAllGroups(*c, clickedNodeId);
+                            for (auto& g : c->groups)
+                                TrackCardGroupUi::fitGroupToMembers(*c, g);
+                            c->repaint();
+                        }
+                    });
+            }
+
+            if (comp.timeline.findTrackOwningNode(clickedNodeId) != nullptr)
+            {
+                m.addSeparator();
+                addAction(m, "Registra SOLO questo strumento in Timeline (Solo-REC)", true,
+                    [safeComp = juce::Component::SafePointer<MainComponent>(&comp), clickedNodeId]()
+                    {
+                        if (auto* c = safeComp.getComponent())
+                        {
+                            if (auto* targetTrk = c->timeline.findTrackOwningNode(clickedNodeId))
+                            {
+                                const juce::String tid = targetTrk->id;
+                                const juce::String tName = targetTrk->name;
+                                for (auto& ot : c->timeline.tracks)
+                                    ot.recordArmed = (ot.id == tid);
+                                c->showProjectToast("REC esclusivo armato: " + tName);
+                                c->markProjectDirty();
+                                c->repaint();
+                            }
+                        }
+                    });
+            }
+
             juce::PopupMenu::Options opt;
             opt = opt.withTargetScreenArea(juce::Rectangle<int>(static_cast<int>(screenPos.x), static_cast<int>(screenPos.y), 1, 1));
             m.showMenuAsync(opt);
@@ -476,6 +517,179 @@ void CanvasContextMenu::showContextMenu(MainComponent& comp, juce::Point<float> 
             c->shortcutsModalOpen = true;
             c->repaint();
         }
+    });
+
+    juce::PopupMenu::Options opt;
+    opt = opt.withTargetScreenArea(juce::Rectangle<int>(static_cast<int>(screenPos.x), static_cast<int>(screenPos.y), 1, 1));
+    m.showMenuAsync(opt);
+}
+
+void CanvasContextMenu::showCableContextMenu(MainComponent& comp, juce::Point<float> screenPos, const juce::String& cableId)
+{
+    const CanvasCable* found = nullptr;
+    for (const auto& c : comp.cables)
+        if (c.id == cableId) { found = &c; break; }
+    if (found == nullptr)
+        return;
+
+    const bool currentlyWireless = found->isWirelessBus;
+    const juce::String defaultBus = found->isSync ? "Bus Sync"
+                                  : (found->isModulation ? "Bus CV"
+                                  : (found->isTrigger ? "Bus Trig" : "Bus Spazio"));
+
+    juce::PopupMenu m;
+    m.addItem(1, "Connessione Cavo", false);
+    m.addSeparator();
+
+    addAction(m, currentlyWireless ? "Ripristina Cavo Fisico" : ("Converti in Bus Wireless (" + defaultBus + ")"), true,
+        [safeComp = juce::Component::SafePointer<MainComponent>(&comp), cableId, currentlyWireless, defaultBus]()
+        {
+            if (auto* c = safeComp.getComponent())
+            {
+                c->pushUndoSnapshot();
+                for (auto& cb : c->cables)
+                {
+                    if (cb.id == cableId)
+                    {
+                        cb.isWirelessBus = !currentlyWireless;
+                        if (cb.isWirelessBus && cb.busName.isEmpty())
+                            cb.busName = defaultBus;
+                        break;
+                    }
+                }
+                c->repaint();
+            }
+        });
+
+    if (!currentlyWireless)
+    {
+        juce::PopupMenu busNames;
+        for (const char* bName : { "Bus Spazio", "Bus Delay", "Bus Sync", "Bus Master", "Bus CV" })
+        {
+            const juce::String chosen(bName);
+            addAction(busNames, chosen, true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), cableId, chosen]()
+            {
+                if (auto* c = safeComp.getComponent())
+                {
+                    c->pushUndoSnapshot();
+                    for (auto& cb : c->cables)
+                    {
+                        if (cb.id == cableId)
+                        {
+                            cb.isWirelessBus = true;
+                            cb.busName = chosen;
+                            break;
+                        }
+                    }
+                    c->repaint();
+                }
+            });
+        }
+        m.addSubMenu("Scegli Nome Bus Wireless...", busNames);
+    }
+
+    m.addSeparator();
+    addAction(m, "Elimina Cavo", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), cableId]()
+    {
+        if (auto* c = safeComp.getComponent())
+        {
+            c->pushUndoSnapshot();
+            c->cables.erase(std::remove_if(c->cables.begin(), c->cables.end(),
+                [&](const CanvasCable& cb) { return cb.id == cableId; }), c->cables.end());
+            if (c->selectedCableId == cableId) c->selectedCableId.clear();
+            c->syncAudioRoutes();
+            c->repaint();
+        }
+    });
+
+    juce::PopupMenu::Options opt;
+    opt = opt.withTargetScreenArea(juce::Rectangle<int>(static_cast<int>(screenPos.x), static_cast<int>(screenPos.y), 1, 1));
+    m.showMenuAsync(opt);
+}
+
+void CanvasContextMenu::showGroupContextMenu(MainComponent& comp, juce::Point<float> screenPos, const juce::String& groupId)
+{
+    const CanvasGroup* found = nullptr;
+    for (const auto& g : comp.groups)
+        if (g.id == groupId) { found = &g; break; }
+    if (found == nullptr)
+        return;
+
+    const bool isCollapsed = found->isCollapsed;
+    const juce::String gName = found->name;
+
+    juce::PopupMenu m;
+    m.addItem(1, "Gruppo: " + gName, false);
+    m.addSeparator();
+
+    addAction(m, "Rinomina Gruppo (F2)", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), groupId]() {
+        if (auto* c = safeComp.getComponent())
+        {
+            for (const auto& g : c->groups)
+                if (g.id == groupId) { c->editingGroupId = g.id; c->editingGroupText = g.name; c->selectedGroupId = g.id; break; }
+            c->repaint();
+        }
+    });
+
+    addAction(m, "Adatta ai Nodi (Fit to Content)", !isCollapsed, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), groupId]() {
+        if (auto* c = safeComp.getComponent())
+        {
+            c->pushUndoSnapshot();
+            for (auto& g : c->groups)
+                if (g.id == groupId) { TrackCardGroupUi::fitGroupToMembers(*c, g); break; }
+            c->repaint();
+        }
+    });
+
+    addAction(m, isCollapsed ? "Espandi Gruppo" : "Collassa in Track Card", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), groupId]() {
+        if (auto* c = safeComp.getComponent())
+        {
+            for (auto& g : c->groups)
+                if (g.id == groupId) { TrackCardGroupUi::toggleGroupCollapse(*c, g); break; }
+        }
+    });
+
+    addAction(m, "Seleziona Tutti i Membri", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), groupId]() {
+        if (auto* c = safeComp.getComponent())
+            TrackCardGroupUi::selectGroupMembers(*c, groupId);
+    });
+
+    juce::PopupMenu colMenu;
+    struct ColOpt { const char* name; juce::Colour col; };
+    const ColOpt opts[6] = {
+        { "Ocra Tempo", MiMOLookAndFeel::crayonOchre },
+        { "Salvia Mix", MiMOLookAndFeel::crayonSage },
+        { "Ciano Input", MiMOLookAndFeel::crayonCyan },
+        { "Lilla Effetti", MiMOLookAndFeel::crayonLilac },
+        { "Terracotta Strumenti", MiMOLookAndFeel::familyInstrument },
+        { "Magenta Visual", MiMOLookAndFeel::familyVisual }
+    };
+    for (const auto& o : opts)
+    {
+        addAction(colMenu, o.name, true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), groupId, col = o.col]() {
+            if (auto* c = safeComp.getComponent())
+            {
+                c->pushUndoSnapshot();
+                for (auto& g : c->groups)
+                    if (g.id == groupId) { g.colour = col; g.crayonColour = col; break; }
+                c->repaint();
+            }
+        });
+    }
+    m.addSubMenu("Cambia Colore...", colMenu);
+
+    m.addSeparator();
+    addAction(m, "Duplica Gruppo e Nodi", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), groupId]() {
+        if (auto* c = safeComp.getComponent())
+            TrackCardGroupUi::duplicateGroupWithNodes(*c, groupId);
+    });
+    addAction(m, "Sciogli Gruppo (Ctrl+Shift+G)", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), groupId]() {
+        if (auto* c = safeComp.getComponent())
+            TrackCardGroupUi::ungroup(*c, groupId);
+    });
+    addAction(m, "Elimina Gruppo e Nodi", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), groupId]() {
+        if (auto* c = safeComp.getComponent())
+            TrackCardGroupUi::deleteGroupWithNodes(*c, groupId);
     });
 
     juce::PopupMenu::Options opt;

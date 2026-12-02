@@ -35,7 +35,7 @@ struct TransportZoneLayout
     juce::Rectangle<float> btnMetro;
     juce::Rectangle<float> btnCountIn;
     juce::Rectangle<float> btnSync;
-    juce::Rectangle<float> btnRetro;
+    juce::Rectangle<float> btnGhost;
 
     float panicDividerX = 0.0f;
     juce::Rectangle<float> btnPanic;
@@ -44,7 +44,7 @@ struct TransportZoneLayout
     {
         TransportZoneLayout l;
         const float availW = std::max(320.0f, zone.getWidth());
-        const float s = juce::jlimit(0.56f, 1.0f, availW / 728.0f);
+        const float s = juce::jlimit(0.54f, 1.0f, availW / 748.0f);
         const float btnH = 30.0f;
         const float y = zone.getCentreY() - btnH * 0.5f;
         float x = zone.getX();
@@ -87,13 +87,13 @@ struct TransportZoneLayout
         l.harmonyCluster = { hcX - 2.0f, y - 2.0f, (l.btnScale.getRight() - hcX) + 4.0f, btnH + 4.0f };
         x += std::round(7.0f * s);
 
-        // Cluster 5: Metronomo + Count-in + Aria Condivisa
+        // Cluster 5: Metronomo + Count-in + Aria Condivisa + Ghost Toggle
         const float mcX = x;
         l.btnMetro   = nextR(30.0f, 1.0f);
         l.btnCountIn = nextR(24.0f, 3.0f);
-        l.btnSync    = nextR(46.0f, 2.0f);
-        l.btnRetro   = nextR(32.0f, 0.0f);
-        l.metroCluster = { mcX - 2.0f, y - 2.0f, (l.btnRetro.getRight() - mcX) + 4.0f, btnH + 4.0f };
+        l.btnSync    = nextR(42.0f, 3.0f);
+        l.btnGhost   = nextR(44.0f, 0.0f);
+        l.metroCluster = { mcX - 2.0f, y - 2.0f, (l.btnGhost.getRight() - mcX) + 4.0f, btnH + 4.0f };
 
         x += std::round(6.0f * s);
         l.panicDividerX = x;
@@ -350,8 +350,8 @@ void TransportBarComponent::paintInRect(juce::Graphics& g, MainComponent& comp, 
         g.drawText(bpmTxt, static_cast<int>(lay.lcdBpm.getX() + 2), static_cast<int>(lay.lcdBpm.getY() + 1),
                    static_cast<int>(lay.lcdBpm.getWidth() - 4), 19, juce::Justification::centred, false);
 
-        g.setColour(MiMOLookAndFeel::inkMuted.withAlpha(0.75f));
-        g.setFont(juce::Font(7.8f, juce::Font::bold));
+        g.setColour(juce::Colour(0xFFB8C4D4));
+        g.setFont(juce::Font(8.8f, juce::Font::bold));
         g.drawText("BPM", static_cast<int>(lay.lcdBpm.getX()), static_cast<int>(lay.lcdBpm.getBottom() - 11),
                    static_cast<int>(lay.lcdBpm.getWidth()), 10, juce::Justification::centred, false);
     }
@@ -381,7 +381,9 @@ void TransportBarComponent::paintInRect(juce::Graphics& g, MainComponent& comp, 
 
     drawControlPill(g, lay.btnSync, MiMOLookAndFeel::crayonOchre, snap.ambientSyncEnabled, hk == "sync",
                     snap.ambientSyncEnabled ? "SYNC" : "FREE", 9.8f);
-    drawControlPill(g, lay.btnRetro, MiMOLookAndFeel::crayonLilac, false, hk == "retro", "30s", 9.5f);
+
+    drawControlPill(g, lay.btnGhost, MiMOLookAndFeel::crayonCyan, comp.timeline.ghostHandsEnabled, hk == "ghost",
+                    "GHOST", 9.4f);
 
     // Divisore & Pulsante PANIC rosso allarme ad alto contrasto
     g.setColour(MiMOLookAndFeel::borderSubtle.withAlpha(0.85f));
@@ -454,93 +456,7 @@ bool TransportBarComponent::handleMouseDownInRect(MainComponent& comp, const juc
     if (lay.btnMetro.contains(pt))   { tr.toggleMetronome(); comp.repaint(); return true; }
     if (lay.btnCountIn.contains(pt)) { tr.cycleCountInBars(); comp.repaint(); return true; }
     if (lay.btnSync.contains(pt))    { tr.toggleAmbientSync(); comp.repaint(); return true; }
-    if (lay.btnRetro.contains(pt))
-    {
-        juce::PopupMenu menu;
-        menu.addItem(1, "Cattura MIDI (ultimi 30s) -> Piano Roll");
-        menu.addItem(2, "Cattura Audio (ultimi 30s) -> Vocal & Audio Track");
-        menu.showMenuAsync(juce::PopupMenu::Options(), [&comp](int res)
-        {
-            if (res == 1)
-            {
-                const auto evs = comp.audioEngine.extractRecentRetroMidi(30.0);
-                juce::String targetId;
-                for (const auto& n : comp.nodes)
-                    if (n.id.startsWithIgnoreCase("util-piano-roll")) { targetId = n.id; break; }
-                if (targetId.isEmpty())
-                {
-                    CatalogItem item;
-                    item.id = "util-piano-roll";
-                    item.name = "Piano Roll Studio";
-                    item.category = "Sequencer & Ritmo";
-                    item.colour = MiMOLookAndFeel::crayonOchre;
-                    auto newNode = comp.createInstrumentNodeFromCatalog(item, { 120.0f, 120.0f }, comp.fxCounter++);
-                    targetId = newNode.id;
-                    comp.nodes.push_back(std::move(newNode));
-                    comp.syncAudioRoutes();
-                }
-                for (const auto& gn : comp.audioEngine.getGraphNodesSnapshot())
-                {
-                    if (gn->id == targetId)
-                    {
-                        if (auto* pr = dynamic_cast<dsp::PianoRollNode*>(gn->processor.get()))
-                        {
-                            const int steps = juce::jlimit(1, 32, pr->getSteps());
-                            const double sr = std::max(8000.0, comp.audioEngine.getAudioStudioStatus().sampleRate);
-                            const double curBpm = std::max(30.0f, comp.audioEngine.getGlobalTransport().getBpm());
-                            const double stepSamples = sr * (60.0 / curBpm) * 0.25;
-                            uint64_t t0 = 0;
-                            for (const auto& ev : evs)
-                            {
-                                if (!ev.isNoteOn) continue;
-                                if (t0 == 0) t0 = ev.samplePos;
-                                const int s = static_cast<int>((ev.samplePos - t0) / std::max(64.0, stepSamples)) % steps;
-                                int p36 = ev.midiNote - (24 + pr->getOctaveOffset() * 12);
-                                while (p36 < 0) p36 += 12;
-                                while (p36 >= dsp::PianoRollNode::kNumPitches) p36 -= 12;
-                                pr->setPolyNoteActive(p36, s, true);
-                                pr->setPolyNoteVelocity(p36, s, ev.velocity);
-                            }
-                            comp.pianoRollDrawerNodeId = targetId;
-                        }
-                        break;
-                    }
-                }
-                comp.repaint();
-            }
-            else if (res == 2)
-            {
-                std::vector<float> bufL, bufR;
-                comp.audioEngine.extractRecentRetroAudio(bufL, bufR, 16.0);
-                juce::String targetId;
-                for (const auto& n : comp.nodes)
-                    if (n.id.startsWithIgnoreCase("inst-vocal-track")) { targetId = n.id; break; }
-                if (targetId.isEmpty())
-                {
-                    CatalogItem item;
-                    item.id = "inst-vocal-track";
-                    item.name = "Vocal & Audio Track";
-                    item.category = "Sampler & Audio";
-                    item.colour = MiMOLookAndFeel::familyInstrument;
-                    auto newNode = comp.createInstrumentNodeFromCatalog(item, { 120.0f, 120.0f }, comp.fxCounter++);
-                    targetId = newNode.id;
-                    comp.nodes.push_back(std::move(newNode));
-                    comp.syncAudioRoutes();
-                }
-                for (const auto& gn : comp.audioEngine.getGraphNodesSnapshot())
-                {
-                    if (gn->id == targetId)
-                    {
-                        if (auto* vt = dynamic_cast<dsp::VocalAudioTrackNode*>(gn->processor.get()))
-                            vt->loadFromRetroBuffer(bufL.data(), bufR.data(), static_cast<int>(bufL.size()));
-                        break;
-                    }
-                }
-                comp.repaint();
-            }
-        });
-        return true;
-    }
+    if (lay.btnGhost.contains(pt))   { comp.timeline.ghostHandsEnabled = !comp.timeline.ghostHandsEnabled; comp.repaint(); return true; }
     if (lay.btnPanic.contains(pt))   { comp.audioEngine.triggerPanic(); comp.repaint(); return true; }
 
     return true;
@@ -577,7 +493,7 @@ bool TransportBarComponent::handleMouseMoveInRect(MainComponent& comp, const juc
     if (lay.btnMetro.contains(pt))    return setHit("metro",   "Metronomo udibile (C)", lay.btnMetro);
     if (lay.btnCountIn.contains(pt))  return setHit("countin", "Pre-conteggio Count-in (0 / 1 / 2 battute)", lay.btnCountIn);
     if (lay.btnSync.contains(pt))     return setHit("sync",    "Aria Condivisa: sincronizza BPM e Scala", lay.btnSync);
-    if (lay.btnRetro.contains(pt))    return setHit("retro",   "Cattura Retrospettiva 30s (MIDI / Audio)", lay.btnRetro);
+    if (lay.btnGhost.contains(pt))    return setHit("ghost",   "Ghost Hands & Micro-Timeline in Studio (G)", lay.btnGhost);
     if (lay.btnPanic.contains(pt))    return setHit("panic",   "PANIC: spegni note e svuota code audio", lay.btnPanic);
 
     return false;
@@ -654,16 +570,16 @@ bool TransportBarComponent::handleKeyPressed(MainComponent& comp, const juce::Ke
         return true;
     }
 
-    if (comp.activeTab != ActiveTab::Studio)
-        return false;
-
     // Non rubare tasti mentre l'utente scrive in search, nodi o gruppi
     if (comp.sidebarSearchFocused || comp.isEditingAnyText())
         return false;
 
     if (key == juce::KeyPress::spaceKey)
     {
-        tr.togglePlay();
+        if (comp.activeTab == ActiveTab::Live && key.getModifiers().isShiftDown())
+            comp.toggleLooper();
+        else
+            tr.togglePlay();
         comp.repaint();
         return true;
     }
@@ -673,21 +589,56 @@ bool TransportBarComponent::handleKeyPressed(MainComponent& comp, const juce::Ke
         comp.repaint();
         return true;
     }
-    if (!key.getModifiers().isAnyModifierKeyDown())
+    if (key == juce::KeyPress::F7Key)
     {
-        const juce::juce_wchar c = juce::CharacterFunctions::toLowerCase(key.getTextCharacter());
-        if (c == 'r')
+        tr.toggleMetronome();
+        comp.repaint();
+        return true;
+    }
+
+    const bool ctrlOrAlt = key.getModifiers().isCtrlDown() || key.getModifiers().isCommandDown() || key.getModifiers().isAltDown();
+    const bool shiftDown = key.getModifiers().isShiftDown();
+    const juce::juce_wchar c = juce::CharacterFunctions::toLowerCase(key.getTextCharacter());
+    const int kcode = key.getKeyCode();
+
+    if (!ctrlOrAlt && !shiftDown)
+    {
+        if (c == 'r' || kcode == 'R')
         {
             tr.toggleRecord();
             comp.repaint();
             return true;
         }
-        if (c == 'c')
+        if (c == 'n' || kcode == 'N')
+        {
+            comp.toggleDarkMode();
+            return true;
+        }
+        if ((c == 'c' || kcode == 'C') && comp.activeTab != ActiveTab::Timeline)
         {
             tr.toggleMetronome();
             comp.repaint();
             return true;
         }
+        if ((c == 'g' || kcode == 'G') && comp.activeTab == ActiveTab::Studio)
+        {
+            comp.timeline.ghostHandsEnabled = !comp.timeline.ghostHandsEnabled;
+            comp.repaint();
+            return true;
+        }
+        if ((c == 'l' || kcode == 'L') && comp.activeTab != ActiveTab::Timeline)
+        {
+            comp.colorLegendModalOpen = !comp.colorLegendModalOpen;
+            comp.settingsOpen = false;
+            comp.repaint();
+            return true;
+        }
+    }
+    else if (!ctrlOrAlt && shiftDown)
+    {
+        if (c == 'c' || kcode == 'C') { tr.toggleMetronome(); comp.repaint(); return true; }
+        if (c == 'g' || kcode == 'G') { comp.timeline.ghostHandsEnabled = !comp.timeline.ghostHandsEnabled; comp.repaint(); return true; }
+        if (c == 'l' || kcode == 'L') { comp.colorLegendModalOpen = !comp.colorLegendModalOpen; comp.settingsOpen = false; comp.repaint(); return true; }
     }
 
     return false;

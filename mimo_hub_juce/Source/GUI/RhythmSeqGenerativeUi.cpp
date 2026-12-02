@@ -186,28 +186,48 @@ bool RhythmSeqModuleUi::paintGenerativeIfHandled(juce::Graphics& g,
         auto* pa = findProc<dsp::ParsimoniousChordNode>(comp, node.id);
         int notes[4] { 48, 55, 60, 64 };
         if (pa != nullptr) pa->getChordMidiNotes(notes);
-        const int root = pa != nullptr ? pa->getChordRoot() : 0;
-        const int type = pa != nullptr ? pa->getChordType() : 0;
+        const int root = pa != nullptr ? pa->getActiveChordRoot() : 0;
+        const int type = pa != nullptr ? pa->getActiveChordType() : 0;
+        const int activeIdx = pa != nullptr ? pa->getChordIndex() : 0;
+        const juce::String styleLbl = pa != nullptr ? pa->getStyleName() : "Neo-Soul";
+        const juce::String grooveLbl = pa != nullptr ? pa->getRhythmName() : "Pad";
         static const char* kRoots[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
         static const char* kTypes[8]  = { "Maj", "Min", "7", "Maj7", "Min7", "Sus4", "Dim", "Aug" };
         const juce::String cName = juce::String(kRoots[juce::jlimit(0, 11, root)]) + " " + kTypes[juce::jlimit(0, 7, type)];
 
-        drawRhythmCardHeader(g, node, box, seed, genCol, "Parsimonious • " + cName, true, true);
+        drawRhythmCardHeader(g, node, box, seed, genCol, "Parsimonious • " + styleLbl + " (" + cName + ")", true, true);
         if (isNodeSelected) { g.setColour(glow.withAlpha(0.55f)); g.drawRoundedRectangle(box.expanded(1.5f), 10.0f, 2.0f); }
 
         const juce::Rectangle<float> chordBox(box.getX() + 14.0f, box.getY() + 38.0f, box.getWidth() - 28.0f, 114.0f);
         g.setColour(juce::Colour(0xFF0E1118));
         g.fillRoundedRectangle(chordBox, 6.0f);
 
-        g.setColour(juce::Colour(0xFF34A853));
-        g.setFont(juce::Font(18.0f, juce::Font::bold));
-        g.drawText(cName, chordBox.withHeight(34.0f).withTrimmedRight(88.0f).reduced(10.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft);
+        std::array<juce::String, 4> progLabels { "C", "G", "Am", "F" };
+        if (pa != nullptr) pa->getProgressionLabels(progLabels);
+        const float stepBarW = (chordBox.getWidth() - 216.0f) / 4.0f;
+        for (int b = 0; b < 4; ++b)
+        {
+            const juce::Rectangle<float> pr(chordBox.getX() + 8.0f + static_cast<float>(b) * (stepBarW + 3.0f),
+                                            chordBox.getY() + 8.0f, std::max(28.0f, stepBarW), 22.0f);
+            const bool cur = (b == activeIdx);
+            g.setColour(cur ? juce::Colour(0xFF34A853) : juce::Colour(0xFF232A38));
+            g.fillRoundedRectangle(pr, 4.0f);
+            g.setColour(cur ? juce::Colours::black : juce::Colours::white.withAlpha(0.82f));
+            g.setFont(juce::Font(9.2f, juce::Font::bold));
+            g.drawText(progLabels[static_cast<size_t>(b)], pr.toNearestInt(), juce::Justification::centred, true);
+        }
 
-        const juce::Rectangle<float> stepBtn(chordBox.getRight() - 82.0f, chordBox.getY() + 8.0f, 72.0f, 22.0f);
+        const juce::Rectangle<float> styleBtn(chordBox.getRight() - 196.0f, chordBox.getY() + 8.0f, 62.0f, 22.0f);
+        const juce::Rectangle<float> grooveBtn(chordBox.getRight() - 130.0f, chordBox.getY() + 8.0f, 54.0f, 22.0f);
+        const juce::Rectangle<float> stepBtn(chordBox.getRight() - 72.0f, chordBox.getY() + 8.0f, 64.0f, 22.0f);
+        MiMOLookAndFeel::drawSketchBox(g, styleBtn, seed + 3, MiMOLookAndFeel::crayonOchre, 0.72f);
+        MiMOLookAndFeel::drawSketchBox(g, grooveBtn, seed + 4, MiMOLookAndFeel::crayonLilac, 0.72f);
         MiMOLookAndFeel::drawSketchBox(g, stepBtn, seed + 5, juce::Colour(0xFF34A853), 0.72f);
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(8.5f, juce::Font::bold));
-        g.drawText("NEXT CHORD", stepBtn.toNearestInt(), juce::Justification::centred);
+        g.drawText(styleLbl, styleBtn.toNearestInt(), juce::Justification::centred, true);
+        g.drawText(grooveLbl, grooveBtn.toNearestInt(), juce::Justification::centred, true);
+        g.drawText("NEXT", stepBtn.toNearestInt(), juce::Justification::centred);
 
         // 2-octave mini keyboard (24 semitones) showing active voice-leading notes
         const float kw = (chordBox.getWidth() - 16.0f) / 24.0f;
@@ -297,11 +317,25 @@ bool RhythmSeqModuleUi::handleGenerativeMouseDown(MainComponent& comp,
     if (isParsimoniousId(node.id))
     {
         const juce::Rectangle<float> chordBox(box.getX() + 14.0f, box.getY() + 38.0f, box.getWidth() - 28.0f, 114.0f);
-        const juce::Rectangle<float> stepBtn(chordBox.getRight() - 82.0f, chordBox.getY() + 8.0f, 72.0f, 22.0f);
-        if (stepBtn.contains(worldPt))
+        const juce::Rectangle<float> styleBtn(chordBox.getRight() - 196.0f, chordBox.getY() + 8.0f, 62.0f, 22.0f);
+        const juce::Rectangle<float> grooveBtn(chordBox.getRight() - 130.0f, chordBox.getY() + 8.0f, 54.0f, 22.0f);
+        const juce::Rectangle<float> stepBtn(chordBox.getRight() - 72.0f, chordBox.getY() + 8.0f, 64.0f, 22.0f);
+        auto* pa = findProc<dsp::ParsimoniousChordNode>(comp, node.id);
+        if (pa != nullptr && styleBtn.contains(worldPt))
         {
-            if (auto* pa = findProc<dsp::ParsimoniousChordNode>(comp, node.id))
-                pa->triggerNextChord();
+            pa->cycleStyle();
+            comp.repaint();
+            return true;
+        }
+        if (pa != nullptr && grooveBtn.contains(worldPt))
+        {
+            pa->cycleRhythmMode();
+            comp.repaint();
+            return true;
+        }
+        if (pa != nullptr && stepBtn.contains(worldPt))
+        {
+            pa->triggerNextChord();
             comp.repaint();
             return true;
         }

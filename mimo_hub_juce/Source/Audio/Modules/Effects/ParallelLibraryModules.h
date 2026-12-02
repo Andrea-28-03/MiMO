@@ -26,6 +26,18 @@ public:
     void processBlock(float* left, float* right, int numSamples) override;
     void setParameter(const juce::String& paramKey, float normalizedValue) override;
     void setBpm(float newBpm) override { bpm.store(juce::jlimit(30.0f, 300.0f, newBpm), std::memory_order_relaxed); }
+    void setTransportPlaying(bool isPlaying) noexcept override { transportRunning.store(isPlaying, std::memory_order_release); }
+    void rewindTransport() noexcept override { sampleCursor = 0.0; stepIndex = 0; }
+    void syncToTransportBeat(double beatPos, float newBpm) noexcept override
+    {
+        bpm.store(juce::jlimit(30.0f, 300.0f, newBpm), std::memory_order_relaxed);
+        const double curBpm = static_cast<double>(std::max(30.0f, newBpm));
+        const double samplesPer16th = (60.0 / curBpm / 4.0) * hostSampleRate;
+        const double stepFloat = std::max(0.0, beatPos) * 4.0;
+        const long long totalSteps = static_cast<long long>(std::floor(stepFloat + 1e-9));
+        stepIndex = static_cast<int>(totalSteps % 16);
+        sampleCursor = (stepFloat - std::floor(stepFloat)) * samplesPer16th;
+    }
 
     void setMidiPatternPaths(const juce::StringArray& paths);
     int getActiveMidiNote() const noexcept { return currentMidiNote.load(std::memory_order_acquire); }
@@ -33,6 +45,7 @@ public:
 private:
     double hostSampleRate = 48000.0;
     std::atomic<float> bpm { 120.0f };
+    std::atomic<bool> transportRunning { true };
     std::atomic<int> patternIdx { 0 };
     std::atomic<int> patternCount { 0 };
     std::atomic<int> currentMidiNote { 60 };

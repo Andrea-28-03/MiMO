@@ -31,6 +31,7 @@ public:
     static bool isParsimoniousId(const juce::String& id) noexcept;
     static bool isEuclideanId(const juce::String& id) noexcept;
     static bool isTrigRouterId(const juce::String& id) noexcept;
+    static bool isTrigButtonId(const juce::String& id) noexcept;
     static bool isBuddyMathId(const juce::String& id) noexcept;
     static bool isBuddyNumberId(const juce::String& id) noexcept;
     static bool isScaleLockId(const juce::String& id) noexcept;

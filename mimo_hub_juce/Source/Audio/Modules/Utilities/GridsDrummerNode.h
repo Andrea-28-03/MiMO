@@ -61,6 +61,28 @@ public:
     void setBpm(float newBpm) override { bpmParam.store(juce::jlimit(30.0f, 300.0f, newBpm)); }
     float getBpm() const noexcept override { return bpmParam.load(); }
 
+    void setTransportPlaying(bool isPlaying) noexcept override { transportRunning.store(isPlaying); }
+    void rewindTransport() noexcept override
+    {
+        phase = 0.0;
+        currentStep = 0;
+        kickTrig.store(false);
+        snareTrig.store(false);
+        hatTrig.store(false);
+    }
+    void syncToTransportBeat(double beatPos, float newBpm) noexcept override
+    {
+        bpmParam.store(juce::jlimit(30.0f, 300.0f, newBpm));
+        const int totalSteps = std::max(1, stepsParam.load());
+        const double stepFloat = std::max(0.0, beatPos) * 4.0;
+        const long long stIdx = static_cast<long long>(std::floor(stepFloat + 1e-9));
+        currentStep = static_cast<int>(stIdx % totalSteps);
+        phase = stepFloat - std::floor(stepFloat);
+        kickTrig.store(false);
+        snareTrig.store(false);
+        hatTrig.store(false);
+    }
+
     void setSteps(int newSteps) override { stepsParam.store(juce::jlimit(1, 64, newSteps)); }
     int getSteps() const noexcept override { return stepsParam.load(); }
 
@@ -147,9 +169,34 @@ public:
         return currentAccent;
     }
 
+    void triggerMidiNote(int midiNote, float velocity) noexcept override
+    {
+        const float v = juce::jlimit(0.25f, 1.0f, velocity);
+        if (midiNote <= 37)
+        {
+            previewEnvBD = v;
+            phaseOscBD = 0.0f;
+            triggerPulseBD = 1.0f;
+        }
+        else if (midiNote <= 40)
+        {
+            previewEnvSD = v;
+            triggerPulseSD = 1.0f;
+        }
+        else
+        {
+            previewEnvHH = v;
+            triggerPulseHH = 1.0f;
+        }
+    }
+
     void processBlock(float* left, float* right, int numSamples) noexcept override
     {
         if (numSamples <= 0)
+            return;
+
+        const bool runAutonomousClock = transportRunning.load(std::memory_order_acquire) && !isSequencerClockSuppressed();
+        if (!runAutonomousClock && previewEnvBD <= 0.001f && previewEnvSD <= 0.001f && previewEnvHH <= 0.001f)
             return;
 
         const float vol = volParam.load();
@@ -166,12 +213,15 @@ public:
 
         for (int i = 0; i < numSamples; ++i)
         {
-            phase += phaseInc;
-            if (phase >= 1.0)
+            if (runAutonomousClock)
             {
-                phase -= 1.0;
-                currentStep = (currentStep + 1) % totalSteps;
-                evaluateGridsStep(currentStep % 16, mapX, mapY, density, chaos);
+                phase += phaseInc;
+                if (phase >= 1.0)
+                {
+                    phase -= 1.0;
+                    currentStep = (currentStep + 1) % totalSteps;
+                    evaluateGridsStep(currentStep % 16, mapX, mapY, density, chaos);
+                }
             }
 
             // Decadimento degli impulsi trigger (pulse out)
@@ -350,6 +400,7 @@ private:
     std::atomic<float> chaosParam { 0.15f };
     std::atomic<float> toneParam { 0.50f };
     std::atomic<float> decayParam { 0.55f };
+    std::atomic<bool> transportRunning { true };
 };
 
 } // namespace mimo::dsp

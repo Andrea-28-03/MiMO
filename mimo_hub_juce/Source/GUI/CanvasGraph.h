@@ -26,6 +26,7 @@ enum class NodeType
 enum class ActiveTab
 {
     Studio,
+    Timeline,
     Live,
     Community,
     Design
@@ -161,6 +162,13 @@ struct CanvasGroup
     std::vector<juce::String> nodeIds;
     bool isRenaming = false;
     bool isSelected = false;
+
+    // V4.9.3: Gruppi Collassabili ("Track Card")
+    bool isCollapsed = false;
+    bool isMuted = false;
+    bool isSoloed = false;
+    float groupVolume = 1.0f;
+    juce::Rectangle<float> expandedBounds;
 };
 
 struct CanvasNode
@@ -198,6 +206,7 @@ struct CanvasNode
     int toneNumber = 0;                // 0 = synth legacy, >=1 = Indice preset locale (categoria) o globale (ALL SOUND BANK)
     int bankIndex = 0;                 // Indice categoria 0-based (0..13)
     juce::String sf2FilePath;          // Percorso file .sf2 custom esterno caricato su questo strumento
+    juce::String catalogSourceId;      // ID catalogo quando lo strumento viene sostituito live dalla Timeline/Inspector
     int phraseBlockCount = 4;          // Numero blocchi attivi per Phrase-Seq Song Director (2..8)
 
     // V4.2: Passaporto Unico Data-Driven (.mimomod) & Progressive Disclosure
@@ -256,6 +265,10 @@ struct CanvasNode
     std::vector<KnobParam> abAltDirectParams;
     std::vector<InnerFaustBlock> abAltInnerBlocks;
 
+    // V4.9.1: Varianti Pattern A-D per arrangiamento Song Map
+    int activePatternVariant = 0;
+    std::array<juce::String, 4> patternVariantSnapshots;
+
     static constexpr float kVisionCamBoxHeight = 104.0f;
     static constexpr float kVisionOutputsTopOffset = 180.0f;
 
@@ -297,6 +310,10 @@ struct CanvasCable
     std::vector<juce::Point<float>> freehandNorm;
     bool isTrigger = false;
     bool isSync = false;
+
+    // V4.9.3: Bus Wireless Nominati
+    bool isWirelessBus = false;
+    juce::String busName;
 };
 
 struct GraphSnapshot
@@ -486,10 +503,11 @@ struct CanvasGraphHelper
 
     static inline bool supportsCt200ToneSelector(const CanvasNode& node) noexcept
     {
+        const juce::String src = node.catalogSourceId.isNotEmpty() ? node.catalogSourceId : node.id;
         return node.toneNumber > 0
-            || node.id.startsWithIgnoreCase("ins-bank-all")
-            || node.id.startsWithIgnoreCase("ins-cat-")
-            || node.id.containsIgnoreCase("ins-ct")
+            || src.startsWithIgnoreCase("ins-bank-all")
+            || src.startsWithIgnoreCase("ins-cat-")
+            || src.containsIgnoreCase("ins-ct")
             || node.instrumentEngine.containsIgnoreCase("MiMO")
             || node.instrumentEngine.containsIgnoreCase("CT-S200");
     }

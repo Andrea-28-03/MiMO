@@ -1,7 +1,9 @@
 #include "SamplerModuleUi.h"
 #include "MainComponent.h"
+#include "../Devices/HardwareManager.h"
 #include "CanvasRenderer.h"
 #include "ScopeLockWidget.h"
+#include "InputChipWidget.h"
 #include "MiMOLookAndFeel.h"
 #include "../Data/LibraryManager.h"
 #include "../Audio/SampleBufferCache.h"
@@ -117,7 +119,10 @@ void SamplerModuleUi::paintSingleSamplerNode(juce::Graphics& g,
     g.setColour(MiMOLookAndFeel::fountainInk);
     g.setFont(juce::Font(13.5f, juce::Font::bold));
     g.drawText(node.label, static_cast<int>(box.getX() + 26), static_cast<int>(box.getY() + 7),
-               static_cast<int>(box.getWidth() - 62), 18, juce::Justification::centredLeft, true);
+               static_cast<int>(box.getWidth() - 160), 18, juce::Justification::centredLeft, true);
+
+    const juce::Rectangle<float> micChip(box.getRight() - 132.0f, box.getY() + 8.0f, 102.0f, 18.0f);
+    InputChipWidget::paintMicChip(g, comp, micChip, seed + 77);
 
     const auto* sample = node.sampleFilePath.isNotEmpty()
         ? mimo::audio::SampleBufferCache::instance().findCached(node.sampleFilePath)
@@ -232,6 +237,10 @@ bool SamplerModuleUi::handleMouseDown(MainComponent& comp,
                                       const juce::Point<float>& worldPt)
 {
     const juce::Rectangle<float> box(node.pos.x, node.pos.y, node.size.x, node.size.y);
+    const juce::Rectangle<float> micChip(box.getRight() - 132.0f, box.getY() + 8.0f, 102.0f, 18.0f);
+    if (InputChipWidget::handleMicChipClick(comp, micChip, worldPt))
+        return true;
+
     const auto L = computeLayout(box);
 
     if (L.modeBtn.contains(worldPt))
@@ -260,11 +269,14 @@ bool SamplerModuleUi::handleMouseDown(MainComponent& comp,
         if (!node.samplerRecording)
         {
             node.samplerRecording = true;
+            comp.samplerRecordingActive.store(true, std::memory_order_relaxed);
+            HardwareManager::updateHardwareDeviceStates(comp);
             node.samplerRecStartIdx = comp.audioEngine.getMicRingWriteIndex();
         }
         else
         {
             node.samplerRecording = false;
+            comp.samplerRecordingActive.store(false, std::memory_order_relaxed);
             const juce::String recKey = "rec://" + node.id + "-" + juce::String(juce::Time::getMillisecondCounter());
             comp.audioEngine.captureMicRingSnippet(node.samplerRecStartIdx, recKey);
             node.sampleFilePath = recKey;
@@ -324,7 +336,10 @@ void SamplerModuleUi::paintFolderSamplerNode(juce::Graphics& g,
     g.setColour(MiMOLookAndFeel::fountainInk);
     g.setFont(juce::Font(13.5f, juce::Font::bold));
     g.drawText(node.label, static_cast<int>(box.getX() + 26), static_cast<int>(box.getY() + 7),
-               static_cast<int>(box.getWidth() - 62), 18, juce::Justification::centredLeft, true);
+               static_cast<int>(box.getWidth() - 160), 18, juce::Justification::centredLeft, true);
+
+    const juce::Rectangle<float> micChip(box.getRight() - 132.0f, box.getY() + 8.0f, 102.0f, 18.0f);
+    InputChipWidget::paintMicChip(g, comp, micChip, seed + 77);
 
     const float idxNorm = findParamNorm(node, "sample_idx", 0.0f);
     const auto filteredPaths = getFilteredSamplePaths(node);

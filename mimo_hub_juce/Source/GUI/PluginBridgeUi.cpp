@@ -4,6 +4,7 @@
 #include "PluginEditorWindow.h"
 #include "../Audio/Modules/Plugins/PluginHostManager.h"
 #include "../Audio/Modules/Plugins/Vst3BridgeProcessor.h"
+#include <unordered_map>
 
 namespace mimo
 {
@@ -48,7 +49,25 @@ void PluginBridgeUi::paintVst3Controls(juce::Graphics& g,
                                        const juce::Rectangle<float>& box,
                                        int seed)
 {
-    const auto snap = comp.audioEngine.getVst3StatusSnapshot(node.id);
+    // Cache Message-Thread per evitare blocchi su graphMutex durante paint() con plugin pesanti (es. Surge XT)
+    using SnapshotT = std::decay_t<decltype(comp.audioEngine)>::Vst3BridgeStatusSnapshot;
+    static std::unordered_map<juce::String, SnapshotT> sSnapCache;
+    SnapshotT snap;
+    if (comp.audioEngine.tryGetVst3StatusSnapshot(node.id, snap))
+    {
+        sSnapCache[node.id] = snap;
+    }
+    else if (auto it = sSnapCache.find(node.id); it != sSnapCache.end())
+    {
+        snap = it->second;
+    }
+    else
+    {
+        snap.state = node.vst3PluginPath.isNotEmpty() ? dsp::PluginBridgeState::Active : dsp::PluginBridgeState::Empty;
+        snap.pluginName = node.label;
+        snap.pluginPath = node.vst3PluginPath;
+        snap.macroCount = node.vst3MacroCount;
+    }
     const auto pickB  = getPickerButtonBounds(node, box);
     const auto guiB   = getGuiButtonBounds(node, box);
     const auto learnB = getLearnButtonBounds(node, box);
@@ -102,16 +121,36 @@ void PluginBridgeUi::paintVst3Controls(juce::Graphics& g,
     const bool isLearning = (snap.learnSlot >= 0);
     MiMOLookAndFeel::drawSketchBox(g, learnB, seed + 612,
                                    isLearning ? MiMOLookAndFeel::crayonCherry : MiMOLookAndFeel::crayonOchre,
-                                   snap.state == dsp::PluginBridgeState::Active ? (isLearning ? 0.65f : 0.30f) : 0.18f);
+                                   snap.state == dsp::PluginBridgeState::Active ? (isLearning ? 0.65f : 0.34f) : 0.18f);
     g.setColour(snap.state == dsp::PluginBridgeState::Active ? MiMOLookAndFeel::fountainInk : MiMOLookAndFeel::inkMuted);
     g.setFont(juce::Font(8.5f, juce::Font::bold));
-    g.drawText(isLearning ? ("L:M" + juce::String(snap.learnSlot + 1)) : "LRN",
+    g.drawText(isLearning ? ("L:M" + juce::String(snap.learnSlot + 1)) : "+LRN",
                learnB.toNearestInt(), juce::Justification::centred);
 
     MiMOLookAndFeel::drawSketchBox(g, macB, seed + 613, node.crayonColour, 0.28f);
     g.setColour(MiMOLookAndFeel::fountainInk);
     g.setFont(juce::Font(8.5f, juce::Font::bold));
-    g.drawText(juce::String(snap.macroCount) + "M", macB.toNearestInt(), juce::Justification::centred);
+    g.drawText(juce::String(node.vst3MacroCount) + "C", macB.toNearestInt(), juce::Justification::centred);
+
+    // Evidenziazione visiva immediata dello slot attualmente in ascolto Learn
+    if (isLearning)
+    {
+        const juce::String targetKey = "macro" + juce::String(snap.learnSlot + 1);
+        for (const auto& kh : comp.collectCanvasKnobs())
+        {
+            if (kh.nodeId == node.id && kh.paramKey == targetKey)
+            {
+                const auto ring = kh.worldBounds.reduced(2.0f, 1.0f);
+                g.setColour(MiMOLookAndFeel::crayonCherry.withAlpha(0.16f));
+                g.fillRoundedRectangle(ring, 8.0f);
+                g.setColour(MiMOLookAndFeel::crayonCherry);
+                g.drawRoundedRectangle(ring, 8.0f, 1.8f);
+                g.setFont(juce::Font(8.0f, juce::Font::bold));
+                g.drawText("LEARN", ring.withHeight(11.0f).toNearestInt(), juce::Justification::centredTop);
+                break;
+            }
+        }
+    }
 }
 
 bool PluginBridgeUi::handleMouseDown(MainComponent& comp,
@@ -222,28 +261,47 @@ bool PluginBridgeUi::handleMouseDown(MainComponent& comp,
             return true;
         }
 
+        auto styleTag = [](KnobParam::ControlStyle st) -> juce::String
+        {
+            if (st == KnobParam::ControlStyle::ToggleButton) return "[Tasto]";
+            if (st == KnobParam::ControlStyle::Fader)        return "[Fader]";
+            return "[Knob]";
+        };
+
         juce::PopupMenu menu;
-        menu.addSectionHeader("Scegli Macro da associare (o seleziona parametro)");
-        const int maxM = juce::jlimit(1, dsp::Vst3BridgeProcessor::kMaxMacros, snap.macroCount);
+        menu.addSectionHeader("Aggiungi Controllo su MiMO Hub & Learn");
+        const bool canAddMore = (node.vst3MacroCount < dsp::Vst3BridgeProcessor::kMaxMacros);
+        menu.addItem(10, "+ Nuova Manopola (Knob) & Learn", canAddMore);
+        menu.addItem(11, "+ Nuovo Tasto (On/Off) & Learn", canAddMore);
+        menu.addItem(12, "+ Nuovo Fader Verticale & Learn", canAddMore);
+        menu.addSeparator();
+
+        menu.addSectionHeader("Learn al tocco GUI su controllo esistente");
+        const int maxM = juce::jlimit(1, dsp::Vst3BridgeProcessor::kMaxMacros, node.vst3MacroCount);
         for (int s = 0; s < maxM; ++s)
         {
-            menu.addItem(100 + s, "Learn al tocco GUI -> Macro " + juce::String(s + 1));
+            const juce::String key = "macro" + juce::String(s + 1);
+            juce::String lbl = "Macro " + juce::String(s + 1);
+            KnobParam::ControlStyle st = KnobParam::ControlStyle::Knob;
+            for (const auto& dp : node.directParams)
+                if (dp.key == key) { lbl = dp.label; st = dp.controlStyle; break; }
+            menu.addItem(100 + s, "M" + juce::String(s + 1) + ": " + lbl + "  " + styleTag(st));
         }
 
         const auto params = comp.audioEngine.getVst3AvailableParameters(nodeId);
         if (!params.empty())
         {
             menu.addSeparator();
+            juce::PopupMenu assignMenu;
             for (int s = 0; s < maxM; ++s)
             {
                 juce::PopupMenu pSub;
                 const int limit = juce::jmin(64, static_cast<int>(params.size()));
                 for (int pi = 0; pi < limit; ++pi)
-                {
                     pSub.addItem(2000 + s * 256 + pi, params[static_cast<size_t>(pi)].name);
-                }
-                menu.addSubMenu("Assegna diretto Macro " + juce::String(s + 1), pSub);
+                assignMenu.addSubMenu("Macro " + juce::String(s + 1), pSub);
             }
+            menu.addSubMenu("Assegna parametro VST3 da lista", assignMenu);
         }
 
         menu.showMenuAsync(juce::PopupMenu::Options(),
@@ -252,18 +310,22 @@ bool PluginBridgeUi::handleMouseDown(MainComponent& comp,
                                auto* c = safeThis.getComponent();
                                if (c == nullptr || res == 0)
                                    return;
-                               if (res >= 100 && res < 100 + dsp::Vst3BridgeProcessor::kMaxMacros)
-                               {
+                               if (res == 10)
+                                   c->addVst3MacroControlAndLearn(nodeId, KnobParam::ControlStyle::Knob, true);
+                               else if (res == 11)
+                                   c->addVst3MacroControlAndLearn(nodeId, KnobParam::ControlStyle::ToggleButton, true);
+                               else if (res == 12)
+                                   c->addVst3MacroControlAndLearn(nodeId, KnobParam::ControlStyle::Fader, true);
+                               else if (res >= 100 && res < 100 + dsp::Vst3BridgeProcessor::kMaxMacros)
                                    c->toggleVst3NodeLearnSlot(nodeId, res - 100);
-                               }
                                else if (res >= 2000)
                                {
                                    const int rel = res - 2000;
                                    const int slot = rel / 256;
                                    const int listIdx = rel % 256;
-                                   const auto params = c->audioEngine.getVst3AvailableParameters(nodeId);
-                                   if (listIdx >= 0 && listIdx < static_cast<int>(params.size()))
-                                       c->assignVst3NodeMacroParam(nodeId, slot, params[static_cast<size_t>(listIdx)].paramIndex);
+                                   const auto paramsList = c->audioEngine.getVst3AvailableParameters(nodeId);
+                                   if (listIdx >= 0 && listIdx < static_cast<int>(paramsList.size()))
+                                       c->assignVst3NodeMacroParam(nodeId, slot, paramsList[static_cast<size_t>(listIdx)].paramIndex);
                                }
                            });
         return true;
@@ -271,13 +333,36 @@ bool PluginBridgeUi::handleMouseDown(MainComponent& comp,
 
     if (macB.contains(worldPt))
     {
-        const auto snap = comp.audioEngine.getVst3StatusSnapshot(nodeId);
-        const int nextCount = (snap.macroCount >= 8) ? 4 : 8;
-        comp.setVst3NodeMacroCount(nodeId, nextCount);
+        const int curCount = juce::jlimit(1, dsp::Vst3BridgeProcessor::kMaxMacros, node.vst3MacroCount);
+        juce::PopupMenu mMenu;
+        mMenu.addSectionHeader("Controlli MiMO sulla Card (" + juce::String(curCount) + "/8)");
+        mMenu.addItem(10, "+ Aggiungi Manopola (Knob)", curCount < dsp::Vst3BridgeProcessor::kMaxMacros);
+        mMenu.addItem(11, "+ Aggiungi Tasto (On/Off)", curCount < dsp::Vst3BridgeProcessor::kMaxMacros);
+        mMenu.addItem(12, "+ Aggiungi Fader Verticale", curCount < dsp::Vst3BridgeProcessor::kMaxMacros);
+        mMenu.addItem(13, "- Rimuovi ultimo controllo", curCount > 1);
+        mMenu.addSeparator();
+        mMenu.addItem(24, "Mostra 4 controlli", true, curCount == 4);
+        mMenu.addItem(26, "Mostra 6 controlli", true, curCount == 6);
+        mMenu.addItem(28, "Mostra 8 controlli", true, curCount == 8);
+
+        mMenu.showMenuAsync(juce::PopupMenu::Options(),
+                            [safeThis = juce::Component::SafePointer<MainComponent>(&comp), nodeId, curCount](int res)
+                            {
+                                auto* c = safeThis.getComponent();
+                                if (c == nullptr || res == 0)
+                                    return;
+                                if (res == 10)      c->addVst3MacroControlAndLearn(nodeId, KnobParam::ControlStyle::Knob, false);
+                                else if (res == 11) c->addVst3MacroControlAndLearn(nodeId, KnobParam::ControlStyle::ToggleButton, false);
+                                else if (res == 12) c->addVst3MacroControlAndLearn(nodeId, KnobParam::ControlStyle::Fader, false);
+                                else if (res == 13) c->setVst3NodeMacroCount(nodeId, curCount - 1);
+                                else if (res == 24) c->setVst3NodeMacroCount(nodeId, 4);
+                                else if (res == 26) c->setVst3NodeMacroCount(nodeId, 6);
+                                else if (res == 28) c->setVst3NodeMacroCount(nodeId, 8);
+                            });
         return true;
     }
 
-    // Click destro su una manopola macro per associarla rapidamente
+    // Click destro su un controllo macro per Learn, cambio stile (Knob/Tasto/Fader) o assegnazione diretta
     if (e.mods.isRightButtonDown())
     {
         for (const auto& kh : comp.collectCanvasKnobs())
@@ -285,21 +370,41 @@ bool PluginBridgeUi::handleMouseDown(MainComponent& comp,
             if (kh.nodeId == nodeId && kh.paramKey.startsWithIgnoreCase("macro") && kh.worldBounds.contains(worldPt))
             {
                 const int slot = kh.paramKey.substring(5).getIntValue() - 1;
+                KnobParam::ControlStyle curStyle = KnobParam::ControlStyle::Knob;
+                for (const auto& dp : node.directParams)
+                    if (dp.key == kh.paramKey) { curStyle = dp.controlStyle; break; }
+
                 const auto params = comp.audioEngine.getVst3AvailableParameters(nodeId);
                 juce::PopupMenu pMenu;
-                pMenu.addItem(100 + slot, "Attiva Learn al tocco GUI per Macro " + juce::String(slot + 1));
+                pMenu.addItem(100 + slot, "Attiva Learn al tocco GUI per M" + juce::String(slot + 1));
                 pMenu.addSeparator();
+                pMenu.addSectionHeader("Aspetto Controllo in MiMO Hub");
+                pMenu.addItem(201, "Manopola (Knob)", true, curStyle == KnobParam::ControlStyle::Knob);
+                pMenu.addItem(202, "Tasto (On/Off)", true, curStyle == KnobParam::ControlStyle::ToggleButton);
+                pMenu.addItem(203, "Fader Verticale", true, curStyle == KnobParam::ControlStyle::Fader);
+                pMenu.addSeparator();
+                juce::PopupMenu directSub;
                 const int limit = juce::jmin(48, static_cast<int>(params.size()));
                 for (int i = 0; i < limit; ++i)
-                    pMenu.addItem(500 + i, params[static_cast<size_t>(i)].name);
+                    directSub.addItem(500 + i, params[static_cast<size_t>(i)].name);
+                if (limit > 0)
+                    pMenu.addSubMenu("Assegna parametro VST3...", directSub);
+
+                const juce::String pKey = kh.paramKey;
                 pMenu.showMenuAsync(juce::PopupMenu::Options(),
-                                    [safeThis = juce::Component::SafePointer<MainComponent>(&comp), nodeId, slot](int res)
+                                    [safeThis = juce::Component::SafePointer<MainComponent>(&comp), nodeId, slot, pKey](int res)
                                     {
                                         auto* c = safeThis.getComponent();
                                         if (c == nullptr || res == 0)
                                             return;
                                         if (res == 100 + slot)
                                             c->toggleVst3NodeLearnSlot(nodeId, slot);
+                                        else if (res == 201)
+                                            c->setVst3MacroControlStyle(nodeId, pKey, KnobParam::ControlStyle::Knob);
+                                        else if (res == 202)
+                                            c->setVst3MacroControlStyle(nodeId, pKey, KnobParam::ControlStyle::ToggleButton);
+                                        else if (res == 203)
+                                            c->setVst3MacroControlStyle(nodeId, pKey, KnobParam::ControlStyle::Fader);
                                         else if (res >= 500)
                                         {
                                             const auto ps = c->audioEngine.getVst3AvailableParameters(nodeId);
@@ -399,6 +504,18 @@ void PluginBridgeUi::pollVst3NodesUiSync(MainComponent& comp, bool& needsRepaint
             n.vst3PluginId = snap.pluginId;
             n.vst3PluginPath = snap.pluginPath;
             n.vst3MacroParamIndices = indices;
+
+            const int syncedCount = juce::jlimit(1, dsp::Vst3BridgeProcessor::kMaxMacros, snap.macroCount);
+            if (syncedCount > n.vst3MacroCount)
+            {
+                for (int i = n.vst3MacroCount; i < syncedCount; ++i)
+                {
+                    const juce::String key = "macro" + juce::String(i + 1);
+                    n.directParams.push_back({ key, "Macro " + juce::String(i + 1), 0.0f, 1.0f, 0.5f, 0.5f, "", true });
+                }
+                n.vst3MacroCount = syncedCount;
+                n.size.x = (syncedCount <= 4) ? 420.0f : std::min(620.0f, 420.0f + static_cast<float>(syncedCount - 4) * 44.0f);
+            }
 
             for (int i = 0; i < dsp::Vst3BridgeProcessor::kMaxMacros; ++i)
             {

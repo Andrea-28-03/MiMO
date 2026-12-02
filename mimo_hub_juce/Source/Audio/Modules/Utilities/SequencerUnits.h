@@ -220,6 +220,19 @@ public:
         gateActive.store(false);
         stepTriggered.store(false);
     }
+    void syncToTransportBeat(double beatPos, float newBpm) noexcept override
+    {
+        const float clampedBpm = juce::jlimit(30.0f, 300.0f, newBpm);
+        bpm.store(clampedBpm);
+        const int count = std::max(1, stepCount.load());
+        // StepSequencer avanza a passi 1/8 (beat * 2)
+        const double stepFloat = std::max(0.0, beatPos) * 2.0;
+        const long long totalSteps = static_cast<long long>(std::floor(stepFloat + 1e-9));
+        currentStep.store(static_cast<int>(totalSteps % count));
+        const double baseStep = sr * (60.0 / static_cast<double>(clampedBpm)) * 0.5;
+        samplesElapsed = (stepFloat - std::floor(stepFloat)) * baseStep;
+        stepTriggered.store(false);
+    }
 
     void setBpm(float newBpm) override { bpm.store(juce::jlimit(30.0f, 300.0f, newBpm)); }
     float getBpm() const noexcept override { return bpm.load(); }
@@ -348,6 +361,17 @@ public:
         arpIndex = 0;
         arpDir = 1;
         rhythmIdx = 0;
+        arpTriggered.store(false);
+    }
+    void syncToTransportBeat(double beatPos, float newBpm) noexcept override
+    {
+        setBpm(newBpm);
+        const double rHz = static_cast<double>(std::max(0.5f, rateHz.load()));
+        const double stepFloat = std::max(0.0, beatPos) * (rHz * 60.0 / static_cast<double>(std::max(30.0f, bpmVal.load())));
+        const long long totalSteps = static_cast<long long>(std::floor(stepFloat + 1e-9));
+        rhythmIdx = static_cast<int>(totalSteps % 16);
+        const double intervalSamples = sr / rHz;
+        samplesElapsed = (stepFloat - std::floor(stepFloat)) * intervalSamples;
         arpTriggered.store(false);
     }
 
@@ -734,6 +758,21 @@ public:
 
     void setBpm(float newBpm) override { setBpmDirect(newBpm); }
     float getBpm() const noexcept override { return bpm.load(); }
+    void rewindTransport() noexcept override
+    {
+        phase = 0.0;
+        pulse1x.store(false);
+        pulse2x.store(false);
+        pulse4x.store(false);
+    }
+    void syncToTransportBeat(double beatPos, float newBpm) noexcept override
+    {
+        setBpmDirect(newBpm);
+        phase = std::fmod(std::max(0.0, beatPos), 1.0);
+        pulse1x.store(false);
+        pulse2x.store(false);
+        pulse4x.store(false);
+    }
 
     bool pullPulse1x() noexcept { return pulse1x.exchange(false); }
     bool pullPulse2x() noexcept { return pulse2x.exchange(false); }

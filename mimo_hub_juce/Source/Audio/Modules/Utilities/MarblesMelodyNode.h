@@ -67,6 +67,34 @@ public:
     void setBpm(float newBpm) override { bpmParam.store(juce::jlimit(30.0f, 300.0f, newBpm)); }
     float getBpm() const noexcept override { return bpmParam.load(); }
 
+    void setTransportPlaying(bool isPlaying) noexcept override
+    {
+        transportRunning.store(isPlaying);
+        if (!isPlaying)
+        {
+            gateLevel = 0.0f;
+            gateActiveAtomic.store(false, std::memory_order_release);
+        }
+    }
+    void rewindTransport() noexcept override
+    {
+        phase = 0.0;
+        stepIndex = 0;
+        gateLevel = 0.0f;
+        gateActiveAtomic.store(false, std::memory_order_release);
+        noteTriggered.store(false, std::memory_order_release);
+    }
+    void syncToTransportBeat(double beatPos, float newBpm) noexcept override
+    {
+        bpmParam.store(juce::jlimit(30.0f, 300.0f, newBpm));
+        const int len = std::max(1, lengthParam.load());
+        const double stepFloat = std::max(0.0, beatPos) * 4.0;
+        const long long stIdx = static_cast<long long>(std::floor(stepFloat + 1e-9));
+        stepIndex = static_cast<int>(stIdx % len);
+        phase = stepFloat - std::floor(stepFloat);
+        noteTriggered.store(false, std::memory_order_release);
+    }
+
     void setParameter(const juce::String& paramKey, float normalizedValue) override
     {
         if (paramKey == "vol" || paramKey == "volume")
@@ -141,9 +169,23 @@ public:
         return currentPitchCV;
     }
 
+    void triggerMidiNote(int midiNote, float velocity) noexcept override
+    {
+        currentMidiNote = juce::jlimit(0, 127, midiNote);
+        atomicMidiNote.store(currentMidiNote, std::memory_order_release);
+        previewEnv = juce::jlimit(0.25f, 1.0f, velocity);
+        gateLevel = 1.0f;
+        gateActiveAtomic.store(true, std::memory_order_release);
+        triggerPulse = 1.0f;
+    }
+
     void processBlock(float* left, float* right, int numSamples) noexcept override
     {
         if (numSamples <= 0)
+            return;
+
+        const bool runAutonomousClock = transportRunning.load(std::memory_order_acquire) && !isSequencerClockSuppressed();
+        if (!runAutonomousClock && previewEnv <= 0.001f)
             return;
 
         const float vol = volParam.load();
@@ -155,18 +197,21 @@ public:
 
         for (int i = 0; i < numSamples; ++i)
         {
-            phase += phaseInc;
-            if (phase >= 1.0)
+            if (runAutonomousClock)
             {
-                phase -= 1.0;
-                stepMarbles();
-            }
+                phase += phaseInc;
+                if (phase >= 1.0)
+                {
+                    phase -= 1.0;
+                    stepMarbles();
+                }
 
-            // Durata gate: 60% della durata dello step
-            if (phase > 0.60)
-            {
-                gateLevel = 0.0f;
-                gateActiveAtomic.store(false, std::memory_order_release);
+                // Durata gate: 60% della durata dello step
+                if (phase > 0.60)
+                {
+                    gateLevel = 0.0f;
+                    gateActiveAtomic.store(false, std::memory_order_release);
+                }
             }
 
             triggerPulse *= 0.993f;
@@ -281,6 +326,7 @@ private:
     std::atomic<int> atomicMidiNote { 60 };
     std::atomic<bool> gateActiveAtomic { false };
     std::atomic<bool> noteTriggered { false };
+    std::atomic<bool> transportRunning { true };
 };
 
 } // namespace mimo::dsp

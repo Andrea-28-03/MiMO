@@ -81,6 +81,8 @@ std::unique_ptr<NodeAudioProcessor> NodeProcessorFactory::createProcessorForNode
         return std::make_unique<dsp::EuclideanTriggerNode>();
     if (id.startsWithIgnoreCase("util-trig-router"))
         return std::make_unique<dsp::TriggerRouterNode>();
+    if (id.startsWithIgnoreCase("util-trig-button"))
+        return std::make_unique<dsp::TriggerButtonNode>();
 
     if (id.startsWithIgnoreCase("buddy-style-director"))
         return std::make_unique<dsp::BuddyStyleDirectorNode>();

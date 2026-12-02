@@ -48,6 +48,20 @@ public:
         rateHz = (b / 60.0f) * 0.5f;
     }
     float getBpm() const noexcept override { return currentBpm.load(); }
+    void rewindTransport() noexcept override
+    {
+        phase = 0.0f;
+        prevPhase = 0.0f;
+        cycleTriggerPulse.store(false);
+    }
+    void syncToTransportBeat(double beatPos, float newBpm) noexcept override
+    {
+        setBpm(newBpm);
+        const double cyc = std::fmod(std::max(0.0, beatPos) * 0.5, 1.0);
+        phase = static_cast<float>(cyc);
+        prevPhase = phase;
+        cycleTriggerPulse.store(false);
+    }
 
     void setParameter(const juce::String& paramKey, float normalizedValue) override
     {

@@ -28,6 +28,9 @@ public:
     static void autoConnectModuleToFirstFreeMimoPort(MainComponent& comp, const juce::String& sourceNodeId);
     static juce::String findAudioCapableNodeAt(MainComponent& comp, juce::Point<float> worldPt, const juce::String& excludeId);
     static bool autoConnectDroppedEffectToNode(MainComponent& comp, const juce::String& fxId, const juce::String& targetId);
+    static bool isNodeCompletelyUnconnected(const MainComponent& comp, const juce::String& nodeId);
+    static bool canInsertNodeOnCable(MainComponent& comp, const juce::String& nodeId, const juce::String& cableId);
+    static bool tryInsertNodeOnCable(MainComponent& comp, const juce::String& nodeId, const juce::String& cableId);
 };
 
 } // namespace mimo
