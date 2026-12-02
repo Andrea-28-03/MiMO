@@ -86,6 +86,11 @@ void AudioEngine::resetDSP(double sampleRate)
                 node->subBuffersR[static_cast<size_t>(k)].assign(2048, 0.0f);
             }
         }
+        else if (node->isEffect)
+        {
+            node->subBuffersL[0].assign(2048, 0.0f);
+            node->subBuffersR[0].assign(2048, 0.0f);
+        }
         node->lastSentMidiCount = 0;
     }
 }
@@ -302,6 +307,11 @@ void AudioEngine::syncGraph(const std::vector<NodeGraphDescriptor>& descriptors,
                     node->subBuffersL[static_cast<size_t>(k)].assign(2048, 0.0f);
                     node->subBuffersR[static_cast<size_t>(k)].assign(2048, 0.0f);
                 }
+            }
+            else if (node->isEffect)
+            {
+                node->subBuffersL[0].assign(2048, 0.0f);
+                node->subBuffersR[0].assign(2048, 0.0f);
             }
             newNodes.push_back(node);
         }

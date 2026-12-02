@@ -9,6 +9,7 @@
 #include "AudioTrackModuleUi.h"
 #include "SamplerRackUi.h"
 #include "LibraryDeckUi.h"
+#include "MixingEffectsUi.h"
 #include "VisualModuleUi.h"
 #include "PluginBridgeUi.h"
 #include "ScriptNodeUi.h"
@@ -871,9 +872,23 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                 }
             }
 
-            // Tasti e Interazioni per SongMixer (P.8)
+            // Tasti e Interazioni per SongMixer (P.8 & V4.11.1)
             if (it->type == NodeType::SongMixer)
             {
+                const juce::Rectangle<float> monoBtn(box.getRight() - 154.0f, box.getY() + 8.0f, 36.0f, 18.0f);
+                if (monoBtn.contains(worldPt))
+                {
+                    comp.audioEngine.setMasterMonoCheck(!comp.audioEngine.isMasterMonoCheck());
+                    comp.repaint();
+                    return;
+                }
+                const juce::Rectangle<float> limBtn(box.getRight() - 114.0f, box.getY() + 8.0f, 32.0f, 18.0f);
+                if (limBtn.contains(worldPt))
+                {
+                    comp.audioEngine.setMasterLimiterEnabled(!comp.audioEngine.isMasterLimiterEnabled());
+                    comp.repaint();
+                    return;
+                }
                 // Pulsante Aggiungi Canale [+] (aggiunge un nuovo canale aperto con pin in basso)
                 const juce::Rectangle<float> addBtn(box.getRight() - 76.0f, box.getY() + 8.0f, 22.0f, 18.0f);
                 if (addBtn.contains(worldPt))
@@ -1016,6 +1031,8 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                 if (SamplerRackUi::handleMouseDownIfHandled(comp, *it, worldPt))
                     return;
                 if (LibraryDeckUi::handleMouseDownIfHandled(comp, *it, worldPt))
+                    return;
+                if (MixingEffectsUi::handleMouseDownIfHandled(comp, *it, worldPt))
                     return;
                 if (VisualModuleUi::handleMouseDownIfHandled(comp, *it, worldPt))
                     return;
@@ -1822,9 +1839,11 @@ void CanvasInteraction::handleMouseDoubleClick(MainComponent& comp, const juce::
 {
     const auto worldPt = comp.screenToWorld(e.position);
 
-    // V4.2.2: Doppio click reset per manopole / slider dei moduli .mimomod
+    // V4.2.2: Doppio click reset per manopole / slider dei moduli .mimomod + EQ bands
     for (auto it = comp.nodes.rbegin(); it != comp.nodes.rend(); ++it)
     {
+        if (MixingEffectsUi::handleDoubleClickIfHandled(comp, *it, worldPt))
+            return;
         if (it->mimoModId.isNotEmpty() && AutoModuleRenderer::handleDoubleClick(comp, *it, worldPt))
             return;
     }
@@ -2015,6 +2034,10 @@ void CanvasInteraction::handleMouseWheelMove(MainComponent& comp, const juce::Mo
         rapidStreamCount = 0;
 
     // 1. Pinch-to-Zoom su Touchpad (Windows invia Ctrl + WM_MOUSEWHEEL durante il pinch) oppure Ctrl + Rotella
+    if (!e.mods.isCtrlDown() && !e.mods.isCommandDown()
+        && MixingEffectsUi::handleMouseWheelIfHandled(comp, comp.screenToWorld(e.position), wheel.deltaY))
+        return;
+
     if (e.mods.isCtrlDown() || e.mods.isCommandDown())
     {
         const auto pt = e.position;

@@ -3,6 +3,7 @@
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
 #include "../Audio/SampleBufferCache.h"
+#include "../Data/SongExporter.h"
 #include <algorithm>
 #include <cmath>
 
@@ -677,6 +678,22 @@ void TimelineView::showClipContextMenu(MainComponent& comp, int trackIdx, int cl
         });
     });
     menu.addSeparator();
+    {
+        juce::PopupMenu expMenu;
+        const bool isMidiClip = (clipCopy.type == mimo::data::TimelineClip::Type::Midi
+                                 || clipCopy.type == mimo::data::TimelineClip::Type::Pattern)
+                                && !clipCopy.midiNotes.empty();
+        expMenu.addItem("Esporta Audio WAV (24-bit)...", [&comp, trackIdx, clipIdx]
+        {
+            mimo::data::SongExporter::promptExportClipWav(comp, trackIdx, clipIdx);
+        });
+        expMenu.addItem("Esporta MIDI (.mid)...", isMidiClip, false, [&comp, trackIdx, clipIdx]
+        {
+            mimo::data::SongExporter::promptExportClipMidi(comp, trackIdx, clipIdx);
+        });
+        menu.addSubMenu("Esporta solo questa clip", expMenu);
+    }
+    menu.addSeparator();
     menu.addItem("Elimina Clip (Canc)", [&comp, trackIdx, clipIdx, cId]
     {
         pushUndoState(comp);
@@ -779,6 +796,23 @@ void TimelineView::showTrackContextMenu(MainComponent& comp, int trackIdx, const
         comp.pushTrackMixToSongMixer(t);
         comp.markProjectDirty(); comp.repaint();
     });
+    menu.addSeparator();
+    {
+        juce::PopupMenu expMenu;
+        bool hasMidi = false;
+        for (const auto& c : trkCopy.clips)
+            if (!c.muted && (c.type == mimo::data::TimelineClip::Type::Midi || c.type == mimo::data::TimelineClip::Type::Pattern) && !c.midiNotes.empty())
+                { hasMidi = true; break; }
+        expMenu.addItem("Esporta Audio WAV (24-bit)...", [&comp, trackIdx]
+        {
+            mimo::data::SongExporter::promptExportTrackWav(comp, trackIdx);
+        });
+        expMenu.addItem("Esporta MIDI (.mid)...", hasMidi, false, [&comp, trackIdx]
+        {
+            mimo::data::SongExporter::promptExportTrackMidi(comp, trackIdx);
+        });
+        menu.addSubMenu("Esporta solo questa traccia", expMenu);
+    }
 
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(
         { juce::roundToInt(screenPt.x), juce::roundToInt(screenPt.y), 1, 1 }));

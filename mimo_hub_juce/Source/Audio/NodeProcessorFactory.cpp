@@ -189,6 +189,10 @@ std::unique_ptr<NodeAudioProcessor> NodeProcessorFactory::createProcessorForNode
         return std::make_unique<dsp::SoapPhaserFilterNode>();
     if (full.contains("capacitor") || full.contains("tilt") || id.startsWithIgnoreCase("fx-capacitor"))
         return std::make_unique<dsp::CapacitorTiltFilterNode>();
+    if (id.startsWithIgnoreCase("fx-compressor") || full.contains("compressor") || full.contains("sidechain"))
+        return std::make_unique<dsp::CompressorSidechainNode>();
+    if (id.startsWithIgnoreCase("fx-parametric-eq") || full.contains("parametric eq"))
+        return std::make_unique<dsp::ParametricEqNode>();
     if (full.contains("moog") || full.contains("ladder")) return std::make_unique<dsp::MoogLadderNode>();
     if (full.contains("chorus") || full.contains("bbd") || full.contains("ensemble")) return std::make_unique<dsp::BBDChorusNode>();
     if (full.contains("filtro") || full.contains("filter") || full.contains("svf") || full.contains("naif")) return std::make_unique<dsp::SVFFilterNode>();

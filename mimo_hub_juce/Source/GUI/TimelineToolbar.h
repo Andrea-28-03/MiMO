@@ -20,7 +20,8 @@ struct TimelineToolbarLayout
     juce::Rectangle<float> wellCreate;
     juce::Rectangle<float> wellNav;
 
-    // Cluster 1: Docks
+    // Cluster 1: Docks + Export (Top-Left)
+    juce::Rectangle<float> btnExportMenu;
     juce::Rectangle<float> btnDockInspector;
     juce::Rectangle<float> btnDockPicker;
     juce::Rectangle<float> btnDockEditor;
@@ -80,6 +81,7 @@ public:
     static bool handleMouseMove(MainComponent& comp, const TimelineLayout& lay, TimelineUiState& st,
                                 const juce::Point<float>& pt);
 
+    static void showExportMenu(MainComponent& comp, const juce::Point<float>& screenPt);
     static void showSnapMenu(MainComponent& comp, const juce::Point<float>& screenPt);
     static void showEditMenu(MainComponent& comp, const juce::Point<float>& screenPt);
     static void showCreateMenu(MainComponent& comp, const juce::Point<float>& screenPt);

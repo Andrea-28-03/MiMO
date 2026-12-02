@@ -1162,13 +1162,29 @@ void CanvasNodeRenderer_Advanced::paintSongMixerNode(juce::Graphics& g, MainComp
     g.setFont(juce::Font(9.5f, juce::Font::bold));
     g.drawText("MIXER", badge.toNearestInt(), juce::Justification::centred);
 
-    const int titleW = juce::jmax(40, static_cast<int>(box.getWidth()) - 142);
+    const int titleW = juce::jmax(40, static_cast<int>(box.getWidth()) - 220);
     g.setFont(juce::Font(13.0f, juce::Font::bold));
     g.setColour(MiMOLookAndFeel::fountainInk);
     g.drawText("Song Part Mixer", static_cast<int>(box.getX() + 60), static_cast<int>(box.getY() + 7), titleW, 18, juce::Justification::centredLeft, true);
     g.setFont(juce::Font(9.0f, juce::Font::plain));
     g.setColour(MiMOLookAndFeel::inkMuted);
     g.drawText("Arrangiamento & Sommatore", static_cast<int>(box.getX() + 60), static_cast<int>(box.getY() + 22), titleW, 14, juce::Justification::centredLeft, true);
+
+    // Tasti Master Check (V4.11.1): MONO + LIM
+    const bool monoOn = comp.audioEngine.isMasterMonoCheck();
+    const bool limOn  = comp.audioEngine.isMasterLimiterEnabled();
+    const bool limGr  = (comp.audioEngine.getMasterLimiterGrDb() > 0.3f);
+    juce::Rectangle<float> monoBtn(box.getRight() - 154.0f, box.getY() + 8.0f, 36.0f, 18.0f);
+    MiMOLookAndFeel::drawSketchBox(g, monoBtn, seed + 47, monoOn ? MiMOLookAndFeel::crayonOchre : MiMOLookAndFeel::paperBg, monoOn ? 0.65f : 0.65f);
+    g.setColour(MiMOLookAndFeel::fountainInk);
+    g.setFont(juce::Font(8.4f, juce::Font::bold));
+    g.drawText("MONO", monoBtn.toNearestInt(), juce::Justification::centred);
+
+    juce::Rectangle<float> limBtn(box.getRight() - 114.0f, box.getY() + 8.0f, 32.0f, 18.0f);
+    MiMOLookAndFeel::drawSketchBox(g, limBtn, seed + 48, limGr ? MiMOLookAndFeel::crayonCherry : (limOn ? MiMOLookAndFeel::crayonSage : MiMOLookAndFeel::paperBg),
+                                   (limOn || limGr) ? 0.60f : 0.65f);
+    g.setColour(MiMOLookAndFeel::fountainInk);
+    g.drawText("LIM", limBtn.toNearestInt(), juce::Justification::centred);
 
     // Pulsante Aggiungi Canale [+]
     juce::Rectangle<float> addBtn(box.getRight() - 76.0f, box.getY() + 8.0f, 22.0f, 18.0f);

@@ -1,6 +1,7 @@
 #include "ProjectBarHud.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
+#include "../Data/SongExporter.h"
 
 namespace mimo
 {
@@ -139,6 +140,12 @@ void ProjectBarHud::showProjectMenu(MainComponent& comp)
               comp.currentProjectFile.existsAsFile());
     m.addSeparator();
     m.addItem(6, "Raccogli Tutti i File (Collect All & Save)...");
+    m.addSeparator();
+    juce::PopupMenu expMenu;
+    expMenu.addItem(10, "Esporta Master WAV (24-bit)...");
+    expMenu.addItem(11, "Esporta Stems Multitraccia (WAV)...");
+    expMenu.addItem(12, "Esporta Canzone MIDI (.mid)...");
+    m.addSubMenu("Esporta dalla Timeline", expMenu);
 
     m.showMenuAsync(juce::PopupMenu::Options(), [&comp](int res)
     {
@@ -157,6 +164,9 @@ void ProjectBarHud::showProjectMenu(MainComponent& comp)
         {
             mimo::data::SongProjectManager::promptCollectAllAndSave(comp);
         }
+        else if (res == 10) mimo::data::SongExporter::promptExportMasterWav(comp);
+        else if (res == 11) mimo::data::SongExporter::promptExportStemsWav(comp);
+        else if (res == 12) mimo::data::SongExporter::promptExportMidi(comp);
     });
 }
 

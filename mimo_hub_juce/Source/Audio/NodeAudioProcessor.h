@@ -126,6 +126,10 @@ public:
     // Valore di modulazione CV esposto dal nodo (0.0 - 1.0)
     virtual float getModulationValue(const juce::String& /*pinId*/ = "mod:out") const noexcept { return getPeakLevel(); }
 
+    // Ingressi ausiliari Sidechain / Reference Audio per Compressor (audio:sidechain) ed EQ Anti-Mascheramento (audio:ref)
+    virtual void setSidechainBlock(const float* /*scL*/, const float* /*scR*/, int /*numSamples*/, bool /*hasSidechain*/) noexcept {}
+    virtual void getReferenceNodeId(char* outBuf, size_t maxLen) const noexcept { if (outBuf != nullptr && maxLen > 0) outBuf[0] = '\0'; }
+
     // Wrapper completo che applica Bypass, Dry/Wet, Output Volume e calcola il Peak per il VU-Meter
     void processNode(float* left, float* right, int numSamples, bool isEffect = false)
     {

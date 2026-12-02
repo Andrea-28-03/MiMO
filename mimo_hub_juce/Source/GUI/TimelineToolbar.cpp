@@ -5,6 +5,7 @@
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
 #include "StudioUiPrimitives.h"
+#include "../Data/SongExporter.h"
 #include <algorithm>
 #include <cmath>
 
@@ -190,8 +191,9 @@ TimelineToolbarLayout TimelineToolbar::buildLayout(const MainComponent& comp, co
         return true;
     };
 
-    // Cluster 1: Docks [I] [P] [E] [M]
+    // Cluster 1: Export (Top-Left) + Docks [I] [P] [E] [M]
     const float c1Start = px;
+    if (fitCheck(62.0f)) { l.btnExportMenu    = { px, py, 62.0f, ph }; px += 65.0f; }
     if (fitCheck(28.0f)) { l.btnDockInspector = { px, py, 28.0f, ph }; px += 30.0f; }
     if (fitCheck(28.0f)) { l.btnDockPicker    = { px, py, 28.0f, ph }; px += 30.0f; }
     if (fitCheck(28.0f)) { l.btnDockEditor    = { px, py, 28.0f, ph }; px += 30.0f; }
@@ -276,7 +278,8 @@ void TimelineToolbar::paint(juce::Graphics& g, const MainComponent& comp, const 
         drawToolVectorIcon(g, r, iconKind, on ? MiMOLookAndFeel::fountainInk : MiMOLookAndFeel::fountainInk.withAlpha(0.84f));
     };
 
-    // Cluster 1: Docks
+    // Cluster 1: Export + Docks
+    drawTextPill(l.btnExportMenu,    "Esporta v", MiMOLookAndFeel::familyMix, false);
     drawTextPill(l.btnDockInspector, "I", MiMOLookAndFeel::crayonCyan, st.inspectorOpen);
     drawTextPill(l.btnDockPicker,    "P", MiMOLookAndFeel::familyVisual, st.pickerOpen);
     drawTextPill(l.btnDockEditor,    "E", MiMOLookAndFeel::familyInstrument, st.detailOpen && st.bottomTab == TimelineBottomTab::Detail);
@@ -369,6 +372,7 @@ bool TimelineToolbar::handleMouseDown(MainComponent& comp, const TimelineLayout&
         return false;
     const auto screenPt = comp.localPointToGlobal(pt);
 
+    if (l.btnExportMenu.contains(pt))    { showExportMenu(comp, comp.localPointToGlobal(l.btnExportMenu.getBottomLeft())); return true; }
     if (l.btnDockInspector.contains(pt)) { st.inspectorOpen = !st.inspectorOpen; TimelineView::saveLayoutPreferences(comp); comp.repaint(); return true; }
     if (l.btnDockPicker.contains(pt))    { st.pickerOpen = !st.pickerOpen; TimelineView::saveLayoutPreferences(comp); comp.repaint(); return true; }
     if (l.btnDockEditor.contains(pt))
@@ -458,7 +462,8 @@ bool TimelineToolbar::handleMouseMove(MainComponent& comp, const TimelineLayout&
         return false;
     };
 
-    if (setTip(l.btnDockInspector, "Apri/Chiudi Inspector, Strumenti & Effetti (I)") ||
+    if (setTip(l.btnExportMenu,    "Esporta dalla Timeline in WAV, Stems Multitraccia o MIDI (.mid)") ||
+        setTip(l.btnDockInspector, "Apri/Chiudi Inspector, Strumenti & Effetti (I)") ||
         setTip(l.btnDockPicker,    "Apri/Chiudi Picker Destro: Moduli Drag&Drop, Pattern & Gesti (P)") ||
         setTip(l.btnDockEditor,    "Apri/Chiudi Detail Editor in basso (E)") ||
         setTip(l.btnDockMixer,     "Apri/Chiudi Mixer Orizzontale SongMixer (M / F9)") ||
@@ -495,6 +500,16 @@ bool TimelineToolbar::handleMouseMove(MainComponent& comp, const TimelineLayout&
         return true;
     }
     return false;
+}
+
+void TimelineToolbar::showExportMenu(MainComponent& comp, const juce::Point<float>& screenPt)
+{
+    juce::PopupMenu menu;
+    menu.addItem("Esporta Master WAV (24-bit)...",        [&comp] { mimo::data::SongExporter::promptExportMasterWav(comp); });
+    menu.addItem("Esporta Stems Multitraccia (WAV)...",   [&comp] { mimo::data::SongExporter::promptExportStemsWav(comp); });
+    menu.addItem("Esporta Canzone MIDI (.mid)...",        [&comp] { mimo::data::SongExporter::promptExportMidi(comp); });
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(
+        { juce::roundToInt(screenPt.x), juce::roundToInt(screenPt.y), 1, 1 }));
 }
 
 void TimelineToolbar::showSnapMenu(MainComponent& comp, const juce::Point<float>& screenPt)

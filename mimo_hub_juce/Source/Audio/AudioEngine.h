@@ -279,6 +279,18 @@ public:
 
     void setMasterVolume(float gain) { masterGain.store(juce::jlimit(0.0f, 2.0f, gain)); }
     float getMasterPeak() const noexcept { return masterPeak.load(); }
+    void setMasterMonoCheck(bool enabled) noexcept { masterMonoCheck.store(enabled, std::memory_order_release); }
+    bool isMasterMonoCheck() const noexcept { return masterMonoCheck.load(std::memory_order_acquire); }
+    void setMasterLimiterEnabled(bool enabled) noexcept { masterLimiterEnabled.store(enabled, std::memory_order_release); }
+    bool isMasterLimiterEnabled() const noexcept { return masterLimiterEnabled.load(std::memory_order_acquire); }
+    float getMasterLimiterGrDb() const noexcept { return masterLimiterGrDb.load(std::memory_order_relaxed); }
+    bool renderOfflineTimelineToBuffer(const mimo::data::TimelineProject& proj,
+                                       juce::AudioBuffer<float>& outBuffer,
+                                       double sampleRate,
+                                       double startBeat,
+                                       double endBeat,
+                                       double tailSeconds,
+                                       const juce::String& soloTrackId = {});
     bool isRunning() const noexcept { return isAudioRunning; }
 
     GlobalTransport& getGlobalTransport() noexcept { return transport; }
@@ -433,6 +445,11 @@ private:
 
     std::atomic<float> masterGain { 1.20f };
     std::atomic<float> masterPeak { 0.0f };
+    std::atomic<bool> masterMonoCheck { false };
+    std::atomic<bool> masterLimiterEnabled { true };
+    std::atomic<float> masterLimiterGrDb { 0.0f };
+    float masterLimiterEnv = 0.0f;
+    std::atomic<bool> offlineRenderInProgress { false };
 
     std::atomic<float> filterCutoffHz { 4500.0f };
     std::atomic<float> filterReso { 1.2f };

@@ -131,6 +131,10 @@ float CanvasGeometry::getNodeCalculatedHeight(const CanvasNode& node)
     if (node.id.startsWithIgnoreCase("util-midi-player") || node.id.startsWithIgnoreCase("fx-ir-convolver")
         || node.id.startsWithIgnoreCase("ins-wavetable-synth"))
         return 236.0f;
+    if (node.id.startsWithIgnoreCase("fx-compressor"))
+        return node.showExpertParams ? 286.0f : 206.0f;
+    if (node.id.startsWithIgnoreCase("fx-parametric-eq"))
+        return 294.0f;
     if (CanvasGraphHelper::isVisualNodeId(node.id))
         return 246.0f;
 
@@ -204,6 +208,35 @@ std::vector<KnobHit> CanvasGeometry::collectCanvasKnobs(const std::vector<Canvas
             continue;
         if (node.type == NodeType::NestedEffect)
         {
+            if (node.id.startsWithIgnoreCase("fx-compressor"))
+            {
+                const int maxVisible = node.showExpertParams ? std::min(8, static_cast<int>(node.directParams.size()))
+                                                             : std::min(4, static_cast<int>(node.directParams.size()));
+                for (int i = 0; i < maxVisible; ++i)
+                {
+                    const int row = i / 4;
+                    const int col = i % 4;
+                    const float kx = node.pos.x + 14.0f + static_cast<float>(col) * 64.0f;
+                    const float ky = node.pos.y + (row == 0 ? 62.0f : 152.0f);
+                    list.push_back({ node.id, "direct",
+                                     node.directParams[static_cast<size_t>(i)].key,
+                                     { kx, ky, 62.0f, 84.0f } });
+                }
+                continue;
+            }
+            if (node.id.startsWithIgnoreCase("fx-parametric-eq"))
+            {
+                const int count = std::min(2, static_cast<int>(node.directParams.size()));
+                for (int i = 0; i < count; ++i)
+                {
+                    const float kx = node.pos.x + 282.0f + static_cast<float>(i) * 62.0f;
+                    const float ky = node.pos.y + 220.0f;
+                    list.push_back({ node.id, "direct",
+                                     node.directParams[static_cast<size_t>(i)].key,
+                                     { kx, ky, 58.0f, 66.0f } });
+                }
+                continue;
+            }
             if (!node.directParams.empty())
             {
                 const bool isVst3Fx = CanvasGraphHelper::isVst3NodeId(node.id);
@@ -761,6 +794,18 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
             if (!hasBpm) { for (const auto& p : node.directParams) if (p.key.equalsIgnoreCase("bpm")) { hasBpm = true; break; } }
             if (!hasBpm) { for (const auto& b : node.innerBlocks) for (const auto& p : b.params) if (p.key.equalsIgnoreCase("bpm")) { hasBpm = true; break; } }
             if (hasBpm) { pins.push_back({ node.id, "sync:bpm", false, false, MiMOLookAndFeel::crayonOchre, { node.pos.x, node.pos.y + 60.0f }, { -1.0f, 0.0f }, MiMOLookAndFeel::PinShapeType::SyncSquare }); }
+            if (node.id.startsWithIgnoreCase("fx-compressor"))
+            {
+                pins.push_back({ node.id, "audio:sidechain", false, false, MiMOLookAndFeel::familyInput,
+                                 { node.pos.x, node.pos.y + 66.0f }, { -1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::AudioCircle });
+            }
+            else if (node.id.startsWithIgnoreCase("fx-parametric-eq"))
+            {
+                pins.push_back({ node.id, "audio:ref", false, false, MiMOLookAndFeel::familyInput,
+                                 { node.pos.x, node.pos.y + 66.0f }, { -1.0f, 0.0f },
+                                 MiMOLookAndFeel::PinShapeType::AudioCircle });
+            }
             if (CanvasGraphHelper::isVst3NodeId(node.id))
             {
                 pins.push_back({ node.id, "midi:in", false, false, MiMOLookAndFeel::crayonLilac,
@@ -1636,6 +1681,18 @@ CanvasNode CanvasGraphHelper::createFxNodeFromCatalog(const CatalogItem& fx, juc
             { "mix",    "Mix",    0.0f, 1.0f, 0.35f, 0.35f, "", true }
         };
         node.size = { 296.0f, 236.0f };
+    }
+    else if (fx.id.startsWithIgnoreCase("fx-compressor"))
+    {
+        node.size = { 306.0f, 206.0f };
+    }
+    else if (fx.id.startsWithIgnoreCase("fx-parametric-eq"))
+    {
+        node.directParams = {
+            { "vol", "Volume", 0.0f, 150.0f, 100.0f, 100.0f, " %", true },
+            { "mix", "Mix",    0.0f, 100.0f, 100.0f, 100.0f, " %", true }
+        };
+        node.size = { 416.0f, 294.0f };
     }
     else
     {

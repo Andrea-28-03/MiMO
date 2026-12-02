@@ -461,6 +461,29 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
     }
 
     {
+        CatalogItem comp;
+        comp.id = "fx-compressor";
+        comp.category = "Dinamica & Saturazione";
+        comp.name = "Compressor & Sidechain";
+        comp.engine = "DSP";
+        comp.hint = "Studio Dynamics Compressor with Soft Knee, Auto-Makeup & Sidechain";
+        comp.colour = colFxDrive.darker(0.10f);
+        comp.isEffect = true;
+        comp.templateBlocks = {
+            { "b0", "Compressore & Sidechain", "Controllo dinamica con ingresso Sidechain (audio:sidechain)", colFxDrive, false, { 250.0f, 155.0f },
+              { { "vol",     "Volume",   0.0f, 150.0f, 100.0f, 100.0f, " %", true },
+                { "thresh",  "Soglia", -48.0f, 0.0f,  -18.0f, -18.0f, " dB", true },
+                { "ratio",   "Ratio",    1.0f, 12.0f,  4.0f,   4.0f,  ":1", true },
+                { "mix",     "Mix",      0.0f, 100.0f, 100.0f, 100.0f, " %", true },
+                { "attack",  "Attacco",  0.5f, 80.0f,  10.0f,  10.0f, " ms", true },
+                { "release", "Rilascio", 20.0f, 600.0f, 140.0f, 140.0f, " ms", true },
+                { "knee",    "Knee",     0.0f, 18.0f,  6.0f,   6.0f,  " dB", true },
+                { "makeup",  "Makeup",   0.0f, 18.0f,  0.0f,   0.0f,  " dB", true } } }
+        };
+        effectCatalog.push_back(comp);
+    }
+
+    {
         CatalogItem sat;
         sat.id = "fx-saturazione-soft";
         sat.category = "Dinamica & Saturazione";
@@ -720,6 +743,23 @@ void PresetCatalog::initCatalogs(std::vector<CatalogItem>& instrumentCatalog,
                 { "mod_wheel", "Mod Wheel", 0.0f, 100.0f, 0.0f, 0.0f, " %", true } } }
         };
         effectCatalog.push_back(tilt);
+    }
+
+    {
+        CatalogItem eq;
+        eq.id = "fx-parametric-eq";
+        eq.category = "Filtri & EQ";
+        eq.name = "Parametric EQ + RTA";
+        eq.engine = "DSP";
+        eq.hint = "5-Band Interactive EQ, Live FFT Spectrum & Anti-Masking Overlay";
+        eq.colour = colFxFilterDark.brighter(0.18f);
+        eq.isEffect = true;
+        eq.templateBlocks = {
+            { "b0", "Parametric EQ + RTA", "Equalizzatore 5 bande con Spettro RTA e Anti-Mascheramento", colFxFilterDark, false, { 250.0f, 155.0f },
+              { { "vol", "Volume", 0.0f, 150.0f, 100.0f, 100.0f, " %", true },
+                { "mix", "Mix",    0.0f, 100.0f, 100.0f, 100.0f, " %", true } } }
+        };
+        effectCatalog.push_back(eq);
     }
 
     // Moduli B (V4.5.1): Plugin Esterni VST3/CLAP (Effetti) esposti per nome direttamente nelle categorie

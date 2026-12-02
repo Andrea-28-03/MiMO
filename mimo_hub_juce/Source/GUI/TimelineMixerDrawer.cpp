@@ -20,7 +20,7 @@ struct StripRects
 struct MixerLayout
 {
     juce::Rectangle<float> stripsViewport;
-    juce::Rectangle<float> masterBox, masterFader, masterVu;
+    juce::Rectangle<float> masterBox, masterFader, masterVu, btnMono, btnLim;
     juce::String masterMixerNodeId;
     std::vector<StripRects> strips;
 
@@ -33,8 +33,11 @@ struct MixerLayout
 
         const float masterW = 96.0f;
         m.masterBox = { r.getRight() - masterW - 8.0f, r.getY() + 6.0f, masterW, r.getHeight() - 12.0f };
-        m.masterFader = { m.masterBox.getX() + 18.0f, m.masterBox.getY() + 34.0f, 24.0f, std::max(36.0f, m.masterBox.getHeight() - 66.0f) };
+        m.masterFader = { m.masterBox.getX() + 18.0f, m.masterBox.getY() + 30.0f, 24.0f, std::max(28.0f, m.masterBox.getHeight() - 84.0f) };
         m.masterVu    = { m.masterFader.getRight() + 10.0f, m.masterFader.getY(), 10.0f, m.masterFader.getHeight() };
+        const float mbY = m.masterBox.getBottom() - 22.0f;
+        m.btnMono = { m.masterBox.getX() + 6.0f,  mbY, 41.0f, 16.0f };
+        m.btnLim  = { m.masterBox.getX() + 50.0f, mbY, 40.0f, 16.0f };
 
         for (const auto& n : nodes)
             if (n.type == NodeType::SongMixer) { m.masterMixerNodeId = n.id; break; }
@@ -216,6 +219,12 @@ void TimelineMixerDrawer::paint(juce::Graphics& g, const MainComponent& comp, co
         g.setColour(mPk > 0.88f ? MiMOLookAndFeel::alarmRed : MiMOLookAndFeel::crayonSage);
         g.fillRoundedRectangle(ml.masterVu.getX(), ml.masterVu.getBottom() - vh, ml.masterVu.getWidth(), vh, 2.5f);
     }
+
+    const bool monoOn = comp.audioEngine.isMasterMonoCheck();
+    const bool limOn  = comp.audioEngine.isMasterLimiterEnabled();
+    const bool limGr  = (comp.audioEngine.getMasterLimiterGrDb() > 0.3f);
+    drawMiniBtn(ml.btnMono, "MONO", monoOn, MiMOLookAndFeel::crayonOchre);
+    drawMiniBtn(ml.btnLim,  "LIM",  limOn,  limGr ? MiMOLookAndFeel::crayonCherry : MiMOLookAndFeel::crayonSage);
 }
 
 bool TimelineMixerDrawer::handleMouseDown(MainComponent& comp, const TimelineLayout& lay, TimelineUiState& st,
@@ -225,6 +234,18 @@ bool TimelineMixerDrawer::handleMouseDown(MainComponent& comp, const TimelineLay
         return false;
 
     const auto ml = MixerLayout::build(comp.nodes, comp.timeline.tracks, lay.detailRect, scrollX);
+    if (ml.btnMono.contains(pt))
+    {
+        comp.audioEngine.setMasterMonoCheck(!comp.audioEngine.isMasterMonoCheck());
+        comp.repaint();
+        return true;
+    }
+    if (ml.btnLim.contains(pt))
+    {
+        comp.audioEngine.setMasterLimiterEnabled(!comp.audioEngine.isMasterLimiterEnabled());
+        comp.repaint();
+        return true;
+    }
     if (ml.masterFader.expanded(4.0f, 2.0f).contains(pt))
     {
         const float rel = juce::jlimit(0.0f, 1.0f, (ml.masterFader.getBottom() - pt.y) / std::max(1.0f, ml.masterFader.getHeight()));

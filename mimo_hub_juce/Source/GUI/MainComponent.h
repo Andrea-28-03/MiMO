@@ -29,7 +29,7 @@
 #include <atomic>
 #include <memory>
 
-namespace mimo::data { class SongProjectManager; }
+namespace mimo::data { class SongProjectManager; class SongExporter; }
 
 namespace mimo
 {
@@ -58,6 +58,7 @@ public:
     friend class SamplerModuleUi;
     friend class SamplerRackUi;
     friend class LibraryDeckUi;
+    friend class MixingEffectsUi;
     friend class VisualModuleUi;
     friend class RhythmSeqModuleUi;
 friend class VocalSketchModuleUi;
@@ -92,6 +93,7 @@ friend class VocalSketchModuleUi;
     friend class InputChipWidget;
     friend class QwertyKeyboardController;
     friend class mimo::data::SongProjectManager;
+    friend class mimo::data::SongExporter;
     friend struct MiMOEyeDrawerAccess;
     friend void MiMOEyeDrawer::paintCanvasDropdowns(juce::Graphics& g, MainComponent& comp);
     friend void MiMOEyeDrawer::drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp);

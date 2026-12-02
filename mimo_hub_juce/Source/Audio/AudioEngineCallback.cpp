@@ -187,6 +187,9 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     if (cueL != nullptr) juce::FloatVectorOperations::clear(cueL, numSamples);
     if (cueR != nullptr) juce::FloatVectorOperations::clear(cueR, numSamples);
 
+    if (offlineRenderInProgress.load(std::memory_order_acquire))
+        return;
+
     const int safeSamples = std::min(numSamples, 2048);
     totalSamplesProcessed.fetch_add(static_cast<uint64_t>(safeSamples), std::memory_order_relaxed);
 
@@ -1072,21 +1075,65 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                 juce::FloatVectorOperations::clear(node->bufferL.data(), safeSamples);
                 juce::FloatVectorOperations::clear(node->bufferR.data(), safeSamples);
 
+                const bool hasScBuf = (node->subBuffersL[0].size() >= static_cast<size_t>(safeSamples)
+                                       && node->subBuffersR[0].size() >= static_cast<size_t>(safeSamples));
+                if (hasScBuf)
+                {
+                    juce::FloatVectorOperations::clear(node->subBuffersL[0].data(), safeSamples);
+                    juce::FloatVectorOperations::clear(node->subBuffersR[0].data(), safeSamples);
+                }
+                bool hasScSignal = false;
+
                 for (const auto& r : activeRoutes)
                 {
                     if (r.targetNodeId == node->id && isAudioCableRoute(r))
                     {
+                        const bool isAuxPin = (r.targetPinId == "audio:sidechain" || r.targetPinId == "audio:ref");
                         for (auto& src : graphNodes)
                         {
                             if (src->id == r.sourceNodeId)
                             {
-                                juce::FloatVectorOperations::add(node->bufferL.data(), getRouteBufferL(*src, r.sourcePinId), safeSamples);
-                                juce::FloatVectorOperations::add(node->bufferR.data(), getRouteBufferR(*src, r.sourcePinId), safeSamples);
+                                if (isAuxPin)
+                                {
+                                    if (hasScBuf)
+                                    {
+                                        juce::FloatVectorOperations::add(node->subBuffersL[0].data(), getRouteBufferL(*src, r.sourcePinId), safeSamples);
+                                        juce::FloatVectorOperations::add(node->subBuffersR[0].data(), getRouteBufferR(*src, r.sourcePinId), safeSamples);
+                                        hasScSignal = true;
+                                    }
+                                }
+                                else
+                                {
+                                    juce::FloatVectorOperations::add(node->bufferL.data(), getRouteBufferL(*src, r.sourcePinId), safeSamples);
+                                    juce::FloatVectorOperations::add(node->bufferR.data(), getRouteBufferR(*src, r.sourcePinId), safeSamples);
+                                }
                             }
                         }
                     }
                 }
 
+                if (!hasScSignal && hasScBuf)
+                {
+                    char refIdBuf[64] {};
+                    node->processor->getReferenceNodeId(refIdBuf, sizeof(refIdBuf));
+                    if (refIdBuf[0] != '\0')
+                    {
+                        for (auto& src : graphNodes)
+                        {
+                            if (src->id == refIdBuf && src->id != node->id)
+                            {
+                                juce::FloatVectorOperations::copy(node->subBuffersL[0].data(), src->bufferL.data(), safeSamples);
+                                juce::FloatVectorOperations::copy(node->subBuffersR[0].data(), src->bufferR.data(), safeSamples);
+                                hasScSignal = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                node->processor->setSidechainBlock(hasScSignal ? node->subBuffersL[0].data() : nullptr,
+                                                   hasScSignal ? node->subBuffersR[0].data() : nullptr,
+                                                   safeSamples, hasScSignal);
                 node->processor->processNode(node->bufferL.data(), node->bufferR.data(), safeSamples, true);
                 node->realtimePeak.store(node->processor->getPeakLevel());
                 if (i < kMaxFxTrack) fxProcessed[i] = true;
@@ -1333,23 +1380,57 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                                                     blockBpm, blockBeatStart, timelinePlaybackActive,
                                                     timelineAudioConsumed.data(), timelineAudioConsumed.size());
 
-    // 5. Guadagno Master & Soft Limiter Anti-Clipping Tanh (Udo Zölzer)
+    // 5. Guadagno Master, Mono Check & Master Safety Limiter + Soft Clamp (V4.11.1)
     const float mg = masterGain.load();
+    const bool monoOn = masterMonoCheck.load(std::memory_order_relaxed);
+    const bool limOn = masterLimiterEnabled.load(std::memory_order_relaxed);
+    const float limCeil = 0.966f; // -0.3 dBFS
+    const float limRelCoeff = std::exp(-1.0f / (0.045f * static_cast<float>(std::max(8000.0, currentSampleRate))));
     float peak = 0.0f;
+    float maxGrDb = 0.0f;
 
     for (int i = 0; i < safeSamples; ++i)
     {
+        float sL = (outL != nullptr) ? (outL[i] * mg) : 0.0f;
+        float sR = (outR != nullptr) ? (outR[i] * mg) : sL;
+
+        if (monoOn && outL != nullptr && outR != nullptr)
+        {
+            const float m = 0.5f * (sL + sR);
+            sL = m;
+            sR = m;
+        }
+
+        if (limOn)
+        {
+            const float absMax = std::max(std::abs(sL), std::abs(sR));
+            if (absMax > masterLimiterEnv)
+                masterLimiterEnv = absMax;
+            else
+                masterLimiterEnv = limRelCoeff * masterLimiterEnv + (1.0f - limRelCoeff) * absMax;
+
+            if (masterLimiterEnv > limCeil)
+            {
+                const float gainRed = limCeil / std::max(0.0001f, masterLimiterEnv);
+                sL *= gainRed;
+                sR *= gainRed;
+                const float grDb = -20.0f * std::log10(std::max(0.01f, gainRed));
+                maxGrDb = std::max(maxGrDb, grDb);
+            }
+        }
+
         if (outL != nullptr)
         {
-            outL[i] = dsp::softClipTanh(outL[i] * mg);
+            outL[i] = dsp::softClipTanh(sL);
             peak = std::max(peak, std::abs(outL[i]));
         }
         if (outR != nullptr)
         {
-            outR[i] = dsp::softClipTanh(outR[i] * mg);
+            outR[i] = dsp::softClipTanh(sR);
             peak = std::max(peak, std::abs(outR[i]));
         }
     }
+    masterLimiterGrDb.store(limOn ? maxGrDb : 0.0f, std::memory_order_relaxed);
 
     if (deviceManager != nullptr)
     {

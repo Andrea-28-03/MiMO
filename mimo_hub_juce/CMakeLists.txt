@@ -53,6 +53,7 @@ target_sources(MiMOHub PRIVATE
     Source/Audio/AudioEngineBridges.cpp
     Source/Audio/AudioEngineTriggers.cpp
     Source/Audio/AudioEngineCallback.cpp
+    Source/Audio/AudioEngineOffline.cpp
     Source/Audio/SampleBufferCache.h
     Source/Audio/SampleBufferCache.cpp
     Source/Audio/NodeProcessorFactory.h
@@ -112,6 +113,8 @@ target_sources(MiMOHub PRIVATE
     Source/Audio/Modules/Effects/ModalCombResonator.h
     Source/Audio/Modules/Effects/SoapPhaserFilter.h
     Source/Audio/Modules/Effects/CapacitorTiltFilter.h
+    Source/Audio/Modules/Effects/CompressorSidechainNode.h
+    Source/Audio/Modules/Effects/ParametricEqNode.h
     Source/Audio/Modules/Utilities/ScaleLock.h
     Source/Audio/Modules/Utilities/EnvelopeFollower.h
     Source/Audio/Modules/Utilities/TapeLooperProcessor.h
@@ -211,6 +214,8 @@ target_sources(MiMOHub PRIVATE
     Source/Data/MimoModSchema.cpp
     Source/Data/SongProjectManager.h
     Source/Data/SongProjectManager.cpp
+    Source/Data/SongExporter.h
+    Source/Data/SongExporter.cpp
     Source/Data/TimelineModel.h
     Source/Data/TimelineModel.cpp
     Source/Data/TimelineModelSerialization.cpp
@@ -248,6 +253,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/SamplerRackUi.cpp
     Source/GUI/LibraryDeckUi.h
     Source/GUI/LibraryDeckUi.cpp
+    Source/GUI/MixingEffectsUi.h
+    Source/GUI/MixingEffectsUi.cpp
     Source/GUI/VisualModuleUi.h
     Source/GUI/VisualModuleUi.cpp
     Source/GUI/PresetCatalog.h

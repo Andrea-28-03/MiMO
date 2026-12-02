@@ -37,6 +37,8 @@
 #include "Modules/Effects/ModalCombResonator.h"
 #include "Modules/Effects/SoapPhaserFilter.h"
 #include "Modules/Effects/CapacitorTiltFilter.h"
+#include "Modules/Effects/CompressorSidechainNode.h"
+#include "Modules/Effects/ParametricEqNode.h"
 
 // Moduli Modulatori & Utility (Buddy Suite, Generativi & CV)
 #include "Modules/Utilities/ScaleLock.h"

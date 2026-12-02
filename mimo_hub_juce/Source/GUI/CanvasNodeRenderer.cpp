@@ -7,6 +7,7 @@
 #include "AudioTrackModuleUi.h"
 #include "SamplerRackUi.h"
 #include "LibraryDeckUi.h"
+#include "MixingEffectsUi.h"
 #include "VisualModuleUi.h"
 #include "RhythmSeqModuleUi.h"
 #include "PluginBridgeUi.h"
@@ -122,6 +123,11 @@ void CanvasRenderer::paintCanvasNode(juce::Graphics& g, MainComponent& comp, con
     else if (LibraryDeckUi::isHandledId(node.id))
     {
         LibraryDeckUi::paintIfHandled(g, comp, node, box, seed, isNodeSelected, glow);
+        return;
+    }
+    else if (MixingEffectsUi::isHandledId(node.id))
+    {
+        MixingEffectsUi::paintIfHandled(g, comp, node, box, seed, isNodeSelected, glow);
         return;
     }
     else if (VisualModuleUi::isHandledId(node.id))

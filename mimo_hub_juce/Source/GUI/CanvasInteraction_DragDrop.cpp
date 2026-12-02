@@ -3,6 +3,7 @@
 #include "CanvasContextMenu.h"
 #include "CanvasStage14Modules.h"
 #include "RhythmSeqModuleUi.h"
+#include "MixingEffectsUi.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
 #include "SidebarComponent.h"
@@ -342,7 +343,8 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
         {
             if (n.id == comp.draggedNodeId)
             {
-                RhythmSeqModuleUi::handleMouseDragIfHandled(comp, n, worldPt, e);
+                if (!MixingEffectsUi::handleMouseDragIfHandled(comp, n, worldPt))
+                    RhythmSeqModuleUi::handleMouseDragIfHandled(comp, n, worldPt, e);
                 break;
             }
         }
@@ -1357,6 +1359,7 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
             {
                 if (n.id == comp.draggedNodeId)
                 {
+                    MixingEffectsUi::handleMouseUpIfHandled(comp, n);
                     RhythmSeqModuleUi::handleMouseUpIfHandled(comp, n, worldPt, e);
                     break;
                 }

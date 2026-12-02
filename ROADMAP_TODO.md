@@ -3,6 +3,11 @@
 > **Tracker Ufficiale di Avanzamento, Routing Architetturale & Sound Design**
 >
 > 🏛️ **Costituzione Architetturale & UX (V4):** [12_MIMO_V4_MASTER_VISION.md](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/Architecture/12_MIMO_V4_MASTER_VISION.md)
+> 🧭 **Master Router & Regole Globali:** [00_MIMO_MASTER.md](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/Architecture/00_MIMO_MASTER.md)
+> 🔌 **Specifica Nodi, Pin & Compatibilità:** [12_NODI_PIN_E_CONNESSIONI.md](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/Architecture/12_NODI_PIN_E_CONNESSIONI.md)
+> 🎞️ **Specifica Tab `TIMELINE` & *Ghost Hands*:** [13_TIMELINE_AND_GHOST_HANDS_SPEC.md](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/Architecture/13_TIMELINE_AND_GHOST_HANDS_SPEC.md)
+> 🎚️ **Linee Guida `SongMixer` × `TIMELINE` DAW:** [14_TIMELINE_MIXER_DAW_GUIDELINES.md](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/Architecture/14_TIMELINE_MIXER_DAW_GUIDELINES.md)
+> 📜 **Crediti & Licenze Open Source:** [THIRD_PARTY_CREDITS.md](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/THIRD_PARTY_CREDITS.md)
 > 📖 **Documento Tecnico di Riferimento:** [01_CATALOGO_MODULI_DSP.md](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/_DSP_REFERENCES/01_CATALOGO_MODULI_DSP.md)
 > Tutti i moduli, algoritmi di sintesi, voci percussive, blocchi di controllo e componenti micro-DSP fanno riferimento alle specifiche matematiche e bibliografiche del catalogo ufficiale.
 >
@@ -216,24 +221,6 @@
   - Posizionamento coerente e deterministico dei controlli standard su tutti i moduli:
     - La manopola `Volume` o `Gain / Livello` (se presente) è rigorosamente la prima in alto a sinistra.
     - Ordine macro standardizzato: [Volume / Output] -> [Parametri Timbrici / Pitch] -> [Mix / Wet / Ampiezza].
-
----
-
-## 🎨 FASE 11: Color Coded Routing Gerarchico & Riprogettazione Sub-Canvas a Nodi
-*Obiettivo: Dare una funzione semantica e gerarchica al colore per categoria e sottocategoria, e trasformare il Sub-Canvas (TAB) in un ambiente chiaro con nodi, porte visibili e descrizioni intuitive.*
-
-- [x] **11.1. Color Coding Semantico e Gerarchico delle Categorie (Palette Funzionale)** `[@HUB @DATA]`
-  - Assegnazione di una famiglia colore identificativa distinta per ciascuna macro-categoria:
-    - 🎛️ **Strumenti Sonori:** Tonalità Terracotta / Rame / Ambra calda (con gradiente gerarchico: radice scura per Drum Kit e sfumature più chiare per synth, tastiere, acustici).
-    - 🌊 **Effetti & Filtri:** Tonalità Verde Salvia / Menta / Petrolio (con gradiente: filtri scuri, modulazioni medie, riverberi/delay eterei).
-    - 🎚️ **Utility & Controllo:** Tonalità Ocra / Giallo Senape / Zafferano caldo (con gradiente: clock scuro, sequencer medio, LFO e chord gen chiari).
-    - 🔌 **Moduli Hardware (MiMO Core, Mic, Cam, Piezo):** Tonalità Blu Ardesia / Notte / Grafite.
-  - Le sottocartelle e i singoli preset all'interno di ciascuna categoria derivano il colore partendo da una base cromatica più satura/scura per la radice e degradando armoniosamente per i componenti figli.
-- [x] **11.2. Riprogettazione Grafica & Didattica del Sub-Canvas (Tasto TAB)** `[@HUB @AUDIO @STANDARDS]`
-  - Sostituzione della visualizzazione astratta con un vero e proprio **micro-grafo a nodi visuali pastello**:
-    - Ciascun blocco interno (Oscillatore, Filtro ZDF, Inviluppo, Saturatore, Delay) diventa un micro-nodo con titolo chiaro, badge esplicativo (es. *"OSC PolyBLEP - Genera onda a dente di sega antirumore"*, *"SVF ZDF - Taglio frequenze a 12dB"*).
-    - Nodi provvisti di veri pin di ingresso e uscita (`audio:in`, `audio:out`, `cv:cut`, `gate:in`) collegati da fili visibili per comprendere istantaneamente il percorso del segnale.
-    - Tooltip didattici o didascalia descrittiva che spiega esattamente cosa fa ogni blocco della catena.
 
 ---
 
@@ -482,7 +469,8 @@
 - [x] **P.12.3. Mappatura MIDI Program Change & Dance Voices:** `[@AUDIO @HUB]`
   - Esporre `Program Change` / `Bank` modulabile e collegabile dalla `Tastiera MIDI USB` (`hw-midi-keyboard`) e dai Companion/Sequencer.
 - [ ] **P.12.4. Futuro Modulo Simulato `M-VAVE FM-1 Synth`:** `[@HARDWARE @HUB @AUDIO]`
-  - Rimosso temporaneamente dalla Sidebar finché non si dispone dell'hardware fisico; pianificata futura reintroduzione con simulazione DSP dedicata e riproposizione grafica fedele dello chassis M-VAVE FM-1.
+  - Rimosso temporaneamente dalla Sidebar finché non si dispone dell'hardware fisico; pianificata futura reintroduzione con simulazione DSP dedicata e riproposizione grafica fedele dello chassis M-VAVE FM-1 *(rimandato al Backlog V5)*.
+  - *Nota evoluzione SoundBank locale:* il banco open-source effettivamente integrato usa **14 categorie / 198 preset** documentati in [`mimo_soundbank_manifest.json`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Resources/soundfonts/mimo_soundbank_manifest.json) e [`LICENSES_CREDITS.txt`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Resources/soundfonts/LICENSES_CREDITS.txt) (con i file binari `.sf2` esclusi da Git via `.gitignore`).
 
 ---
 
@@ -650,7 +638,7 @@
   - Sul canvas resta una card pulita con anteprima delle note; il tasto `⤢` (o doppio click) apre un cassetto inferiore comodo per l'editing di precisione senza abbandonare il canvas.
 - [x] **V4.8.2. Registrazione MIDI Live (`● REC`), *Cattura Retrospettiva 30s* & Drum Grid Dinamica** `[@LOGIC @AUDIO @HUB]`
   - Registrazione in tempo reale dentro `PianoRollNode` e `DrumGridSequencerNode` da Tastiera MIDI USB, QWERTY, Piezo o Modulo Occhio con **Overdub**, **Count-in** e **Quantize Elastico (0%–100%)** per correggere senza irrigidire il groove.
-  - **✨ Anticonvenzionale — *Cattura Retrospettiva* ("Salva gli Ultimi 30s"):** buffer circolare sempre attivo in background su MIDI e Audio; premendo il pulsante dedicato nella barra trasporto, l'improvvisazione appena fatta prima di premere REC diventa subito una clip `PianoRoll` o `Audio Track` già a tempo.
+  - **✨ Anticonvenzionale — *Cattura Retrospettiva* ("Salva gli Ultimi 30s"):** *(Nota evolutiva: implementata in V4.8.2 e poi intenzionalmente rimossa nello Step 1 della `TIMELINE` in [`13_TIMELINE_AND_GHOST_HANDS_SPEC.md`](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/Architecture/13_TIMELINE_AND_GHOST_HANDS_SPEC.md) per evitare contesa/interferenze sui buffer del microfono, lasciando un unico `● REC` pulito).*
   - **Upgrade `DrumGridSequencerNode`:** aggiungere **Velocity per colpo** (barra verticale in cella), **Probabilità %** e **Ratchet / Flam** (rullate in 1 gesto).
 - [x] **V4.8.3. Nuovo Modulo `🎙️ Vocal & Audio Track` (Registrazione Lineare Multi-Take)** `[@AUDIO @HUB @DATA]`
   - Modulo dedicato (famiglia 🔴 *Strumenti → Sampler & Audio*) per incidere **voce, chitarra, fiati o synth hardware** sincronizzati alle battute dell'intera canzone (oltre i brevi loop del `Tape Looper`).
@@ -662,6 +650,7 @@
 
 ### 🗺️ FASE V4.9: Arrangiamento Organico MiMO — "Mappa della Canzone", Varianti Pattern & Automazioni Gestuali
 *Obiettivo: Trasformare un'idea o un loop di 4 battute in una canzone completa dall'Intro all'Outro senza duplicare moduli né riempire il canvas di cavi.*
+*(Nota evolutiva: il cassetto iniziale `SongMapDrawer` e il tasto `AUTO` separato introdotti qui sono stati successivamente assorbiti ed evoluti nella Tab dedicata **`TIMELINE`** + `StudioGhostOverlay` descritti nel **Piano Consolidato F** qui sotto).*
 
 - [x] **V4.9.1. Evoluzione `PhraseDirectorNode` → `🗺️ Song Map` (Sezioni Illimitate, Pattern `A–D` & Progressioni Armoniche)** `[@LOGIC @AUDIO @HUB]`
   - Superare il limite di 8 blocchi, 5 scene e 1 solo accordo fisso: timeline a **blocchi/sezioni illimitati** (*Intro → Strofa 1 → Pre-Rit → Ritornello → Bridge → Outro*) trascinabili, duplicabili e colorabili, con **progressione di accordi multi-battuta** per sezione (editabile o generata da `Parsimonious` / `Harmonic Director`).
@@ -676,32 +665,130 @@
 
 ---
 
-### 🎚️ FASE V4.10: Mixing da Studio, Dinamica & "Spazio Condiviso" (`SongPartMixer` Pro)
-*Obiettivo: Dare agli strumenti e alla voce pulizia, profondità, punch e separazione frequenziale da studio professionale.*
+## 📦 ARCHIVIO PIANI CONSOLIDATI IMPLEMENTATI (Oltre V4.6 / V4.9)
+*Tutte le grandi architetture e feature sviluppate e integrate in `MiMO Hub` fino al commit `5a26364`, raccolte qui per avere un quadro tecnico completo di come ogni sistema è stato implementato.*
 
-- [ ] **V4.10.1. Pack DSP Mixing Essenziale (Base a 3 Macro / Esperto Completo)** `[@AUDIO @HUB @STANDARDS]`
-  - **`Compressor & Sidechain` (`fx-compressor`):** vista Base (*Compatto, Punch, Mix Parallelo*) + Esperto (*Threshold, Ratio, Attack, Release, Knee, Auto-Makeup*) con **Gain Reduction Meter** visibile e pin dedicato **`audio:sidechain`** per ducking basso/pad sotto la cassa in 1 cavo.
-  - **`Parametric EQ + Spettro RTA` (`fx-parametric-eq`):** 4–6 bande parametriche trascinabili direttamente sullo spettro live + filtro **High-Pass / Low-Cut** fino a 24 dB/oct.
-  - **`Clean Gate & De-Esser` (`fx-gate-deesser`):** pulizia immediata di voce, microfoni e piezo da rientri, fruscii e sibilanti.
-- [ ] **V4.10.2. Upgrade `SongPartMixer` (Send/Return Aux, Low-Cut, Bus Gruppi & Vista Console Espansa)** `[@AUDIO @HUB]`
-  - Aggiungere a ogni striscia del `SongPartMixer`: **High-Pass Filter (Low-Cut)** istantaneo, **2–4 Mandate Aux (`Send A / B`)** pre/post-fader verso effetti condivisi di stanza/delay, **Inversione Fase (`Ø`)**, **Stereo Width** e **Bus Gruppi** (*Drum Bus, Vocal Bus, Music Bus*).
-  - **Vista Console Espansa a 1 Click:** apre il mixer a tutta larghezza con fader lunghi, scale dBFS e metering chiaro per il bilanciamento finale.
-- [ ] **V4.10.3. ✨ Anticonvenzionale — Assistente Visivo Anti-Mascheramento ("Spettro Sovrapposto")** `[@AUDIO @HUB]`
-  - Selezionando due canali nel Mixer (es. *Cassa + Basso* o *Voce + Chitarra*), l'EQ mostra entrambi gli spettri sovrapposti nei rispettivi colori e segnala dolcemente le zone di conflitto frequenziale (*"Sovrapposizione a 110 Hz — scava o usa Sidechain"*), rendendo il mixaggio trasparente sia per principianti sia per professionisti.
+### 📌 PIANO CONSOLIDATO A — Nodi, Pin & Matrice Compatibilità Rigorosa `[@HUB @AUDIO @LOGIC]`
+*Riferimento: [`Architecture/12_NODI_PIN_E_CONNESSIONI.md`](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/Architecture/12_NODI_PIN_E_CONNESSIONI.md)*
+
+- [x] **A.1. Tassonomia a 6 Famiglie Segnali & Funzione Unica `arePinsCompatible`:**
+  - Doppia codifica forma/colore rigida su tutto il canvas: `audio:*` (`AudioCircle`), `midi:*` (`MidiPentagon` Lilla), `trigger:*` (`TriggerDiamond` Arancio Fiamma), `mod:*`/`cv:*`/`param:*` (`ModulationTri`), `sync:bpm` Ocra / `sync:steps` Lilla / `sync:chord` Verde (`SyncSquare`, mai incrociabili tra sottotipi), `inst:*` (`HardwareLink` Ciliegia).
+  - La stessa funzione `arePinsCompatible` governa illuminazione pin compatibili (senza attenuare gli altri), snap magnetico e drop del cavo.
+- [x] **A.2. Regola Ibrida `inst:in` vs `audio:out` sugli Strumenti:**
+  - Quando uno strumento è collegato tramite `inst:in` a un Modulo Hardware (`hw-*`), il suo `audio:out` sparisce dal nodo e l'audio esce direttamente dentro `audio:out` del modulo padre (zero rischi di suono doppio). Se `inst:in` è libero, `audio:out` è attivo per il routing su Effetti o `SongMixer`.
+- [x] **A.3. Canali Piezo Separati, `[STP | RST]` & Inoltro Audio-Thread Reale:**
+  - Canali audio distinti `audio:piezo_raw_1..5` per elaborare separatamente i singoli pad piezo.
+  - Selettore cliccabile `TRIG: STP | RST` su tutti i sequencer/buddy con `trigger:in`.
+  - Inoltro audio-thread reale di note MIDI (`midi:out`) e trigger (`trigger:*`) da `GridsDrummerNode`, `MarblesMelodyNode`, `StochasSequencerNode`, `ParsimoniousChordNode`, `PianoRollNode` (con `NoteOff` reale), `StepSequencer`, `Arpeggiator` e `ChordGenerator`, più stato reale `mod:gate` su Tastiera MIDI.
 
 ---
 
-### 💿 FASE V4.11: Mastering, Export Multitraccia & Ponte con il Mondo Reale
-*Obiettivo: Portare la canzone fuori da MiMO finita, bilanciata per lo streaming o per collaborazioni esterne, e sincronizzabile con qualsiasi studio.*
+### 📌 PIANO CONSOLIDATO B — Suite Computer Vision & Gesture AI Multi-Sensore (MediaPipe) `[@HARDWARE @COMMS @HUB]`
+*Riferimenti: [`12_NODI_PIN_E_CONNESSIONI.md`](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/Architecture/12_NODI_PIN_E_CONNESSIONI.md) · `mimo_hub_juce/Resources/mediapipe/` (`hand_landmarker.task`, `face_landmarker.task`, `pose_landmarker_lite.task`)*
 
-- [ ] **V4.11.1. Master Strip & Metering Broadcast (`MasterOut` Evoluto)** `[@AUDIO @HUB]`
-  - Catena finale modulare (bypassabile per stadio): **Master Glue Compressor**, **True-Peak Brickwall Limiter** trasparente (affiancato al `softClipTanh`), **Mono Check (`MONO`)** e **Metering Pro (`LUFS` Integrato/Momentaneo, `True Peak dBTP`, Correlazione di Fase `-1..+1`)** con preset target (*Streaming `-14 LUFS`*, *Club `-9 LUFS`*, *Dinamico `-18 LUFS`*).
-- [ ] **V4.11.2. Live Master Recorder (`● REC OUT`) & Esportazione Canzone / Stems / MIDI** `[@AUDIO @DATA @HUB]`
-  - **Live Master Recorder:** pulsante 1-click in barra trasporto per registrare su disco l'esecuzione dal vivo in **WAV 24-bit / 48 kHz** tramite `juce::AudioFormatWriter::ThreadedWriter` (zero allocazioni/lock nel callback audio).
-  - **Finestra `Esporta Canzone` (Bounce Offline dalla *Song Map*):** esportazione **Master Stereo** (`WAV 24-bit`, `FLAC`, `MP3/OGG`) con opzione normalizzazione LUFS e *Tail* finale + esportazione **Stems Multitraccia** (un WAV sincronizzato per ogni canale del `SongPartMixer`, opzione *Dry/Wet*) ed **Export `.mid`** delle tracce MIDI/Sequencer.
-- [ ] **V4.11.3. Sync Esterno & Collaborazione (`Ableton Link` & `MIDI Clock / Out`)** `[@COMMS @AUDIO @LOGIC]`
-  - Integrazione **`Ableton Link`** (open source) per suonare sincronizzati via Wi-Fi con altri musicisti, iPad o DAW in 1 click.
-  - **MIDI Clock In/Out** e **Virtual MIDI Out** per pilotare sintetizzatori hardware esterni o registrare le idee di MiMO in altre DAW.
+- [x] **B.1. `hw-eye` (*Modulo Mani AI*):** tracking mani DX/SX via Shared Memory zero-copy con lock identità/chiralità DX/SX, 5 dita, coordinate `X/Y/Z`, Tilt, Fist e trigger pinch dedicati.
+- [x] **B.2. Moduli Volto AI (`face_landmarker.task`):**
+  - `hw-brows` (**Sopracciglia AI**): `lift` / `furrow` indipendenti DX/SX + tilt + trigger dedicati.
+  - `hw-eyes` (**Occhi & Sguardo AI**): aperture/blink DX/SX indipendenti, sguardo continuo iridi `gaze_x`/`gaze_y` e doppio blink.
+  - `hw-smile` (**Sorriso AI**): intensità sorriso simmetrica e DX/SX, larghezza bocca e apertura mascella.
+  - `hw-mustache` (**Baffi AI**): arriccio e micro-guizzi labbro superiore DX/SX/centro.
+- [x] **B.3. `hw-body` (*Modulo Corpo Intero AI*, `pose_landmarker_lite.task`):** baricentro/testa, braccia DX/SX, gambe DX/SX con interruttore ON/OFF per categoria/uscita sullo stesso stream video condiviso.
+- [x] **B.4. Moduli Gesture AI a Bassissima Latenza (One-Euro + Isteresi):**
+  - `hw-gest-hands`: pose statiche DX/SX (`fist`, `open`, `thumb_up/down`, `victory`, `point`, `gun`, `shaka`, `rock`, `ok`) + movimenti in aria (`snap`, `swipe`, `wave`, `clap`, velocità mani).
+  - `hw-gest-face`: wink DX/SX, sorpresa, frown, sorriso, kiss, smirk, cenni testa (`tilt/yaw/pitch`, `nod`, `shake`).
+  - `hw-gest-body`: braccia alzate, T-Pose, inclinazione busto, energia, salto, squat, passi/ginocchia DX/SX.
+  - `hw-gest-social`: interazioni multi-persona (2–3 persone / 4 mani + 3 corpi in parallelo: *High Five, Fist Bump, Hands Touch, Handshake, Shoulder Tap, Head Pat, Hug Close*, distanze e conteggio persone con raggi visivi di contatto).
+
+---
+
+### 📌 PIANO CONSOLIDATO C — Visual Pipeline Live FX, Doppio Ingresso Video & Beat Sync `[@HUB @HARDWARE]`
+*Estensione della Fase V4.6 (`Source/Visual/VisualCameraInput.*`, `VisualEffectProcessor.*`, `VisualLightEngine.*`)*
+
+- [x] **C.1. Fix Aspect Ratio Webcam & Doppio Ingresso Video:** correzione proporzioni camera e selettore ingresso video secondario (`VisualCameraInput`).
+- [x] **C.2. Catena `visual:in -> visual:out` verso Stage Projector & 10 Effetti Live:**
+  - Instradamento completo della catena visual verso `Stage Projector Out` + 10 shader/effetti camera in `VisualEffectProcessor`: *RGB Split Glitch, Acid Thermal, Kaleido Mirror 8x, Neon Edge Glow, Cyber Halftone, VHS CRT Retro, Mirror Tunnel Echo, Solarize Pop Art, Liquid Wave Warp, Neon Pulse Overlay*.
+- [x] **C.3. Modulo `Visual Beat Pulse`:** 4 modalità visive reattive al ritmo (*Zoom Punch, Flash Bianco, Invert Strobe, Hue Shockwave*) sincronizzate a `trigger` e `sync:bpm`.
+
+---
+
+### 📌 PIANO CONSOLIDATO D — Redesign Ritmo, Matematica CV (Stile Blender) & Style Hand Director (Fasi R1–R5) `[@LOGIC @AUDIO @HUB]`
+*Sorgenti: `RhythmUtilityNodes.h`, `BuddyMathNode.h`, `BuddyStyleDirectorNode.h`, `MusicStylePresets.h`, `BuddyMathUi.cpp`, `RhythmSeqModuleUi.cpp`, `RhythmSeqMelodicUi.cpp`*
+
+- [x] **D.1. Suite Ritmica & Fix Sequencer:** aggiunti `EuclideanTriggerNode` (`buddy-euclidean` con algoritmo Euclideo $E(k, n, rot)$), `TriggerRouterNode` e `TriggerButtonNode`; anelli dinamici sul `Circle Sequencer`, fix `Arpeggiator`/`TrigRouter` e allineamento colori delle card `Buddy BPM/Steps/Chord` ai rispettivi pin sync.
+- [x] **D.2. `Buddy Math` Stile Blender (`buddy-math`):** 16 operazioni matematiche CV (*Add, Subtract, Multiply, Divide, MultiplyAdd, Power, Modulo, Sine, Invert, Absolute, Minimum, Maximum, SmoothMin, GreaterThan, LessThan, MapRange*) con arità dinamica `1..3` ingressi (`mod:a/b/c`) e clamp `[0..1]`, affiancato da `BuddyInvertNode`, `BuddyNumberNode` e fix routing CV.
+- [x] **D.3. `Buddy Style Hand Director` (`buddy-style-director`):** regia musicale per stile (6 preset in `MusicStylePresets.h`: *House, Techno, Hip-Hop, Trap, Lo-Fi, Afro*) che mappa Mano 1 su progressione accordi/variazione pattern e Mano 2 su energia/densità/ratchet con limiti Min/Max e sync automatico BPM/Steps/Chord.
+
+---
+
+### 📌 PIANO CONSOLIDATO E — `Vocal Sketch Buddy` & Regola Unificata Input Esterni `[@AUDIO @HARDWARE @HUB]`
+*Riferimento: [`Architecture/00_MIMO_MASTER.md`](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/Architecture/00_MIMO_MASTER.md) (Regola 7) · `VocalSketchBuddyNode.*`, `VocalOnnxTranscriber.*`, `AudioStudioModal.*`, `InputChipWidget.h`*
+
+- [x] **E.1. `Vocal Sketch Buddy` (`buddy-vocal-sketch`):** trasforma canticchio e beatbox in note MIDI (`midi:out`), trigger ritmici (`trigger:kick/snare/hat`), auto-BPM, tonica/scala e accordi per battuta (`sync:chord`), con modalità *Melody / Beatbox / FullIdea*, pre-ascolto della registrazione, motore DSP nativo + wrapper opzionale ONNX (`VocalOnnxTranscriber`) e passaporto `.mimomod` in `Resources/modules/buddy-vocal-sketch/`.
+- [x] **E.2. Regola Unificata Input Esterni & Settings Master (`AudioStudioModal`):**
+  - Tutti i moduli con microfono/webcam ereditano l'**Input Master di Default** (tab *Ingressi & Audio Master*), attivano `MicWorker`/`CameraWorker` **on-demand** appena presenti sul canvas o in REC, ed espongono un **chip compatto cliccabile** (`InputChipWidget`) per stato reale e override granulare sul singolo nodo.
+  - Cattura microfono unica (`AudioEngine::pushMicrophoneAudio(..., sourceSampleRate)`) con conservazione `sourceSampleRate` e resampling per prevenire distorsioni o rallentamenti.
+
+---
+
+### 📌 PIANO CONSOLIDATO F — Tab `TIMELINE`, `● REC` Unificato, Cancello `SongMixer` & `👻 Ghost Hands` (Step 1–4 + M1–M4) `[@HUB @AUDIO @LOGIC @DATA]`
+*Riferimenti normativi: [`Architecture/13_TIMELINE_AND_GHOST_HANDS_SPEC.md`](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/Architecture/13_TIMELINE_AND_GHOST_HANDS_SPEC.md) · [`Architecture/14_TIMELINE_MIXER_DAW_GUIDELINES.md`](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/Architecture/14_TIMELINE_MIXER_DAW_GUIDELINES.md)*
+
+- [x] **F.1 (Step 1) — Pulizia Fondamenta:** rimozione definitiva dei buffer circolari `30s` retrospettivi e del vecchio cassetto `SongMapDrawer`/`AUTO` dalla barra trasporto, lasciando un unico `● REC` pulito senza contesa sul microfono.
+- [x] **F.2 (Step 2 / M1) — Motore `● REC` Unificato & Cancello `SongMixer`:**
+  - Implementati `TimelineModel` + serializzazione `.mimosong`, `TimelineRecorder` (cattura simultanea WAV 24-bit/48kHz via `ThreadedWriter` lock-free + FIFO MIDI/Auto) e `TimelinePlaybackEngine`.
+  - **Regola Cancello `SongMixer`:** in `TIMELINE` entrano e registrano **solo** le catene collegate a un canale del `SongMixer` (i `NestedEffect` in serie diventano pillole/catena FX sulla traccia, mai tracce separate); se un cavo viene staccato dopo la registrazione, la traccia resta protetta con badge `⚠ Scollegata dal Mixer`.
+- [x] **F.3 (Step 3 / M2) — Tab `TIMELINE` DAW a 3 Dock, Top Bar a 5 Cluster & 7 Tool:**
+  - `TimelineToolbar`: 5 cluster con Split-Button Snap, menu `+ Crea` / `⚡ Edit` / `Tracce Globali`, overflow automatico `▶` e Hint Bar.
+  - **7 Tool:** `Smart`, `Paint`, `Cut`, `Mute`, `Range`, `Slip`, `Scrub` + switch `Base | Pro`, Minimap overview, Barra Sezioni e Ruler `A–B`.
+  - **3 Dock richiudibili:** Dock Sinistro `TimelineInspectorDock` (`I`: sorgenti, catena FX bypassabile, Channel Strip, swap strumento), Dock Destro `TimelinePickerDock` (`P`: Drag&Drop moduli, Pattern, Gesti 3D) e Cassetto Basso (`E` Detail Editor / `M` `TimelineMixerDrawer` orizzontale con fader, pan, VU live, `R/M/S` e striscia Master).
+  - Sincronizzazione 1:1 con i Gruppi `Ctrl+G` (`TrackCardGroupUi`) visualizzati come Tracce Cartella collassabili.
+- [x] **F.4 (M3) — Editor Curve Gesti 3D (`TimelineGestureEditor`):** modificatori non distruttivi sulle automazioni registrate (*Smooth, Fade Edges, Scale Range, Quantize Steps, Invert, Overlay LFO*), Link Pill umano ricollegabile in 1 click ad altri parametri e salvataggio/riuso di Clip Gesto nel Picker `P`.
+- [x] **F.5 (M4) — `TimelinePianoRoll` Pro & Detail Audio Editor (`TimelineDetailEditor`):**
+  - Piano Roll polifonico nel cassetto inferiore (`TimelinePianoRoll*`) con *Scale Fold*, *Ghost Notes*, *Quantize/Strum/Humanize/Legato*, corsia Velocity e zoom/scroll indipendente.
+  - Audio Editor con Trim, Slip, Clip Gain, **5 curve Fade** (`Lin, Pow, Log, Exp, S-Crv`), Pitch Transpose e Multi-Take Comping; persistenza preferenze layout/dock.
+- [x] **F.6 (Step 4) — `👻 Ghost Hands` & Micro-Timeline in `STUDIO` (`StudioGhostOverlay`):** disattivata di default (`Ghost`); se attiva mostra la Micro-Barra top `38px` (Sezioni, Scrubber, Loop A–B) e anima i controlli/gesti 3D registrati sul canvas con stati `GHOST`, `OVERRIDE` (*Touch-to-Override* + *Ripristina Ghost*) e `WRITE` (durante `● REC`).
+
+---
+
+### 📌 PIANO CONSOLIDATO G — Restyle `LIVE`, `COMMUNITY`, `StudioUiPrimitives` & Crediti Open Source `[@HUB @DATA]`
+*Sorgenti: `StudioUiPrimitives.h`, `LiveAlbumView.*`, `CommunityView.*`, `THIRD_PARTY_CREDITS.md`, `Resources/soundfonts/LICENSES_CREDITS.txt`*
+
+- [x] **G.1. Unificazione UI & Schede:** introduzione di `StudioUiPrimitives.h`, restyle di `LiveAlbumView` (Polaroid, slot `S1–S5`, filtri) e `CommunityView` (layout master-detail 7 categorie, pacchetti `.mimopack`, ricerca/sync), più inventario completo licenze/attribuzioni in [`THIRD_PARTY_CREDITS.md`](file:///H:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/THIRD_PARTY_CREDITS.md).
+
+---
+
+### 🎚️ FASE V4.10: Mixing Essenziale (Allineata alla `TIMELINE`)
+*Obiettivo: Completare gli strumenti di dinamica su `STUDIO` / `TIMELINE` evitando ridondanze con ciò che il Mixer e i Dock DAW già offrono.*
+
+- [x] **V4.10.0. Console Mixer, Channel Strip, EQ 3-Bande & Bus Gruppi *(Già coperti da `TIMELINE` + `SongMixer`)*:** `[@HUB @AUDIO]`
+  - La vecchia specifica `V4.10.2` (Vista Console Espansa, Channel Strip/FX, EQ 3-bande su `MixerChannel` e Gruppi collassabili `Ctrl+G`) è già soddisfatta da `TimelineMixerDrawer` (`M`), `TimelineInspectorDock` (`I`) e `TrackCardGroupUi`; eventuali mandate parallele/Aux restano gestibili direttamente col routing modulare a cavi in `STUDIO`.
+- [x] **V4.10.1. Modulo Effetto `Compressor & Sidechain` (`fx-compressor`):** `[@AUDIO @HUB @STANDARDS]`
+  - Unico tassello dinamico mancante nella suite `Source/Audio/Modules/Effects/`: vista Base (*Compatto, Punch, Mix Parallelo*) + Esperto (*Threshold, Ratio, Attack, Release, Knee, Auto-Makeup*), **Gain Reduction Meter** visibile e pin dedicato **`audio:sidechain`** per ducking kick→basso/synth in 1 cavo e controllo dinamico voce/batteria.
+- [x] **V4.10.2. Modulo Effetto `Parametric EQ + Spettro RTA` (`fx-parametric-eq`) & Assistente Visivo Anti-Mascheramento ("Spettro Sovrapposto"):** `[@AUDIO @HUB @STANDARDS]`
+  - **5 Bande Interattive + Spettro RTA Live:** High-Pass / Low-Cut (`Off / 12 / 24 dB/oct`) + 4 bande parametriche trascinabili direttamente sullo spettro FFT live (Drag = Freq/Gain, Rotella = Q, Doppio Click = Reset).
+  - **Assistente Visivo Anti-Mascheramento ("Spettro Sovrapposto"):** sovrappone in tempo reale lo spettro di un secondo canale (via pin **`audio:ref`** oppure selettore zero-cavi sui canali del `SongMixer`), evidenziando le zone di conflitto frequenziale con suggerimento chiaro in linguaggio naturale (*"Sovrapposizione ~220 Hz — scava qui o usa Sidechain"*).
+
+---
+
+### 💿 FASE V4.11: Chiusura Hub — Master Safety Limiter & Export Canzone
+*Obiettivo: Portare la canzone fuori da MiMO come file audio finito e condivisibile prima del Feature Freeze.*
+
+- [x] **V4.11.1. Master Safety Limiter & `MONO` Check (Versione Snella):** `[@AUDIO @HUB]`
+  - True-Peak Limiter protettivo trasparente sul bus Master (affiancato a `softClipTanh`) + tasto rapido **`MONO`** per il controllo di compatibilità fase/mono, senza appesantire l'UI con metering broadcast avanzato.
+- [x] **V4.11.2. Esportazione Canzone (`WAV` / `Stems` / `MIDI`) da Menu Progetto & Click Destro in `TIMELINE`:** `[@AUDIO @DATA @HUB]`
+  - **Menu Progetto in alto a sinistra (`ProjectBarHud`):** voce **`Esporta...` (`WAV` / `Stems` / `MIDI`)** per esportare tutto ciò che è nella `TIMELINE` — Master Stereo (`WAV 24-bit`, opzione normalizzazione e *Tail* finale), **Stems Multitraccia** (un WAV sincronizzato per ciascun canale del `SongMixer`) oppure **`.mid`** delle tracce MIDI.
+  - **Esportazione Granulare da Click Destro (`TimelineContextMenu`):** cliccando con il tasto destro su una traccia/componente nella `TIMELINE`, opzione rapida per esportare nello stesso formato (`WAV` / `MIDI`) **solo quella singola linea/traccia** (eventualmente includendo la sua catena FX).
+
+---
+
+### 🗂️ Backlog Futuro (V5 — Oltre il Feature Freeze dell'Hub)
+*Funzionalità rimandate intenzionalmente per mantenere l'Hub snello e focalizzato su stabilizzazione, hardware Rock Pi e test reali:*
+- `Clean Gate & De-Esser` (`fx-gate-deesser`) *(copribili nel frattempo tramite VST3 esterni via Guscio MiMO)*.
+- Suite Broadcast Mastering (`Master Glue Compressor`, metering `LUFS` Integrato/Momentaneo, `True Peak dBTP`, Correlazione di Fase).
+- Sync Esterno & Collaborazione (`Ableton Link`, `MIDI Clock In/Out`, `Virtual MIDI Out`) *(ex V4.11.3, rimandata su richiesta esplicita finché non servirà nei live o con DAW esterne)*.
+- Reintroduzione modulo hardware/simulato `M-VAVE FM-1 Synth` (`P.12.4`).
+
+> **🐛 Bug & Stabilizzazione:** i bug residui e le rifiniture di UX emerse dall'uso reale saranno tracciati in un documento separato dedicato.
 
 ---
 

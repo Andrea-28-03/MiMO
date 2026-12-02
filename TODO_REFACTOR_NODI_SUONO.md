@@ -58,11 +58,8 @@
 - [x] **3.4. `fx-autotune` & `fx-shuffler` (Fase 13.3) — Verifica DSP & Scaling Parametri**
   - **Stato attuale:** Verificare che in [`AutotunePitchNode.h`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Source/Audio/Modules/Effects/AutotunePitchNode.h#L44-L64) e [`BufferShufflerNode.h`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Source/Audio/Modules/Effects/BufferShufflerNode.h#L45-L68) il passaggio valori da manopola (`0..1` normalizzato) corrisponda alle unità visualizzate (`%`, `x`, `Scala 0..5`) e che `fx-shuffler` riceva il BPM dal `sync:bpm` o dal `Buddy Master BPM`.
 
-- [ ] **3.5. Sub-Canvas & Palette Micro-DSP (Fase 9.1–9.2) — Da visivo a DSP reale**
-  - **Stato attuale:** [`getMicroDspPaletteBlocks()`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Source/GUI/PresetCatalog.cpp#L661-L684) contiene solo 7 blocchi (`pal-osc`, `pal-noise`, `pal-svf`, `pal-env`, `pal-sat`, `pal-dly`, `pal-lfo`), e l'aggiunta di nuovi blocchi `pal-*` dentro il Sub-Canvas non modifica il grafo DSP reale in `AudioEngine.h` (che istanzia solo il processore monolitico del nodo padre).
-  - **Azione:**
-    1. Completare i blocchi Micro-DSP mancanti (`Moog Ladder`, `Soft Clipper/VCA`, `Sommatore CV`, `S&H`) o rimuovere dall'UI quelli non ancora collegati al DSP reale.
-    2. Implementare un **Sub-Graph DSP modulare** (o mappatura effettiva dei parametri `b0..bN`) così che aggiungere/collegare un blocco Micro-DSP nel Sub-Canvas produca davvero suono/filtraggio/modulazione udibile.
+- [x] **3.5. Sub-Canvas & Palette Micro-DSP (Fase 9.1–9.2) — Da visivo a DSP reale**
+  - **Implementazione completata (V4.8.4):** integrato [`SubGraphDspProcessor.h`](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/mimo_hub_juce/Source/Audio/SubGraphDspProcessor.h) per l'esecuzione audio real-time lock-free dei micro-blocchi del Sub-Canvas (`pal-osc`, `pal-noise`, `pal-svf`, `pal-env`, `pal-sat`, `pal-dly`, `pal-lfo`), collegato a `AudioEngine` e salvabile nei preset utente.
 
 ---
 
