@@ -19,35 +19,36 @@ Qualsiasi evoluzione verso l'architettura V4 **non deve mai demolire** la GUI o 
 
 ---
 
-## 2. Architettura Globale a 3 Binari + Console Hardware MiMO (Rock Pi 4)
+## 2. Architettura Globale a 3 Binari + Console Hardware `MiMO Core` (ESP32-S3)
 
-Per garantire zero latenza audio anche in presenza di webcam AI, shader video o interfacce complesse, il sistema gira su **3 binari di esecuzione disaccoppiati**, coordinati con la Base Centrale hardware:
+Per garantire zero latenza audio anche in presenza di webcam AI, shader video o interfacce complesse, il sistema gira su **3 binari di esecuzione disaccoppiati**, coordinati con la Base Centrale hardware **`MiMO Core`** (e predisposto per la futura fascia `MiMO Pro`):
 
 ```mermaid
 flowchart TB
-    subgraph HW ["🎛️ BASE CENTRALE MIMO (Rock Pi 4 Plus + Moduli Fisici)"]
-        RockPi["Console Live Pulita<br/>Display SPI 3.5&quot; • 3 Encoder • 5 Tasti • Pedale Sustain<br/>(Hub USB / Controller / Traduttore a Bassa Latenza)"]
-        Lite["Opzionale Futuro: MiMO Lite Standalone<br/>(Solo moduli leggeri C++/SF2/Sampler/Lua su ARM;<br/>avviso trasparente se la Scena richiede VST3 su PC)"]
+    subgraph HW ["🎛️ BASE CENTRALE MIMO CORE (ESP32-S3 + MCP23017 + Hub USB)"]
+        Core["Console Live Pulita (Zero Touch)<br/>Display QSPI 3.5&quot; LVGL 60FPS • 3 Encoder EC11 • 5 Switch S1-S5 • Pedale TRS"]
+        HubUSB["Hub USB Fisico Alimentato 5V/3A (FE2.1 MTT)<br/>Pass-through diretto Casio MIDI + Pico Piezo"]
     end
 
     subgraph PC ["💻 PC HOST NASCOSTO / LONTANO DAL PALCO (MiMO Hub C++20 / JUCE)"]
         direction LR
         B1["🔊 BINARIO 1: AUDIO REAL-TIME (48 kHz)<br/>Priorità massima • Zero allocazioni / zero lock<br/>C++ Core • DaisySP • SF2 • Sampler • VST3/CLAP • Cmajor JIT"]
-        B2["🎨 BINARIO 2: GUI, STUDIO & DESIGN (60 FPS)<br/>Canvas a Nodi • Tab DESIGN • Library Manager<br/>Community & Shop • Lua Logica / Sequencer"]
+        B2["🎨 BINARIO 2: GUI, STUDIO & DESIGN (60 FPS)<br/>Canvas a Nodi • Multi-MIDI Router • HardwareConsoleController<br/>Tab DESIGN • Library Manager • Lua Logica / Sequencer"]
         B3["🎬 BINARIO 3: VISUAL & LUCI (GPU 60 FPS + Rete)<br/>Webcam FX • Shader ISF/GLSL • Stage Projector Out<br/>Controllo Luci WLED / Art-Net DMX"]
     end
 
-    RockPi <-->|"USB Seriale / MIDI / OSC<br/>(Sempre le stesse 4-8 Macro del Passaporto)"| B2
-    RockPi -.->|"Modalità DAW Esterna"| DAW["🎹 Ableton / Logic / Bitwig / Reaper"]
+    Core <-->|"USB CDC Binario (MiMO Wire v1)<br/>(3 Encoder / 5 Switch / Diff LVGL)"| B2
+    HubUSB -->|"USB MIDI Diretto (0 ms bridge)<br/>Casio + Pico Piezo"| B2
+    Core -.->|"Modalità DAW Esterna"| DAW["🎹 Ableton / Logic / Bitwig / Reaper"]
     B2 <-->|"Code lock-free & std::atomic"| B1
     B1 -.->|"Solo telemetria atomica<br/>(Peak, Beat, Pitch, Gate)"| B3
     B2 -->|"Preset, routing & scene visual"| B3
 ```
 
 ### Ruolo della Console Hardware ai Live
-* **Regola di Palco:** sul palco o sulla scrivania restano **solo la Base Centrale Rock Pi e i moduli fisici** (puliti, leggibili, zero distrazioni); il PC portatile resta nascosto/lontano e gestisce tutta la potenza di calcolo (MediaPipe, audio multi-traccia, VST3, proiezioni).
-* **Ponte Unico a 4–8 Macro:** qualsiasi modulo — nativo, Sampler, Lua, Cmajor o VST3 esterno — dichiara fino a 8 controlli principali (*Macro*). Lo schermino 3.5" della Rock Pi legge automaticamente quelle Macro, consentendo di controllare l'intero setup via encoder senza toccare il PC.
-* **Modalità Futura *MiMO Lite Standalone*:** qualora si voglia staccare fisicamente il cavo USB dal PC, potranno girare localmente su ARM solo i moduli nativi leggeri (C++/DaisySP/SF2/Sampler/Lua compatibili). Se una Scena contiene plugin VST3/CLAP o shader GPU pesanti, la Rock Pi mostra un avviso esplicito (*"Richiede PC MiMO Hub collegato"*) senza silenzi improvvisi.
+* **Regola di Palco:** sul palco o sulla scrivania restano **solo la Base Centrale `MiMO Core` e i moduli fisici** (puliti, leggibili al "Test dei 3 metri", zero distrazioni, zero touch); il PC portatile resta sotto il tavolo a 2–3 metri e gestisce tutta la potenza di calcolo (MediaPipe, audio multi-traccia, VST3, proiezioni).
+* **Ponte Unico a 4–8 Macro:** qualsiasi modulo — nativo, Sampler, Lua, Cmajor o VST3 esterno — dichiara fino a 8 controlli principali (*Macro* tramite chiave `console_macros`, retrocompatibile con `rockpi_macros`). Il display QSPI della Base Centrale mostra i parametri in tempo reale con i colori famiglia V4, controllabili fisicamente con i 3 encoder EC11.
+* **Fascia Futura `MiMO Pro` (Offline / Backstage):** in una fase successiva sarà possibile affiancare una variante basata su SBC Linux (Rock Pi 4 Plus) per eseguire in standalone i moduli leggeri C++/DaisySP/SF2/Sampler/Lua senza PC.
 
 ---
 
@@ -133,7 +134,7 @@ Il formato distributivo **`*.mimopack`** incapsula uno o più `.mimomod`, eventu
       "modulatable": true, "description": "Piccole variazioni analogiche di intonazione."
     }
   ],
-  "rockpi_macros": ["time", "feedback", "mix", "wow"]
+  "console_macros": ["time", "feedback", "mix", "wow"]
 }
 ```
 

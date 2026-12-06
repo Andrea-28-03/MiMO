@@ -180,6 +180,15 @@ MainComponent::MainComponent()
     syncVisionConfig();
 
     syncEyeNodeOutputsWithDetailSettings();
+    midiRouter.setMessageCallback([this](const juce::String& /*deviceId*/,
+                                         const juce::String& /*deviceName*/,
+                                         MidiDeviceRole role,
+                                         const juce::MidiMessage& message)
+    {
+        routeIncomingMidi(role, message);
+    });
+    consoleController = std::make_unique<HardwareConsoleController>();
+    consoleController->start();
     lastAutoSaveTimeSec = juce::Time::getMillisecondCounterHiRes() * 0.001;
     lastKnownTransportRev = audioEngine.getGlobalTransport().getSyncRevision();
     projectDirty = false;
@@ -208,6 +217,9 @@ MainComponent::~MainComponent()
     disconnectMidiInputDevice();
     audioEngine.stopAudio();
     PluginEditorWindowManager::shutdown();
+    if (consoleController != nullptr)
+        consoleController->stop();
+    consoleController.reset();
     if (eyeServer != nullptr)
         eyeServer->stopServer();
     eyeServer.reset();
@@ -1890,50 +1902,56 @@ void MainComponent::pasteNodes()
 
 void MainComponent::refreshMidiInputDevices()
 {
-    availableMidiInputs = juce::MidiInput::getAvailableDevices();
+    availableMidiInputs = midiRouter.refreshAvailableDevices();
+}
+
+void MainComponent::syncMidiStatusSummary()
+{
+    const auto snaps = midiRouter.getConnectedSnapshots();
+    if (snaps.empty())
+    {
+        selectedMidiDeviceId.clear();
+        selectedMidiDeviceName.clear();
+        midiConnState = MidiConnState::Disconnected;
+        midiStatusText = "Disconnessa";
+        return;
+    }
+
+    selectedMidiDeviceId = snaps.front().deviceId;
+    selectedMidiDeviceName = midiRouter.getConnectedSummary();
+    midiConnState = MidiConnState::Connected;
+    midiStatusText = (snaps.size() == 1)
+                         ? ("Collegato: " + snaps.front().deviceName)
+                         : (juce::String(snaps.size()) + " porte MIDI attive");
 }
 
 void MainComponent::disconnectMidiInputDevice()
 {
-    if (activeMidiInput != nullptr)
-    {
-        activeMidiInput->stop();
-        activeMidiInput.reset();
-    }
-    selectedMidiDeviceId.clear();
-    selectedMidiDeviceName.clear();
-    midiConnState = MidiConnState::Disconnected;
-    midiStatusText = "Disconnessa";
+    midiRouter.closeAll();
+    syncMidiStatusSummary();
 }
 
 void MainComponent::connectMidiInputDevice(const juce::String& deviceId, const juce::String& deviceName)
 {
-    disconnectMidiInputDevice();
     if (deviceId.isEmpty())
     {
+        disconnectMidiInputDevice();
         repaint();
         return;
     }
 
     midiConnState = MidiConnState::Connecting;
     midiStatusText = "Collegamento in corso...";
-    selectedMidiDeviceId = deviceId;
-    selectedMidiDeviceName = deviceName;
     repaint();
 
-    auto opened = juce::MidiInput::openDevice(deviceId, this);
-    if (opened != nullptr)
+    if (midiRouter.openDeviceAutoRole(deviceId, deviceName))
     {
-        activeMidiInput = std::move(opened);
-        activeMidiInput->start();
-        midiConnState = MidiConnState::Connected;
-        midiStatusText = "Collegato: " + deviceName;
+        syncMidiStatusSummary();
     }
     else
     {
         midiConnState = MidiConnState::Error;
-        midiStatusText = "Errore connessione";
-        selectedMidiDeviceId.clear();
+        midiStatusText = "Errore connessione: " + deviceName;
     }
     repaint();
 }
@@ -1943,7 +1961,7 @@ void MainComponent::showMidiDeviceDropdown(const juce::Rectangle<float>& screenR
     refreshMidiInputDevices();
 
     juce::PopupMenu menu;
-    menu.addSectionHeader("Dispositivi MIDI Disponibili");
+    menu.addSectionHeader("Router Multi-MIDI (Tastiere + Piezo)");
 
     if (availableMidiInputs.isEmpty())
     {
@@ -1954,19 +1972,25 @@ void MainComponent::showMidiDeviceDropdown(const juce::Rectangle<float>& screenR
         for (int i = 0; i < availableMidiInputs.size(); ++i)
         {
             const auto& dev = availableMidiInputs.getReference(i);
-            const bool isCurrent = (dev.identifier == selectedMidiDeviceId && midiConnState == MidiConnState::Connected);
-            menu.addItem(100 + i, dev.name, true, isCurrent);
+            const bool isConnected = midiRouter.isDeviceConnected(dev.identifier);
+            const auto role = MidiDeviceRouter::inferRoleFromName(dev.name);
+            menu.addItem(100 + i,
+                         dev.name + "  [" + MidiDeviceRouter::roleToLabel(role) + "]",
+                         true,
+                         isConnected);
         }
     }
 
     menu.addSeparator();
+    if (!availableMidiInputs.isEmpty())
+        menu.addItem(3, "Collega tutti i dispositivi MIDI", true, false);
     menu.addItem(2, "Aggiorna lista MIDI", true, false);
-    if (midiConnState == MidiConnState::Connected || midiConnState == MidiConnState::Connecting)
-        menu.addItem(1, "Disconnetti tastiera", true, false);
+    if (midiRouter.getConnectedCount() > 0)
+        menu.addItem(1, "Disconnetti tutti", true, false);
 
     auto targetArea = getScreenBounds().getTopLeft() + screenRect.toNearestInt().getBottomLeft();
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(
-        juce::Rectangle<int>(targetArea.x, targetArea.y, juce::jmax(180, static_cast<int>(screenRect.getWidth())), 1)),
+        juce::Rectangle<int>(targetArea.x, targetArea.y, juce::jmax(220, static_cast<int>(screenRect.getWidth())), 1)),
         [this](int result)
         {
             if (result == 1)
@@ -1979,16 +2003,46 @@ void MainComponent::showMidiDeviceDropdown(const juce::Rectangle<float>& screenR
                 refreshMidiInputDevices();
                 repaint();
             }
+            else if (result == 3)
+            {
+                midiRouter.autoConnectAllAvailable();
+                syncMidiStatusSummary();
+                repaint();
+            }
             else if (result >= 100)
             {
                 const int idx = result - 100;
                 if (idx >= 0 && idx < availableMidiInputs.size())
                 {
                     const auto& dev = availableMidiInputs.getReference(idx);
-                    connectMidiInputDevice(dev.identifier, dev.name);
+                    midiRouter.toggleDevice(dev.identifier, dev.name);
+                    syncMidiStatusSummary();
+                    repaint();
                 }
             }
         });
+}
+
+void MainComponent::routeIncomingMidi(MidiDeviceRole role, const juce::MidiMessage& message)
+{
+    if (activeTab == ActiveTab::Timeline && !audioEngine.getGlobalTransport().isRecording())
+        return;
+
+    if (role == MidiDeviceRole::PiezoDrum)
+    {
+        if (message.isNoteOn())
+        {
+            const int padIdx = MidiDeviceRouter::mapPiezoNoteToPad(message.getNoteNumber());
+            const float vel = juce::jlimit(0.05f, 1.0f, message.getFloatVelocity());
+            audioEngine.triggerFromSource("hw-drum", padIdx, vel);
+            lastTriggerSourceCode.store(1, std::memory_order_relaxed);
+            triggerPulseAlpha.store(1.0f, std::memory_order_relaxed);
+            piezoPadPendingVisual[padIdx].store(true, std::memory_order_relaxed);
+        }
+        return;
+    }
+
+    handleIncomingMidiMessage(nullptr, message);
 }
 
 void MainComponent::applyCt200ToneToNode(const juce::String& nodeId, int newToneNumber, bool syncDefaultKnobs, bool recordUndo)

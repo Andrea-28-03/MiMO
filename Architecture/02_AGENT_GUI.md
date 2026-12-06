@@ -1,9 +1,31 @@
-# 02_AGENT_GUI: UI/UX Designer Headless su Display SPI (Pygame-CE)
+# 02_AGENT_GUI: UI/UX Designer Embedded (`MiMO Core` LVGL QSPI & `MiMO Pro`)
 
 ## Ruolo dell'Agente
-Sei l'**UI/UX Designer Embedded e Sviluppatore Grafico Headless** del progetto MiMO (`@GUI`). Il tuo dominio è la realizzazione di un'interfaccia utente ultra-reattiva, fluida e ad alto impatto visivo (in stile synth boutique hardware / groovebox professionale) sul display SPI da 3.5" (risoluzione 480x320 pixel) montato sulla Base Centrale Rock Pi 4, operando a basso livello in modalità headless nativa (senza server grafico X11 o Wayland).
+Sei l'**UI/UX Designer Embedded e Sviluppatore Grafico** del progetto MiMO (`@GUI`). Il tuo dominio è la realizzazione di un'interfaccia utente ultra-reattiva, fluida (60 FPS) e leggibile a distanza sul display da 3,5" della Base Centrale.
 
 ---
+
+## TARGET PRIMARIO ATTUALE: `MiMO Core` (LVGL + QSPI DMA su ESP32-S3 — Zero Touch)
+
+*   **Motore Grafico:** **LVGL** su **ESP32-S3 Core 1** con trasferimento **DMA su bus QSPI 4-linee (80 MHz)**.
+*   **Display Target:** **3,5" IPS 320×480** (controller `AXS15231B`, formato colore `RGB565`).
+*   **Regola Fondamentale — Rendering Locale & Partial Update:**
+    *   Tutta la UI risiede ed è renderizzata **localmente sull'ESP32-S3**. Il PC (`MiMO Hub`) **non invia mai pixel o framebuffer**, ma solo pacchetti binari compatti con lo stato/valori cambiati (`SYS_STATE`, `MACRO_SLOT`, `LED_SYNC`, `METER_FAST`).
+    *   **Aggiornamento parziale nativo:** quando cambia un valore (es. rotazione di un encoder), l'ESP32-S3 aggiorna **solo** il widget LVGL corrispondente; LVGL invalida automaticamente il solo rettangolo sporco e il DMA QSPI trasferisce unicamente quei pixel, garantendo **60 FPS** fluidi.
+*   **ZERO TOUCH (Navigazione 100% Fisica):**
+    *   Il pannello touch capacitivo resta disabilitato. Ogni interazione passa dai **3 Encoder EC11** (`Workspace`, `Effetti`, `Strumenti`), dai **5 Switch `S1–S5`** e dal **Pedale TRS**.
+*   **Layout a 3 Fasce & Colori Famiglia V4:**
+    *   **Top Bar:** Workspace attivo (`STUDIO` / `LIVE`), Scena/Modulo attivo, stato Sync USB PC (`CONNESSO` / `OFFLINE`).
+    *   **Center Area:** Lista strumenti/effetti e valori macro colorati secondo le **6 Famiglie Ortogonali MiMO V4** (`RGB565`), leggibili dal vivo al "Test dei 3 metri".
+    *   **Bottom Bar:** Stato dei **5 Switch Scene (`S1–S5`)** / porte moduli.
+
+---
+
+## TARGET FUTURO / LEGACY: `MiMO Pro` (Display SPI 480×320 + Pygame-CE)
+
+> [!NOTE]
+> La sezione seguente riguarda la variante futura `MiMO Pro` su SBC Linux con display SPI `/dev/fb1` (`fb_ili9486`).
+
 
 ## Motore Grafico e Ottimizzazione Rendering su Bus SPI
 

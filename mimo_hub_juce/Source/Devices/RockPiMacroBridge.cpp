@@ -1,4 +1,5 @@
 #include "RockPiMacroBridge.h"
+#include "Esp32SerialTransport.h"
 #include "../GUI/MainComponent.h"
 #include "../Data/MimoModSchema.h"
 #include "../GUI/MiMOLookAndFeel.h"
@@ -37,7 +38,7 @@ std::vector<RockPiMacroSlot> RockPiMacroBridge::collectUnifiedMacros(const std::
         slots.push_back(std::move(s));
     };
 
-    // Pass 1: .mimomod explicit rockpiMacros (highest priority)
+    // Pass 1: .mimomod explicit console_macros / rockpi_macros (highest priority)
     for (const auto& n : nodes)
     {
         if (n.mimoModId.isEmpty())
@@ -186,6 +187,233 @@ bool RockPiMacroBridge::applyHardwareEncoderDelta(MainComponent& comp, int slotI
         }
     }
     return false;
+}
+
+// =============================================================================
+// HardwareConsoleController (MiMO Core — ESP32-S3 Zero Touch)
+// =============================================================================
+
+HardwareConsoleController::HardwareConsoleController(std::unique_ptr<IConsoleTransport> customTransport)
+    : transport(customTransport != nullptr ? std::move(customTransport)
+                                           : std::make_unique<Esp32SerialTransport>())
+{
+}
+
+HardwareConsoleController::~HardwareConsoleController()
+{
+    stop();
+}
+
+void HardwareConsoleController::start()
+{
+    if (transport != nullptr)
+        transport->start();
+}
+
+void HardwareConsoleController::stop()
+{
+    if (transport != nullptr)
+        transport->stop();
+}
+
+bool HardwareConsoleController::isConnected() const
+{
+    return transport != nullptr && transport->isConnected();
+}
+
+juce::String HardwareConsoleController::getStatusText() const
+{
+    return transport != nullptr ? transport->getStatusText() : "MiMO Core: non inizializzato";
+}
+
+void HardwareConsoleController::processInboundAndSyncDisplay(MainComponent& comp, double nowSec)
+{
+    if (transport == nullptr)
+        return;
+
+    ConsoleInboundEvent ev {};
+    while (transport->popInboundEvent(ev))
+        handleInboundEvent(comp, ev);
+
+    if (transport->isConnected())
+        syncDisplayDiffs(comp, nowSec);
+    else
+        hasSentInitialSnapshot = false;
+}
+
+void HardwareConsoleController::handleInboundEvent(MainComponent& comp, const ConsoleInboundEvent& ev)
+{
+    switch (ev.type)
+    {
+        case WireMsgType::Hello:
+            hasSentInitialSnapshot = false;
+            break;
+
+        case WireMsgType::BtnEvent:
+        {
+            const auto action = static_cast<ConsoleBtnAction>(ev.flagsOrAction);
+            if (ev.id < 5)
+            {
+                // 5 Switch meccanici S1..S5
+                if (action == ConsoleBtnAction::ShortClick || action == ConsoleBtnAction::Down)
+                {
+                    if (comp.activeTab == ActiveTab::Live)
+                    {
+                        comp.triggerSceneSlot(static_cast<int>(ev.id), true);
+                    }
+                    else
+                    {
+                        activeStudioSlot = ev.id;
+                        comp.activeSceneSlot = static_cast<int>(ev.id);
+                    }
+                    comp.repaint();
+                }
+            }
+            else if (ev.id == 5)
+            {
+                // Encoder 1 (Workspace) SW: sblocco rotazione o toggle diretto STUDIO <-> LIVE su doppio click
+                if (action == ConsoleBtnAction::ShortClick)
+                    workspaceUnlocked = !workspaceUnlocked;
+                else if (action == ConsoleBtnAction::DoubleClick)
+                {
+                    comp.activeTab = (comp.activeTab == ActiveTab::Live) ? ActiveTab::Studio : ActiveTab::Live;
+                    workspaceUnlocked = false;
+                    comp.repaint();
+                }
+            }
+            break;
+        }
+
+        case WireMsgType::EncDelta:
+        {
+            if (ev.delta == 0)
+                break;
+
+            const bool pressed = (ev.flagsOrAction & 0x01) != 0;
+            const float step = pressed ? 0.045f : 0.018f;
+            const float deltaNorm = static_cast<float>(ev.delta) * step;
+
+            if (ev.id == static_cast<uint8_t>(ConsoleEncoderId::Workspace))
+            {
+                if (workspaceUnlocked)
+                {
+                    comp.activeTab = (ev.delta > 0) ? ActiveTab::Live : ActiveTab::Studio;
+                    workspaceUnlocked = false;
+                    comp.repaint();
+                }
+            }
+            else if (ev.id == static_cast<uint8_t>(ConsoleEncoderId::Effects))
+            {
+                RockPiMacroBridge::applyHardwareEncoderDelta(comp, 1, deltaNorm);
+            }
+            else if (ev.id == static_cast<uint8_t>(ConsoleEncoderId::Instruments))
+            {
+                RockPiMacroBridge::applyHardwareEncoderDelta(comp, 0, deltaNorm);
+            }
+            break;
+        }
+
+        case WireMsgType::PedalVal:
+        {
+            const float norm = juce::jlimit(0.0f, 1.0f, static_cast<float>(ev.rawU16) / 4095.0f);
+            if (comp.activeTab == ActiveTab::Live)
+            {
+                if (pedalArmed && norm >= 0.65f)
+                {
+                    pedalArmed = false;
+                    const int nextSlot = (comp.activeSceneSlot + 1) % 5;
+                    comp.triggerSceneSlot(nextSlot, true);
+                    comp.repaint();
+                }
+                else if (!pedalArmed && norm <= 0.35f)
+                {
+                    pedalArmed = true;
+                }
+            }
+            break;
+        }
+
+        case WireMsgType::ExtI2c:
+        case WireMsgType::Heartbeat:
+        default:
+            break;
+    }
+}
+
+void HardwareConsoleController::syncDisplayDiffs(MainComponent& comp, double nowSec)
+{
+    const auto trSnap = comp.audioEngine.getGlobalTransport().getSnapshot();
+
+    ConsoleSystemState curSys {};
+    curSys.mode = (comp.activeTab == ActiveTab::Live) ? 1 : 0;
+    curSys.sceneIdx = static_cast<uint8_t>(juce::jlimit(0, 4, comp.activeSceneSlot));
+    curSys.activeSlot = activeStudioSlot;
+    curSys.bpmX10 = static_cast<uint16_t>(juce::jlimit(200, 3000, juce::roundToInt(trSnap.bpm * 10.0)));
+    curSys.looperFlags = static_cast<uint8_t>((trSnap.playing ? 0x01 : 0x00) |
+                                              (trSnap.recording ? 0x02 : 0x00) |
+                                              0x04); // PC connected
+    if (comp.sceneSlots[curSys.sceneIdx].isValid && comp.sceneSlots[curSys.sceneIdx].title.isNotEmpty())
+        curSys.sceneName = comp.sceneSlots[curSys.sceneIdx].title;
+    else
+        curSys.sceneName = (curSys.mode == 1) ? ("Scena " + juce::String(curSys.sceneIdx + 1)) : "Studio";
+
+    if (!hasSentInitialSnapshot || curSys != lastSysState)
+    {
+        transport->sendSystemState(curSys);
+        lastSysState = curSys;
+    }
+
+    const bool allowContinuous = !hasSentInitialSnapshot || ((nowSec - lastContinuousSyncSec) >= (1.0 / 30.0));
+    if (allowContinuous)
+    {
+        const auto macros = RockPiMacroBridge::collectUnifiedMacros(comp.nodes);
+        for (size_t i = 0; i < 3; ++i)
+        {
+            ConsoleMacroSlot curSlot {};
+            curSlot.slot = static_cast<uint8_t>(i);
+            if (i < macros.size())
+            {
+                const auto& m = macros[i];
+                curSlot.normVal = static_cast<uint16_t>(juce::jlimit(0, 65535, juce::roundToInt(m.normalizedValue * 65535.0f)));
+                curSlot.rgb565 = colourToRgb565(m.colour);
+                curSlot.flags = 0x01;
+                curSlot.label = m.label;
+                curSlot.valText = m.formattedValue;
+            }
+            else
+            {
+                curSlot.rgb565 = colourToRgb565(MiMOLookAndFeel::inkMuted);
+                curSlot.flags = 0x00;
+                curSlot.label = "--";
+                curSlot.valText = "";
+            }
+
+            if (!hasSentInitialSnapshot || curSlot != lastMacroSlots[i])
+            {
+                transport->sendMacroSlot(curSlot);
+                lastMacroSlots[i] = curSlot;
+            }
+        }
+        lastContinuousSyncSec = nowSec;
+    }
+
+    ConsoleLedState curLed {};
+    curLed.ledMask = static_cast<uint8_t>((trSnap.recording ? 0x01 : 0x00) | 0x02);
+    curLed.blinkMask = trSnap.playing ? 0x02 : 0x00;
+    curLed.beatPhase = static_cast<uint8_t>(juce::jmax(0, trSnap.currentBeat - 1) & 0xFF);
+    if (!hasSentInitialSnapshot || curLed != lastLedState)
+    {
+        transport->sendLedSync(curLed);
+        lastLedState = curLed;
+    }
+
+    if ((nowSec - lastHeartbeatSec) >= 1.0)
+    {
+        transport->sendHeartbeat(static_cast<uint32_t>(juce::Time::getMillisecondCounter()));
+        lastHeartbeatSec = nowSec;
+    }
+
+    hasSentInitialSnapshot = true;
 }
 
 } // namespace mimo

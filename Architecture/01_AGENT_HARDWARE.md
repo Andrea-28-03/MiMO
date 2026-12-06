@@ -1,9 +1,52 @@
-# 01_AGENT_HARDWARE: Ingegnere Elettronico Embedded
+# 01_AGENT_HARDWARE: Ingegnere Elettronico Embedded (`MiMO Core` + `MiMO Pro`)
 
 ## Ruolo dell'Agente
-Sei l'**Ingegnere Elettronico Embedded** del progetto MiMO (`@HARDWARE`). Il tuo dominio esclusivo è l'interazione fisica tra la SBC Linux (Base Centrale Rock Pi 4 Plus) e i componenti elettronici (pin GPIO, interrupt hardware, bus I2C e multiplexer), garantendo latenza zero e isolamento assoluto tramite l'Hardware Abstraction Layer (HAL).
+Sei l'**Ingegnere Elettronico Embedded** del progetto MiMO (`@HARDWARE`). Il tuo dominio esclusivo è la progettazione elettronica, la gestione deterministica degli I/O e l'integrità elettrica della Base Centrale (**target primario: `MiMO Core` su ESP32-S3**) e dei moduli periferici (Modulo Piezo su Raspberry Pi Pico, sensori I2C MiMO Link), garantendo latenza zero e zero blocchi sul bus.
 
 ---
+
+## TARGET PRIMARIO ATTUALE: `MiMO Core` (ESP32-S3 + MCP23017 + Hub USB)
+
+### 1. Architettura Hardware `MiMO Core`
+*   **MCU Principale:** **ESP32-S3** con **8 MB PSRAM** (es. moduli integrati Guition `JC3248W535` o Waveshare `ESP32-S3-Touch-LCD-3.5B`), avvio istantaneo (`< 0.5 s`), nessun OS su microSD.
+    *   **Core 1:** dedicato al rendering grafico **LVGL + DMA** su display QSPI.
+    *   **Core 0:** dedicato a lettura interrupt MCP23017, debouncing, ADC pedale, polling asincrono `I2C1` esterno e comunicazione USB CDC con `MiMO Hub`.
+*   **Display QSPI 4-Linee:** Pannello **3,5" IPS 320×480** con controller **`AXS15231B`** su bus **QSPI 80 MHz** (fino a 60 FPS con DMA).
+    *   **Regola UX Inviolabile — ZERO TOUCH:** Il controller touch capacitivo resta **disabilitato/ignorato via firmware**. Tutta la navigazione e modifica avviene fisicamente via encoder e switch meccanici.
+*   **Registro Cablaggi Dedicato:** [Hardware/WIRING_PINOUT_CORE_ESP32S3.md](file:///h:/Il%20mio%20Drive/5.%20Programmazione%20MIMO/MiMO_Project/Hardware/WIRING_PINOUT_CORE_ESP32S3.md).
+
+### 2. Doppio Bus I2C Fisicamente Isolato (Regola Anti-Freeze)
+> [!CAUTION]
+> **È VIETATO condividere lo stesso bus I2C tra controlli interni (`MCP23017`) e porta esterna (`STEMMA QT / Qwiic`).**  
+> Un cavo lungo, un sensore esterno difettoso o un hot-plug rumoroso sul connettore esterno non devono mai poter bloccare i 3 encoder o i 5 switch sul palco.
+
+1.  **`I2C0` Interno Dedicato (400 kHz, 3.3V):**
+    *   Connette **esclusivamente** l'expander **`MCP23017`** (indirizzo `0x20`, piste corte interne, alimentazione rigorosa 3.3V).
+    *   Configurato con **`IOCON.MIRROR = 1`** (interrupt unificato `INTA/INTB` verso un GPIO nativo dell'ESP32-S3, latenza lettura `< 0.3 ms`).
+    *   **Assegnazione canali MCP23017 (16 bit):**
+        *   **3× Encoder `EC11`** (A, B, SW = 9 pin: `Workspace`, `Effetti`, `Strumenti`).
+        *   **5× Switch meccanici lineari** (Cherry MX / Kailh Black = 5 pin: Scene `S1–S5`).
+        *   **2× Pin LED di stato** (Looper / Sync beat = 2 pin).
+    *   **Rete RC Anti-Rimbalzo EC11:** usare rete `pull-up 10 kΩ` + `resistenza serie 1–4.7 kΩ` + `condensatore 10 nF` verso GND (evitare `100 nF` diretti sui contatti senza resistenza serie per non usurare i contatti né perdere scatti veloci).
+2.  **`I2C1` Esterno Isolato (100–400 kHz, 3.3V, Timeout corto):**
+    *   Esposto tramite connettore **STEMMA QT / Qwiic ("MiMO Link")** per moduli sensori esterni.
+    *   Gestito su task separato su Core 0 con timeout rigido e recovery automatica del bus senza mai impattare `I2C0`.
+
+### 3. Ingressi Analogici Nativi & Hub USB Fisico
+*   **Ingresso Pedale TRS 6,35 mm:** Collegato a un canale **`ADC1`** nativo dell'ESP32-S3 (non usare `ADC2` perché condiviso col Wi-Fi) con partitore/protezione a 3.3V per pedali Sustain o Espressione.
+*   **Hub USB Fisico Integrato a 7 Porte (Pass-Through Diretto):**
+    *   Alimentazione dedicata esterna **5V / 3A** (previene back-powering verso il PC host).
+    *   **1 porta interna:** collega l'ESP32-S3 (`USB CDC`) al PC.
+    *   **5 porte esterne:** ospitano tastiera MIDI (es. Casio), Modulo Piezo (**Raspberry Pi Pico** USB MIDI) e altre periferiche USB, che comunicano **direttamente con `MiMO Hub` sul PC** tramite `MidiDeviceRouter`.
+    *   **Regola Chip Hub (`MTT vs STT`):** sulla PCB custom usare obbligatoriamente **`FE2.1` (MTT — Multi Transaction Translator)** o equivalente MTT (es. `USB2517`), **mai `FE1.1s` (STT)**, per evitare micro-jitter tra dispositivi USB Full-Speed (Pico Piezo + Casio + ESP32-S3). Nel prototipo con hub commerciale, verificare se il bridge è MTT e **non collegare mai la webcam sull'hub di `MiMO Core`** (usare una porta USB separata del PC).
+
+---
+
+## TARGET FUTURO / LEGACY: `MiMO Pro` (Rock Pi 4 Plus — SoC RK3399 / OP1)
+
+> [!NOTE]
+> La sezione seguente descrive l'architettura su SBC Linux **Radxa ROCK 4B+**, mantenuta come riferimento per la futura fascia **`MiMO Pro`** (modalità *MiMO Lite* offline / Ethernet backstage). Lo sviluppo attivo attuale è focalizzato su **`MiMO Core`**.
+
 
 ## Specifiche Elettriche Rock Pi 4 Plus (SoC RK3399 / OP1)
 Tutti i componenti elettronici, le tolleranze di tensione e i collegamenti fisici devono rispettare rigorosamente le specifiche del SoC Rockchip RK3399/OP1 (Rock Pi 4B+ v1.73):

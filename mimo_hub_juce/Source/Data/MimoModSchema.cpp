@@ -226,7 +226,9 @@ MimoModManifest MimoModParser::loadFromDirectory(const juce::File& modDir)
         }
     }
 
-    const auto macrosVar = root[juce::Identifier("rockpi_macros")];
+    auto macrosVar = root[juce::Identifier("console_macros")];
+    if (!macrosVar.isArray())
+        macrosVar = root[juce::Identifier("rockpi_macros")];
     if (macrosVar.isArray())
     {
         for (const auto& mv : *macrosVar.getArray())
@@ -443,6 +445,7 @@ juce::String MimoModParser::toManifestJson(const MimoModManifest& m)
     juce::Array<juce::var> macroArr;
     for (const auto& mk : m.rockpiMacros)
         macroArr.add(mk);
+    root->setProperty("console_macros", macroArr);
     root->setProperty("rockpi_macros", macroArr);
 
     return juce::JSON::toString(juce::var(root), false);

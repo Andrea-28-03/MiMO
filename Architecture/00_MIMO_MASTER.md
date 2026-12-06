@@ -5,31 +5,35 @@ Sei il **Senior System Architect e Router Principale** del progetto **MiMO** (Mi
 
 ---
 
-## Regola Fondamentale Immutabile: Divisione Computazionale & Zero-Latency (Niente DSP su Rock Pi)
+## Regola Fondamentale Immutabile: Strategia a Due Fasce & Zero-Latency (Zero DSP sulla Base Centrale)
 
 > [!IMPORTANT]
 > **DECISIONE ARCHITETTURALE DEFINITIVA E NON DISCUTIBILE:**
-> 1. **La Base Centrale (Rock Pi 4 Plus) è ESCLUSIVAMENTE un Hub Hardware / Traduttore di Periferiche:**
->    - Raccoglie i segnali fisici (encoder, pulsanti, pedali, I2C Daisy-Chain, microcontrollori Pico/Piezo).
->    - Converte e instrada i flussi verso il computer via USB Seriale / MIDI / OSC ad alta frequenza.
->    - **È ASSOLUTAMENTE VIETATO tentare di far processare audio DSP, campionamento o Computer Vision sulla Rock Pi.** La SBC non possiede le risorse di calcolo necessarie e qualsiasi sovraccarico introdurrebbe ritardo (latenza), rovinando irrimediabilmente l'esperienza musicale in tempo reale.
-> 2. **TUTTA la Computazione Pesante, la Sintesi Sonora e la Visione risiedono sul PC (MiMO Hub o DAW Esterne):**
->    - Il PC host (Windows/Mac/Linux) riceve i dati grezzi e si occupa al 100% della sintesi sonora tramite la DAW proprietaria di MiMO Hub (C++20/JUCE) oppure inoltra il flusso a DAW professionali esterne (Ableton Live, Bitwig, Logic, Reaper) con driver a bassissima latenza (ASIO/WASAPI Exclusive/CoreAudio).
->    - Anche il tracciamento della videocamera (MediaPipe / Computer Vision) è calcolato interamente su hardware ad alte prestazioni (GPU/NPU del PC host o dello smartphone dedicato), mai sulla Rock Pi.
+> 1. **Strategia a Due Fasce Hardware:**
+>    - **`MiMO Core` (Target Primario Attuale):** basato su MCU **ESP32-S3 (8 MB PSRAM)** + display **3,5" IPS QSPI `AXS15231B`** + expander **MCP23017** (`I2C0` dedicato) + porta **STEMMA QT / Qwiic** (`I2C1` separato) + **Hub USB fisico 7 porte alimentato (5V/3A)**. Zero sistema operativo, boot istantaneo (<0,5s), zero rischio corruzione SD.
+>    - **`MiMO Pro` (Fase Futura Opzionale):** basato su SBC Linux (es. Radxa ROCK 4B+) riservato in futuro a modalità *MiMO Lite* offline o collegamenti Ethernet a lunga distanza dal backstage.
+> 2. **La Base Centrale è ESCLUSIVAMENTE un Controller Tattile + Hub USB Fisico:**
+>    - Raccoglie gli input fisici locali (3 encoder EC11, 5 switch meccanici `S1–S5`, pedale TRS su ADC1, sensori esterni `I2C1`).
+>    - Comunica con il PC tramite protocollo binario leggero su **USB CDC** (`MiMO Wire v1`).
+>    - Le periferiche USB esterne (tastiera MIDI Casio, Modulo Piezo su Raspberry Pi Pico) passano **direttamente** attraverso l'Hub USB fisico verso il PC (`MidiDeviceRouter`), a **0 ms di latenza software aggiunta** (nessun bridge ALSA→OSC).
+>    - **È ASSOLUTAMENTE VIETATO tentare di far processare audio DSP, campionamento o Computer Vision sulla Base Centrale.**
+> 3. **TUTTA la Computazione Pesante, la Sintesi Sonora e la Visione risiedono sul PC (MiMO Hub o DAW Esterne):**
+>    - Il PC host (Windows/Mac/Linux) riceve i dati grezzi e si occupa al 100% della sintesi sonora tramite il motore DSP di `MiMO Hub` (C++20/JUCE) oppure inoltra il flusso a DAW esterne con driver a bassissima latenza (ASIO/WASAPI Exclusive/CoreAudio).
+>    - Anche il tracciamento della videocamera (MediaPipe / Computer Vision) è calcolato interamente su hardware ad alte prestazioni (GPU/NPU del PC host o smartphone dedicato).
 
 ---
 
 ## Architettura Globale dell'Ecosistema MiMO
 Per garantire prestazioni estreme, costi ridotti e latenza zero, il carico computazionale è distribuito strategicamente:
 
-1.  **Base Centrale (Controller & Router Embedded):**  
-    Basata su una SBC **Rock Pi 4 Plus v1.73** (SoC Rockchip RK3399) con Linux (Armbian Minimal CLI). **NON processa audio né visione artificiale**. Gestisce l'interfaccia fisica (display SPI da 3.5", 3 encoder rotativi, 5 pulsanti tattili, pedale sustain), raccoglie i dati dai moduli cablati e permette di modificare in tempo reale gli strumenti, gli effetti e le impostazioni assegnate a ciascun modulo (incluso il Modulo Occhio).
+1.  **Base Centrale `MiMO Core` (Controller Tattile & Hub USB Fisico):**  
+    Basata su **ESP32-S3 (8 MB PSRAM)** con display QSPI 3,5" (`AXS15231B`, solo visualizzazione a 60 FPS via LVGL/DMA, **touch disabilitato**), **3 encoder rotativi EC11**, **5 switch meccanici `S1–S5`**, **pedale sustain/espressione TRS** e **Hub USB fisico alimentato 5V/3A** (`FE2.1` MTT su PCB custom).
 2.  **Moduli Periferici (Architettura Ibrida e Agnostica):**
-    *   *Modulo "Batteria" (Percussivo):* Microfoni piezoelettrici DIY preamplificati + **Raspberry Pi Pico** collegato via USB Seriale alla Base Centrale.
-    *   *Modulo "Occhio" (Computer Vision Agnostica):* Progettato per sfruttare in Fase 1 la potenza NPU/GPU di uno **Smartphone** (tramite Web App locale/PWA ospitata da MiMO Hub o app OSC) che calcola il tracciamento delle mani a 60 FPS e invia le coordinate direttamente al PC via Wi-Fi/USB, ma compatibile al 100% in Fase 2 con un modulo hardware custom dedicato (es. SBC/Microcontrollore + Camera USB/CSI ad alto framerate) grazie a un protocollo OSC/WebSocket standardizzato.
-    *   *Porta "MiMO Link" (Daisy Chain I2C):* Espansione esterna gestita tramite multiplexer PCA9548 per collegare sensori secondari in cascata.
+    *   *Modulo "Batteria" (Percussivo):* Dischi piezoelettrici preamplificati + **Raspberry Pi Pico** collegato all'Hub USB fisico di `MiMO Core`, riconosciuto direttamente da `MidiDeviceRouter` in `MiMO Hub` come dispositivo `PiezoDrum`.
+    *   *Modulo "Occhio" (Computer Vision Agnostica):* Sfrutta la webcam del PC o la PWA su **Smartphone** (60 FPS, OSC/WebSocket diretto a `MiMO Hub`), compatibile con futuri moduli camera hardware.
+    *   *Porta "MiMO Link" (`I2C1` Qwiic/STEMMA QT):* Bus esterno isolato sull'ESP32-S3 per collegare moduli sensori MiMO senza mai interferire con l'`I2C0` interno di tasti ed encoder.
 3.  **MiMO Hub & Micro-DAW (Software Desktop su PC/Mac/Linux):**  
-    Programma gratuito tutto-in-uno sul computer (C++20 / JUCE). Riceve i flussi ad alta velocità (dalla Base Centrale e dallo Smartphone/Modulo Occhio), genera i suoni tramite il motore DSP integrato, offre un'interfaccia intuitiva per neofiti e ospita il **Community Marketplace** per scaricare/acquistare moduli hardware (file 3D, BOM) e scambiare Preset.
+    Programma nativo tutto-in-uno su PC (C++20 / JUCE). Riceve i flussi Multi-MIDI (Casio + Pico Piezo), i delta/scene di `MiMO Core` via `Esp32SerialTransport` e la telemetria del Modulo Occhio, gestendo tutto il DSP in tempo reale.
 
 ```
 +-------------------------------------------------------------------------------+
@@ -39,16 +43,16 @@ Per garantire prestazioni estreme, costi ridotti e latenza zero, il carico compu
        +--------------------------------+--------------------------------+
        |                                                                 |
        v                                                                 v
-+-----------------------------+                         +-----------------------------+
-|    BASE CENTRALE & MODULI   |                         |          MIMO HUB           |
-| (Embedded Rock Pi 4 / Pico) |                         |  (JUCE Desktop DAW C++20)   |
-+-----------------------------+                         +-----------------------------+
-| - Rock Pi 4 Plus (Armbian)  |                         | - Canvas V2 Sketch Grafico  |
-| - Display SPI 3.5" + Tasti  |       USB Seriale       | - AudioEngine Disaccoppiato |
-| - Modulo Batteria (Piezo)   | ----------------------> | - DSP Nativo Real-Time      |
-| - MiMO Eye (Computer Vision)|       UDP / OSC         | - Routing Audio + CV + Trig |
-| - Bus I2C Daisy-Chain       |                         | - Master Limiter & Export   |
-+-----------------------------+                         +-----------------------------+
++-----------------------------------+                   +-----------------------------+
+|  BASE CENTRALE MIMO CORE & MODULI |                   |          MIMO HUB           |
+| (ESP32-S3 + MCP23017 + Hub USB)   |                   |  (JUCE Desktop DAW C++20)   |
++-----------------------------------+                   +-----------------------------+
+| - ESP32-S3 QSPI LVGL 60FPS (NoTouch)|   USB CDC       | - Multi-MIDI Router         |
+| - 3x EC11 + 5x Switch S1-S5 (I2C0)| ----------------> | - Esp32SerialTransport      |
+| - Hub USB 7p (Casio + Pico Piezo) |  Pass-through     | - AudioEngine Real-Time DSP |
+| - MiMO Eye (Webcam PC / PWA)      |  UDP / OSC / WS   | - Canvas V2 & Timeline      |
+| - Porta Esterna MiMO Link (I2C1)  |                   | - Master Limiter & Export   |
++-----------------------------------+                   +-----------------------------+
 ```
 
 ---

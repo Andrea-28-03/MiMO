@@ -811,6 +811,12 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
 
     for (int p = 0; p < 5; ++p)
     {
+        if (comp.piezoPadPendingVisual[p].exchange(false, std::memory_order_relaxed))
+        {
+            comp.piezoTriggerFired[p] = true;
+            comp.piezoTriggerTicks[p] = 8;
+            needsRepaint = true;
+        }
         if (comp.piezoTriggerTicks[p] > 0)
         {
             --comp.piezoTriggerTicks[p];
@@ -995,9 +1001,11 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
         comp.markProjectDirty();
     }
 
-    // Auto-Save periodico ogni 30s (Fase V4.7.3)
+    // Auto-Save periodico ogni 30s (Fase V4.7.3) & Sync Console MiMO Core (ESP32-S3)
     {
         const double nowSec = juce::Time::getMillisecondCounterHiRes() * 0.001;
+        if (comp.consoleController != nullptr)
+            comp.consoleController->processInboundAndSyncDisplay(comp, nowSec);
         if (comp.projectDirty && (nowSec - comp.lastAutoSaveTimeSec) >= 30.0)
         {
             comp.lastAutoSaveTimeSec = nowSec;

@@ -2,6 +2,9 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "../GUI/CanvasGraph.h"
+#include "IConsoleTransport.h"
+#include <array>
+#include <memory>
 #include <vector>
 
 namespace mimo
@@ -31,7 +34,7 @@ struct MimoLiteCompatibilityReport
 };
 
 /**
- * Ponte Macro Unificato Rock Pi 3.5" (480x320 SPI + 8 Encoder) & Avviso Offline MiMO Lite (V4.6.4).
+ * Ponte Macro Unificato per la Base Centrale (MiMO Core ESP32-S3 & futuro MiMO Pro).
  */
 class RockPiMacroBridge
 {
@@ -46,6 +49,40 @@ public:
                                        int port = 9001);
 
     static bool applyHardwareEncoderDelta(MainComponent& comp, int slotIndex, float deltaNorm);
+};
+
+/**
+ * Controller Hardware Agnostico per MiMO Core (3 Encoder EC11 + 5 Switch S1-S5 + Pedale TRS).
+ * Comunica tramite IConsoleTransport (Esp32SerialTransport) inviando solo diff al display LVGL (no touch).
+ */
+class HardwareConsoleController
+{
+public:
+    explicit HardwareConsoleController(std::unique_ptr<IConsoleTransport> customTransport = nullptr);
+    ~HardwareConsoleController();
+
+    void start();
+    void stop();
+    bool isConnected() const;
+    juce::String getStatusText() const;
+
+    void processInboundAndSyncDisplay(MainComponent& comp, double nowSec);
+
+private:
+    void handleInboundEvent(MainComponent& comp, const ConsoleInboundEvent& ev);
+    void syncDisplayDiffs(MainComponent& comp, double nowSec);
+
+    std::unique_ptr<IConsoleTransport> transport;
+    bool workspaceUnlocked = false;
+    uint8_t activeStudioSlot = 0;
+    bool pedalArmed = true;
+
+    bool hasSentInitialSnapshot = false;
+    double lastContinuousSyncSec = 0.0;
+    double lastHeartbeatSec = 0.0;
+    ConsoleSystemState lastSysState {};
+    std::array<ConsoleMacroSlot, 3> lastMacroSlots {};
+    ConsoleLedState lastLedState {};
 };
 
 } // namespace mimo

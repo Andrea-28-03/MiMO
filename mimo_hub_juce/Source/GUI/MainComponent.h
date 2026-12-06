@@ -21,6 +21,8 @@
 #include "CanvasUndoManager.h"
 #include "../Devices/HardwareWorkers.h"
 #include "../Devices/HardwareManager.h"
+#include "../Devices/MidiDeviceRouter.h"
+#include "../Devices/RockPiMacroBridge.h"
 #include "../Networking/MiMOEyeServer.h"
 #include "../Audio/AudioEngine.h"
 #include "../Audio/PitchDetector.h"
@@ -63,6 +65,7 @@ public:
     friend class RhythmSeqModuleUi;
 friend class VocalSketchModuleUi;
     friend class RockPiMacroBridge;
+    friend class HardwareConsoleController;
     friend class PluginBridgeUi;
     friend class ScriptNodeUi;
     friend class SidebarComponent;
@@ -286,6 +289,7 @@ private:
     float piezoSensitivity[5] = { 0.70f, 0.70f, 0.70f, 0.70f, 0.70f };
     bool piezoTriggerFired[5] = { false, false, false, false, false };
     int piezoTriggerTicks[5] = { 0, 0, 0, 0, 0 };
+    std::atomic<bool> piezoPadPendingVisual[5] { false, false, false, false, false };
     void triggerPiezoPad(int padIndex, float velocity = 0.85f);
 
     // Motore Audio Modulare DSP
@@ -647,10 +651,11 @@ private:
     juce::String hoveredHwNodeId;
     juce::String hoveredAudioCableId;
 
-    // Stato Tastiera MIDI USB / DIN
+    // Stato Router Multi-MIDI USB / DIN (Casio + Pico Piezo simultanei)
     enum class MidiConnState { Disconnected, Connecting, Connected, Error };
     juce::Array<juce::MidiDeviceInfo> availableMidiInputs;
-    std::unique_ptr<juce::MidiInput> activeMidiInput;
+    MidiDeviceRouter midiRouter;
+    std::unique_ptr<HardwareConsoleController> consoleController;
     juce::String selectedMidiDeviceId;
     juce::String selectedMidiDeviceName;
     MidiConnState midiConnState = MidiConnState::Disconnected;
@@ -694,7 +699,9 @@ private:
     void refreshMidiInputDevices();
     void connectMidiInputDevice(const juce::String& deviceId, const juce::String& deviceName);
     void disconnectMidiInputDevice();
+    void syncMidiStatusSummary();
     void showMidiDeviceDropdown(const juce::Rectangle<float>& screenRect);
+    void routeIncomingMidi(MidiDeviceRole role, const juce::MidiMessage& message);
     void handleIncomingMidiMessage(juce::MidiInput* source, const juce::MidiMessage& message) override;
 
     // Inizializzazione, Layout, Hit-Testing e Rendering

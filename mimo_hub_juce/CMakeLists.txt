@@ -281,6 +281,12 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/MainComponent.cpp
     Source/Devices/HardwareWorkers.h
     Source/Devices/HardwareWorkers.cpp
+    Source/Devices/MidiDeviceRouter.h
+    Source/Devices/MidiDeviceRouter.cpp
+    Source/Devices/HardwareConsoleTypes.h
+    Source/Devices/IConsoleTransport.h
+    Source/Devices/Esp32SerialTransport.h
+    Source/Devices/Esp32SerialTransport.cpp
     Source/Devices/RockPiMacroBridge.h
     Source/Devices/RockPiMacroBridge.cpp
     Source/Devices/HardwareManager.h

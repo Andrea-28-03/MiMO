@@ -102,7 +102,7 @@ struct MimoModManifest
     std::vector<MimoPortSpec> inputs;
     std::vector<MimoPortSpec> outputs;
     std::vector<MimoParamSpec> parameters;
-    juce::StringArray rockpiMacros; // Max 8
+    juce::StringArray rockpiMacros; // Max 8 (console_macros / rockpi_macros)
     MimoModLayout layout;
     juce::File sourceDir;
     bool isValid = false;
