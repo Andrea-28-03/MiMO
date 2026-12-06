@@ -278,6 +278,9 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
                 if      (c.sourcePinId == "mod:g_dx_conf")     modVal = gs.gDxConf;
                 else if (c.sourcePinId == "mod:g_sx_conf")     modVal = gs.gSxConf;
                 else if (c.sourcePinId == "mod:g_hands_speed") modVal = gs.gHandsSpeed;
+                else if (c.sourcePinId == "mod:g_rub_energy")  modVal = gs.gRubEnergy;
+                else if (c.sourcePinId == "mod:g_air_knob_dx") modVal = gs.gAirKnobDx;
+                else if (c.sourcePinId == "mod:g_air_knob_sx") modVal = gs.gAirKnobSx;
                 else if (c.sourcePinId == "mod:gf_head_tilt")  modVal = gs.gfHeadTilt;
                 else if (c.sourcePinId == "mod:gf_head_yaw")   modVal = gs.gfHeadYaw;
                 else if (c.sourcePinId == "mod:gf_head_pitch") modVal = gs.gfHeadPitch;
@@ -286,6 +289,15 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
                 else if (c.sourcePinId == "mod:sc_hands_dist") modVal = gs.scHandsDist;
                 else if (c.sourcePinId == "mod:sc_people_dist") modVal = gs.scPeopleDist;
                 else if (c.sourcePinId == "mod:sc_people_count") modVal = gs.scPeopleCount;
+                else if (c.sourcePinId == "mod:cr_energy")     modVal = gs.crEnergy;
+                else if (c.sourcePinId == "mod:cr_density")    modVal = gs.crDensity;
+                else if (c.sourcePinId == "mod:cr_flow_x")     modVal = gs.crFlowX;
+                else if (c.sourcePinId == "mod:cr_flow_y")     modVal = gs.crFlowY;
+                else if (c.sourcePinId == "mod:cr_sync")       modVal = gs.crSync;
+                else if (c.sourcePinId == "mod:cr_z1")         modVal = gs.crZones[0];
+                else if (c.sourcePinId == "mod:cr_z2")         modVal = gs.crZones[1];
+                else if (c.sourcePinId == "mod:cr_z3")         modVal = gs.crZones[2];
+                else if (c.sourcePinId == "mod:cr_z4")         modVal = gs.crZones[3];
             }
         }
         else

@@ -828,7 +828,8 @@ void DesignWorkbenchLogic::syncStudioPreviewNode(MainComponent& comp)
     }
     else if (m.id == "integrated-webcam" || m.id == "integrated-cam" || m.id == "hw-eye" || m.id == "hw-brows"
              || m.id == "hw-eyes" || m.id == "hw-smile" || m.id == "hw-mustache" || m.id == "hw-body"
-             || m.id == "hw-gest-hands" || m.id == "hw-gest-face" || m.id == "hw-gest-body" || m.id == "hw-gest-social")
+             || m.id == "hw-gest-hands" || m.id == "hw-gest-face" || m.id == "hw-gest-body"
+             || m.id == "hw-gest-social" || m.id == "hw-crowd-space")
     {
         const juce::String targetId = (m.id == "integrated-webcam" || m.id == "integrated-cam") ? juce::String("hw-eye") : m.id;
         n = CanvasGraphEditor::createVisionModuleNode(targetId, { 0.0f, 0.0f });

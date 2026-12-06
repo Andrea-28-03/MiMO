@@ -424,7 +424,8 @@ void HardwareManager::syncVisionConfig(MainComponent& comp)
     const bool needHands = comp.isAnyHandModuleInCanvas();
     const bool needFace  = comp.isAnyFaceModuleInCanvas();
     const bool needBody  = comp.isAnyBodyModuleInCanvas();
-    comp.eyeServer->setVisionConfig(needHands, needFace, needBody, comp.cameraMirror, comp.eyeInvertSides, comp.eyePinchSensitivity);
+    const bool needCrowd = comp.isAnyCrowdModuleInCanvas();
+    comp.eyeServer->setVisionConfig(needHands, needFace, needBody, comp.cameraMirror, comp.eyeInvertSides, comp.eyePinchSensitivity, needCrowd);
     comp.eyeServer->setHandFilter(comp.eyeHandFilter);
     comp.eyeServer->setPinchTriggerEnabled(comp.eyeGesturePinchTrig);
 }

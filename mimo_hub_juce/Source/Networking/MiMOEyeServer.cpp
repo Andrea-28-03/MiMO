@@ -91,6 +91,22 @@ const std::array<GestureTriggerSpec, GestureTrackingState::kNumTriggers>& MiMOEy
         { "sc_shoulder_tap", "hw-gest-social", "trigger:sc_shoulder_tap", "Tocco Spalla",       4 },
         { "sc_head_pat",     "hw-gest-social", "trigger:sc_head_pat",     "Tocco Testa",        5 },
         { "sc_hug_close",    "hw-gest-social", "trigger:sc_hug_close",    "Abbraccio / Vicini", 6 },
+        // 52..54: Gesture Mani Intuitive V2 (hw-gest-hands)
+        { "g_dx_finger_snap", "hw-gest-hands", "trigger:g_dx_finger_snap", "Schiocco Dita DX",  27 },
+        { "g_sx_finger_snap", "hw-gest-hands", "trigger:g_sx_finger_snap", "Schiocco Dita SX",  28 },
+        { "g_hands_up_hold",  "hw-gest-hands", "trigger:g_hands_up_hold",  "Mani Alzate (Hold)",29 },
+        // 55..65: Crowd / Spazio & Pubblico (hw-crowd-space)
+        { "cr_surge",         "hw-crowd-space", "trigger:cr_surge",    "Surge / Salto Folla",  0 },
+        { "cr_wave_lr",       "hw-crowd-space", "trigger:cr_wave_lr",  "Onda Folla SX -> DX",  1 },
+        { "cr_wave_rl",       "hw-crowd-space", "trigger:cr_wave_rl",  "Onda Folla DX -> SX",  2 },
+        { "cr_z1_enter",      "hw-crowd-space", "trigger:cr_z1_enter", "Ingresso Zona 1",      3 },
+        { "cr_z2_enter",      "hw-crowd-space", "trigger:cr_z2_enter", "Ingresso Zona 2",      4 },
+        { "cr_z3_enter",      "hw-crowd-space", "trigger:cr_z3_enter", "Ingresso Zona 3",      5 },
+        { "cr_z4_enter",      "hw-crowd-space", "trigger:cr_z4_enter", "Ingresso Zona 4",      6 },
+        { "cr_z1_pulse",      "hw-crowd-space", "trigger:cr_z1_pulse", "Impulso Zona 1",       7 },
+        { "cr_z2_pulse",      "hw-crowd-space", "trigger:cr_z2_pulse", "Impulso Zona 2",       8 },
+        { "cr_z3_pulse",      "hw-crowd-space", "trigger:cr_z3_pulse", "Impulso Zona 3",       9 },
+        { "cr_z4_pulse",      "hw-crowd-space", "trigger:cr_z4_pulse", "Impulso Zona 4",      10 },
     }};
     return specs;
 }
@@ -230,6 +246,7 @@ private:
 
             juce::StringArray pyCmd;
             pyCmd.add(pyExe.getFullPathName());
+            pyCmd.add("-O");
             pyCmd.add(workerScript.getFullPathName());
             pyCmd.add(juce::String(localPort));
 
@@ -413,10 +430,28 @@ void MiMOEyeServer::writeSharedMemoryHeaderOnly()
     if (visionPoseEnabled.load())   flags |= 4u;
     if (visionMirror.load())        flags |= 8u;
     if (visionInvertSides.load())   flags |= 16u;
+    if (visionCrowdEnabled.load())  flags |= 64u;
     if (visionKinematicLead.load()) flags |= 256u;
     flags |= (static_cast<uint32_t>(visionBackendMode.load() & 3) << 9);
+    if (lightAutoMode.load())       flags |= 2048u;
+    if (crowdExhibitionMode.load()) flags |= 4096u;
+    if (crowdFreezeHold.load())     flags |= 8192u;
+    flags |= 16384u; // light/crowd pack config valid
     hdr[4] = flags;
     hdr[5] = static_cast<uint32_t>(juce::roundToInt(visionPinchSensitivity.load() * 1000.0f));
+
+    const uint32_t gU8   = static_cast<uint32_t>(juce::jlimit(40, 240, juce::roundToInt(lightGamma.load() * 100.0f)));
+    const uint32_t clU8  = static_cast<uint32_t>(juce::jlimit(0, 100, juce::roundToInt(lightClahe.load() * 100.0f)));
+    const uint32_t dnU8  = static_cast<uint32_t>(juce::jlimit(0, 100, juce::roundToInt(lightDenoise.load() * 100.0f)));
+    const uint32_t shU8  = static_cast<uint32_t>(juce::jlimit(0, 100, juce::roundToInt(lightSharpen.load() * 100.0f)));
+    hdr[6] = gU8 | (clU8 << 8) | (dnU8 << 16) | (shU8 << 24);
+
+    const uint32_t wbU8  = static_cast<uint32_t>(juce::jlimit(0, 100, juce::roundToInt(lightWbNeutralize.load() * 100.0f)));
+    const uint32_t csU8  = static_cast<uint32_t>(juce::jlimit(5, 100, juce::roundToInt(crowdSensitivity.load() * 100.0f)));
+    const uint32_t bgU8  = crowdBgCaptureSeq.load() & 0xFFu;
+    const uint32_t exU8  = crowdExcludeTopStrip.load() ? 1u : 0u;
+    hdr[7] = wbU8 | (csU8 << 8) | (bgU8 << 16) | (exU8 << 24);
+
     std::memcpy(shmPtr, hdr, sizeof(hdr));
 #endif
 }
@@ -568,10 +603,15 @@ GestureTrackingState MiMOEyeServer::getLatestGestureState()
         currentGestureState.gDxConf = 0.0f;
         currentGestureState.gSxConf = 0.0f;
         currentGestureState.gHandsSpeed = 0.0f;
+        currentGestureState.gRubEnergy = 0.0f;
         currentGestureState.gbEnergy = 0.0f;
         currentGestureState.scHandsDist = 0.0f;
         currentGestureState.scPeopleDist = 0.0f;
         currentGestureState.scPeopleCount = 0.0f;
+        currentGestureState.crEnergy = 0.0f;
+        currentGestureState.crDensity = 0.0f;
+        currentGestureState.crSync = 0.0f;
+        currentGestureState.crZones.fill(0.0f);
         currentGestureState.touchLinks.clear();
     }
     return currentGestureState;
@@ -613,14 +653,42 @@ std::vector<MiMOEyeServer::VisionTriggerEvent> MiMOEyeServer::consumeVisionTrigg
 }
 
 void MiMOEyeServer::setVisionConfig(bool enableHands, bool enableFace, bool enablePose,
-                                    bool mirror, bool invertSides, float pinchSensitivity)
+                                    bool mirror, bool invertSides, float pinchSensitivity,
+                                    bool enableCrowd)
 {
     visionHandsEnabled.store(enableHands);
     visionFaceEnabled.store(enableFace);
     visionPoseEnabled.store(enablePose);
+    visionCrowdEnabled.store(enableCrowd);
     visionMirror.store(mirror);
     visionInvertSides.store(invertSides);
     visionPinchSensitivity.store(juce::jlimit(0.65f, 1.60f, pinchSensitivity));
+    writeSharedMemoryHeaderOnly();
+}
+
+void MiMOEyeServer::setLightConfig(bool autoMode, float gamma, float clahe, float denoise, float sharpen, float wbNeutralize)
+{
+    lightAutoMode.store(autoMode);
+    lightGamma.store(juce::jlimit(0.40f, 2.40f, gamma));
+    lightClahe.store(juce::jlimit(0.0f, 1.0f, clahe));
+    lightDenoise.store(juce::jlimit(0.0f, 1.0f, denoise));
+    lightSharpen.store(juce::jlimit(0.0f, 1.0f, sharpen));
+    lightWbNeutralize.store(juce::jlimit(0.0f, 1.0f, wbNeutralize));
+    writeSharedMemoryHeaderOnly();
+}
+
+void MiMOEyeServer::setCrowdConfig(bool exhibitionMode, bool freezeHold, float sensitivity, bool excludeTopStrip)
+{
+    crowdExhibitionMode.store(exhibitionMode);
+    crowdFreezeHold.store(freezeHold);
+    crowdSensitivity.store(juce::jlimit(0.05f, 1.0f, sensitivity));
+    crowdExcludeTopStrip.store(excludeTopStrip);
+    writeSharedMemoryHeaderOnly();
+}
+
+void MiMOEyeServer::triggerCrowdCaptureBg()
+{
+    crowdBgCaptureSeq.fetch_add(1);
     writeSharedMemoryHeaderOnly();
 }
 
@@ -920,9 +988,11 @@ void MiMOEyeServer::handleHttpRequest(juce::StreamingSocket& client, const juce:
         configHeaders << "X-MiMO-Hands: " << (visionHandsEnabled.load() ? "1" : "0") << "\r\n"
                       << "X-MiMO-Face: " << (visionFaceEnabled.load() ? "1" : "0") << "\r\n"
                       << "X-MiMO-Pose: " << (visionPoseEnabled.load() ? "1" : "0") << "\r\n"
+                      << "X-MiMO-Crowd: " << (visionCrowdEnabled.load() ? "1" : "0") << "\r\n"
                       << "X-MiMO-Mirror: " << (visionMirror.load() ? "1" : "0") << "\r\n"
                       << "X-MiMO-InvertSides: " << (visionInvertSides.load() ? "1" : "0") << "\r\n"
                       << "X-MiMO-Lead: " << (visionKinematicLead.load() ? "1" : "0") << "\r\n"
+                      << "X-MiMO-LightAuto: " << (lightAutoMode.load() ? "1" : "0") << "\r\n"
                       << "X-MiMO-Backend: " << visionBackendMode.load() << "\r\n"
                       << "X-MiMO-PinchSens: " << juce::String(visionPinchSensitivity.load(), 2) << "\r\n";
 
@@ -1450,14 +1520,25 @@ void MiMOEyeServer::parseIncomingVisionJson(const juce::String& jsonText)
             }
         }
 
-        // 4. PARSING GESTURE CATEGORIZZATE (Mani DX/SX, Volto/Testa, Corpo, Social Multi-Persona)
+        // 4. PARSING GESTURE CATEGORIZZATE (Mani DX/SX, Volto/Testa, Corpo, Social, Crowd, Luce)
         currentGestureState.lastTimestamp = nowMs;
         currentGestureState.touchLinks.clear();
+        if (auto* lObj = obj->getProperty("light").getDynamicObject())
+        {
+            if (lObj->hasProperty("mean_y"))
+                currentGestureState.lightMeanY = static_cast<float>(lObj->getProperty("mean_y"));
+            if (lObj->hasProperty("status"))
+                currentGestureState.lightStatus = lObj->getProperty("status").toString();
+        }
         if (auto* gObj = obj->getProperty("gestures").getDynamicObject())
         {
             if (gObj->hasProperty("dx_conf"))         currentGestureState.gDxConf       = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("dx_conf")));
             if (gObj->hasProperty("sx_conf"))         currentGestureState.gSxConf       = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("sx_conf")));
             if (gObj->hasProperty("hands_speed"))     currentGestureState.gHandsSpeed   = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("hands_speed")));
+            if (gObj->hasProperty("clap_vel"))        currentGestureState.gClapVel      = juce::jlimit(0.1f, 1.0f, static_cast<float>(gObj->getProperty("clap_vel")));
+            if (gObj->hasProperty("rub_energy"))      currentGestureState.gRubEnergy    = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("rub_energy")));
+            if (gObj->hasProperty("air_knob_dx"))     currentGestureState.gAirKnobDx    = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("air_knob_dx")));
+            if (gObj->hasProperty("air_knob_sx"))     currentGestureState.gAirKnobSx    = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("air_knob_sx")));
             if (gObj->hasProperty("head_tilt"))       currentGestureState.gfHeadTilt    = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("head_tilt")));
             if (gObj->hasProperty("head_yaw"))        currentGestureState.gfHeadYaw     = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("head_yaw")));
             if (gObj->hasProperty("head_pitch"))      currentGestureState.gfHeadPitch   = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("head_pitch")));
@@ -1466,6 +1547,16 @@ void MiMOEyeServer::parseIncomingVisionJson(const juce::String& jsonText)
             if (gObj->hasProperty("sc_hands_dist"))   currentGestureState.scHandsDist   = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("sc_hands_dist")));
             if (gObj->hasProperty("sc_people_dist"))  currentGestureState.scPeopleDist  = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("sc_people_dist")));
             if (gObj->hasProperty("sc_people_count")) currentGestureState.scPeopleCount = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("sc_people_count")));
+            if (gObj->hasProperty("cr_energy"))       currentGestureState.crEnergy      = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("cr_energy")));
+            if (gObj->hasProperty("cr_density"))      currentGestureState.crDensity     = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("cr_density")));
+            if (gObj->hasProperty("cr_flow_x"))       currentGestureState.crFlowX       = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("cr_flow_x")));
+            if (gObj->hasProperty("cr_flow_y"))       currentGestureState.crFlowY       = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("cr_flow_y")));
+            if (gObj->hasProperty("cr_sync"))         currentGestureState.crSync        = juce::jlimit(0.0f, 1.0f, static_cast<float>(gObj->getProperty("cr_sync")));
+            if (const auto* czArr = gObj->getProperty("cr_zones").getArray())
+            {
+                for (int zi = 0; zi < 4 && zi < czArr->size(); ++zi)
+                    currentGestureState.crZones[static_cast<size_t>(zi)] = juce::jlimit(0.0f, 1.0f, static_cast<float>((*czArr)[zi]));
+            }
 
             if (const auto* tlArr = gObj->getProperty("touch_links").getArray())
             {
@@ -1497,7 +1588,8 @@ void MiMOEyeServer::parseIncomingVisionJson(const juce::String& jsonText)
                     if (active && !prevGestureTriggerState[gi])
                     {
                         currentGestureState.lastTriggerMs[gi] = nowMs;
-                        VisionTriggerEvent ev { specs[gi].sourceNodeId, specs[gi].pinId, specs[gi].subVoice, 0.88f };
+                        const float trigVel = (specs[gi].jsonKey == "g_clap") ? currentGestureState.gClapVel : 0.88f;
+                        VisionTriggerEvent ev { specs[gi].sourceNodeId, specs[gi].pinId, specs[gi].subVoice, trigVel };
                         pendingVisionEvents.push_back(ev);
                         newlyTriggeredVision.push_back(ev);
                     }

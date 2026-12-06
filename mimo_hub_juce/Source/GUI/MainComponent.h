@@ -207,7 +207,12 @@ private:
     void recordAutomationForNodeParam(const juce::String& nodeId, const juce::String& paramKey, float normVal,
                                       const juce::String& sourceLabel = {});
     void applyAutomationPlayback(double beatPos, bool& needsRepaint);
-    int settingsModalTab = 0; // 0: Ingressi & Audio Master, 1: Librerie & Plugin, 2: Studio & Aspetto
+    int settingsModalTab = 0; // 0: Audio & Motore, 1: Dispositivi & Cam, 2: Librerie & Plugin, 3: Aspetto & Design, 4: Aiuto & Sistema
+    bool returnToSettingsOnClose = false;
+    int uiTargetFps = 60;
+    bool settingsVolumeDragging = false;
+    bool settingsResetArmed = false;
+    juce::Point<float> settingsMousePos { -1.0f, -1.0f };
     bool qwertyKeyboardEnabled = false;
     int qwertyOctave = 3;
     bool sidebarAuditionEnabled = true;
@@ -315,6 +320,8 @@ private:
     float getAppMasterVolume() const noexcept { return appMasterVolume.load(); }
     void saveSettings();
     void loadSettings();
+    void setUiTargetFps(int fps);
+    void resetSettingsToDefaults();
     double synthSampleRate = 48000.0;
     float synthEnv = 0.0f;
     float synthPitchEnv = 0.0f;
@@ -356,6 +363,7 @@ private:
     bool isAnyHandModuleInCanvas() const;
     bool isAnyFaceModuleInCanvas() const;
     bool isAnyBodyModuleInCanvas() const;
+    bool isAnyCrowdModuleInCanvas() const;
     bool isHandEnabled(bool isSecondary) const;
     bool isHandTriggersEnabled(bool isSecondary) const;
     bool isGroupEnabled(const juce::String& groupId) const;

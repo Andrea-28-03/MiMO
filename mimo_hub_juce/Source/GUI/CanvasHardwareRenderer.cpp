@@ -143,9 +143,11 @@ void CanvasRenderer::paintHardwareNode(juce::Graphics& g, MainComponent& comp, c
         const auto innerCamBox = camBox.reduced(2.0f);
         const bool isHand = node.isHandVisionNode();
         const bool isBody = node.isBodyVisionNode();
+        const bool isCrowd = (node.id == "hw-crowd-space");
         const bool isGest = node.isGestureVisionNode();
         const bool hasOverlayData = isHand ? (comp.latestEyeState.hasHand || comp.latestEyeState.hasSecondaryHand)
                                   : isBody ? comp.latestBodyState.detected
+                                  : isCrowd ? (comp.isCameraInCanvas() && comp.cameraState.load() == static_cast<int>(HwState::Running))
                                   : isGest ? (comp.latestEyeState.hasHand || comp.latestEyeState.hasSecondaryHand
                                               || !comp.latestEyeState.extraHands.empty()
                                               || comp.latestFaceState.detected || comp.latestBodyState.detected
@@ -171,6 +173,37 @@ void CanvasRenderer::paintHardwareNode(juce::Graphics& g, MainComponent& comp, c
                 MiMOEyeDrawer::drawHandSkeleton(g, targetArea, comp.latestEyeState, overVid,
                                                 true, true, false, false);
                 MiMOEyeDrawer::drawSocialTouchOverlay(g, targetArea, comp.latestGestureState, overVid);
+            }
+            else if (node.id == "hw-crowd-space")
+            {
+                const auto& gs = comp.latestGestureState;
+                const float zw = (targetArea.getWidth() - 10.0f) * 0.5f;
+                const float zh = (targetArea.getHeight() - 16.0f) * 0.5f;
+                const juce::Colour zCols[4] = {
+                    MiMOLookAndFeel::crayonCyan, MiMOLookAndFeel::crayonMint,
+                    MiMOLookAndFeel::crayonPeach, MiMOLookAndFeel::crayonLilac
+                };
+                for (int zi = 0; zi < 4; ++zi)
+                {
+                    const float zx = targetArea.getX() + 3.0f + static_cast<float>(zi % 2) * (zw + 4.0f);
+                    const float zy = targetArea.getY() + 3.0f + static_cast<float>(zi / 2) * (zh + 4.0f);
+                    const float zv = juce::jlimit(0.0f, 1.0f, gs.crZones[static_cast<size_t>(zi)]);
+                    const juce::Rectangle<float> zr(zx, zy, zw, zh);
+                    g.setColour(zCols[zi].withAlpha(overVid ? (0.14f + zv * 0.52f) : (0.18f + zv * 0.58f)));
+                    g.fillRoundedRectangle(zr, 4.0f);
+                    g.setColour(zCols[zi].withAlpha(0.75f));
+                    g.drawRoundedRectangle(zr, 4.0f, 1.0f);
+                    g.setColour(overVid ? juce::Colours::white : MiMOLookAndFeel::fountainInk);
+                    g.setFont(juce::Font(8.4f, juce::Font::bold));
+                    g.drawText("Z" + juce::String(zi + 1) + " " + juce::String(juce::roundToInt(zv * 100.0f)) + "%",
+                               zr.toNearestInt(), juce::Justification::centred);
+                }
+                const juce::Rectangle<float> barR(targetArea.getX() + 3.0f, targetArea.getBottom() - 9.0f,
+                                                  targetArea.getWidth() - 6.0f, 6.0f);
+                g.setColour(juce::Colour(0x8816181D));
+                g.fillRoundedRectangle(barR, 3.0f);
+                g.setColour(MiMOLookAndFeel::crayonOchre);
+                g.fillRoundedRectangle(barR.withWidth(barR.getWidth() * juce::jlimit(0.0f, 1.0f, gs.crEnergy)), 3.0f);
             }
             else if (node.id == "hw-gest-face")
             {

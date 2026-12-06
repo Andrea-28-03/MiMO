@@ -172,6 +172,7 @@ juce::PopupMenu CanvasContextMenu::buildHardwareSubMenu(MainComponent& comp, juc
     addVisionMenuEntry("Gesture Volto & Testa AI (Occhi, Cenni ON/OFF)", "hw-gest-face");
     addVisionMenuEntry("Gesture Corpo & Sport AI (Pose, Salto ON/OFF)", "hw-gest-body");
     addVisionMenuEntry("Gesture Social Multi-Persona (Tocco 2+ Persone)", "hw-gest-social");
+    addVisionMenuEntry("Crowd / Spazio & Pubblico (Concerti & Mostre)", "hw-crowd-space");
 
     addAction(m, "Modulo Microfono Dinamico", true, [safeComp = juce::Component::SafePointer<MainComponent>(&comp), worldPos]()
     {

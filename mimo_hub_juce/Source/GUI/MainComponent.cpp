@@ -166,6 +166,7 @@ MainComponent::MainComponent()
         else if (sourceNodeId == "hw-mustache") srcCode = 8;
         else if (sourceNodeId == "hw-gest-hands" || sourceNodeId == "hw-gest-face" ||
                  sourceNodeId == "hw-gest-body" || sourceNodeId == "hw-gest-social") srcCode = 9;
+        else if (sourceNodeId == "hw-crowd-space") srcCode = 10;
 
         const bool isSecondary = triggerPinId.contains("_sx");
         audioEngine.triggerFromSource(sourceNodeId, subVoice, vel, isSecondary, triggerPinId);
@@ -190,7 +191,7 @@ MainComponent::MainComponent()
             mimo::data::SongProjectManager::checkCrashRecoveryOnStartup(*mc);
     });
 
-    startTimerHz(60);
+    startTimerHz(uiTargetFps);
 }
 
 MainComponent::~MainComponent()
@@ -340,7 +341,7 @@ void MainComponent::triggerPiezoPad(int padIndex, float velocity)
     lastTriggerSourceCode.store(1);
     triggerPulseAlpha.store(1.0f);
     audioEngine.triggerFromSource("hw-drum", padIndex, velocity);
-    startTimerHz(60);
+    startTimerHz(uiTargetFps);
     repaint();
 }
 
@@ -401,6 +402,13 @@ bool MainComponent::isAnyBodyModuleInCanvas() const
 {
     return std::any_of(nodes.begin(), nodes.end(), [](const CanvasNode& n) {
         return n.isBodyVisionNode() || ((n.id == "hw-gest-body" || n.id == "hw-gest-social") && hasAnyEnabledItemInNode(n));
+    });
+}
+
+bool MainComponent::isAnyCrowdModuleInCanvas() const
+{
+    return std::any_of(nodes.begin(), nodes.end(), [](const CanvasNode& n) {
+        return n.id == "hw-crowd-space" && hasAnyEnabledItemInNode(n);
     });
 }
 
@@ -1195,7 +1203,10 @@ void MainComponent::saveSettings()
         << "eyeInvertSides=" << juce::String(eyeInvertSides ? 1 : 0) << "\n"
         << "eyePinchSensitivity=" << juce::String(eyePinchSensitivity, 2) << "\n"
         << "themeName=" << ThemeManager::instance().getActiveThemeId() << "\n"
-        << "creatorMode=" << juce::String(creatorModeEnabled ? 1 : 0) << "\n";
+        << "creatorMode=" << juce::String(creatorModeEnabled ? 1 : 0) << "\n"
+        << "qwertyKeyboard=" << juce::String(qwertyKeyboardEnabled ? 1 : 0) << "\n"
+        << "sidebarAudition=" << juce::String(sidebarAuditionEnabled ? 1 : 0) << "\n"
+        << "uiTargetFps=" << juce::String(uiTargetFps) << "\n";
     f.replaceWithText(txt);
 }
 
@@ -1261,8 +1272,49 @@ void MainComponent::loadSettings()
             {
                 creatorModeEnabled = (l.fromFirstOccurrenceOf("creatorMode=", false, false).getIntValue() != 0);
             }
+            else if (l.startsWithIgnoreCase("qwertyKeyboard="))
+            {
+                qwertyKeyboardEnabled = (l.fromFirstOccurrenceOf("qwertyKeyboard=", false, false).getIntValue() != 0);
+            }
+            else if (l.startsWithIgnoreCase("sidebarAudition="))
+            {
+                sidebarAuditionEnabled = (l.fromFirstOccurrenceOf("sidebarAudition=", false, false).getIntValue() != 0);
+            }
+            else if (l.startsWithIgnoreCase("uiTargetFps="))
+            {
+                const int fps = l.fromFirstOccurrenceOf("uiTargetFps=", false, false).getIntValue();
+                uiTargetFps = (fps <= 35) ? 30 : 60;
+            }
         }
     }
+}
+
+void MainComponent::setUiTargetFps(int fps)
+{
+    uiTargetFps = (fps <= 35) ? 30 : 60;
+    startTimerHz(uiTargetFps);
+    saveSettings();
+    repaint();
+}
+
+void MainComponent::resetSettingsToDefaults()
+{
+    setAppMasterVolume(1.0f);
+    if (isDarkMode)
+        toggleDarkMode();
+    creatorModeEnabled = true;
+    qwertyKeyboardEnabled = false;
+    sidebarAuditionEnabled = true;
+    cameraMirror = true;
+    cameraFovMode = 0;
+    visionFastRes = false;
+    eyeHandFilter = 0;
+    eyeInvertSides = false;
+    eyePinchSensitivity = 1.0f;
+    setUiTargetFps(60);
+    settingsResetArmed = false;
+    saveSettings();
+    repaint();
 }
 
 bool MainComponent::detectSystemDarkMode()
@@ -1542,9 +1594,15 @@ void MainComponent::mouseMove(const juce::MouseEvent& e)
 {
     currentMousePos = e.position;
 
+    if (audioStudioModalOpen)
+    {
+        AudioStudioModal::handleMouseMove(*this, e.position);
+        return;
+    }
+
     const bool modalOpen = libraryWizardOpen || libraryModalOpen || colorLegendModalOpen ||
                            shortcutsModalOpen || visionFullMonitorOpen || eyeDrawerOpen ||
-                           expandedNodeId.isNotEmpty();
+                           audioStudioModalOpen || expandedNodeId.isNotEmpty();
     if (!modalOpen && BottomDock::handleDockMouseMove(*this, e.position))
     {
         liveHoveredTip.clear();
@@ -1595,6 +1653,8 @@ void MainComponent::mouseMove(const juce::MouseEvent& e)
 void MainComponent::mouseDrag(const juce::MouseEvent& e)
 {
     currentMousePos = e.position;
+    if (audioStudioModalOpen && AudioStudioModal::handleMouseDrag(*this, e.position))
+        return;
     if (pianoRollDrawerNodeId.isNotEmpty() && PianoRollDrawer::handleMouseDrag(*this, e.position, e))
         return;
     if (TransportBarComponent::handleMouseDrag(*this, e.position, e))
@@ -1622,6 +1682,8 @@ void MainComponent::mouseDrag(const juce::MouseEvent& e)
 void MainComponent::mouseUp(const juce::MouseEvent& e)
 {
     currentMousePos = e.position;
+    if (audioStudioModalOpen && AudioStudioModal::handleMouseUp(*this))
+        return;
     if (pianoRollDrawerNodeId.isNotEmpty() && PianoRollDrawer::handleMouseUp(*this))
         return;
     if (TransportBarComponent::handleMouseUp(*this))
@@ -1733,10 +1795,36 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
     if (key == juce::KeyPress::escapeKey)
     {
         if (libraryWizardOpen)     { libraryWizardOpen = false; repaint(); return true; }
-        if (libraryModalOpen)      { libraryModalOpen = false; repaint(); return true; }
-        if (colorLegendModalOpen)  { colorLegendModalOpen = false; repaint(); return true; }
-        if (shortcutsModalOpen)    { shortcutsModalOpen = false; repaint(); return true; }
-        if (audioStudioModalOpen)  { audioStudioModalOpen = false; repaint(); return true; }
+        if (libraryModalOpen)
+        {
+            libraryModalOpen = false;
+            if (returnToSettingsOnClose) { audioStudioModalOpen = true; returnToSettingsOnClose = false; }
+            repaint();
+            return true;
+        }
+        if (colorLegendModalOpen)
+        {
+            colorLegendModalOpen = false;
+            if (returnToSettingsOnClose) { audioStudioModalOpen = true; returnToSettingsOnClose = false; }
+            repaint();
+            return true;
+        }
+        if (shortcutsModalOpen)
+        {
+            shortcutsModalOpen = false;
+            if (returnToSettingsOnClose) { audioStudioModalOpen = true; returnToSettingsOnClose = false; }
+            repaint();
+            return true;
+        }
+        if (audioStudioModalOpen)
+        {
+            audioStudioModalOpen = false;
+            settingsVolumeDragging = false;
+            settingsResetArmed = false;
+            HardwareManager::updateHardwareDeviceStates(*this);
+            repaint();
+            return true;
+        }
         if (visionFullMonitorOpen) { visionFullMonitorOpen = false; repaint(); return true; }
         if (eyeDrawerOpen)         { eyeDrawerOpen = false; repaint(); return true; }
         if (pianoRollDrawerNodeId.isNotEmpty()) { pianoRollDrawerNodeId.clear(); repaint(); return true; }

@@ -1237,7 +1237,8 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                          comp.draggedCatalogItem.id == "hw-eyes" || comp.draggedCatalogItem.id == "hw-smile" ||
                          comp.draggedCatalogItem.id == "hw-mustache" || comp.draggedCatalogItem.id == "hw-body" ||
                          comp.draggedCatalogItem.id == "hw-gest-hands" || comp.draggedCatalogItem.id == "hw-gest-face" ||
-                         comp.draggedCatalogItem.id == "hw-gest-body" || comp.draggedCatalogItem.id == "hw-gest-social")
+                         comp.draggedCatalogItem.id == "hw-gest-body" || comp.draggedCatalogItem.id == "hw-gest-social" ||
+                         comp.draggedCatalogItem.id == "hw-crowd-space")
                 {
                     const juce::String targetId = (comp.draggedCatalogItem.id == "integrated-webcam" || comp.draggedCatalogItem.id == "integrated-cam")
                         ? juce::String("hw-eye")

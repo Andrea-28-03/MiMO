@@ -332,14 +332,20 @@ std::vector<NodeOutputGroup> CanvasGraphEditor::buildVisionOutputGroups(const ju
         dynG.name = "Colpi Aria, Swipe & Battimani";
         dynG.isExpanded = true;
         dynG.items = {
-            { "trigger:g_dx_snap",  "Colpo Giu' Aria DX", juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
-            { "trigger:g_sx_snap",  "Colpo Giu' Aria SX", juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
-            { "trigger:g_dx_swipe", "Swipe Rapido DX",    juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
-            { "trigger:g_sx_swipe", "Swipe Rapido SX",    juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
-            { "trigger:g_dx_wave",  "Saluto / Onda DX",   juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
-            { "trigger:g_sx_wave",  "Saluto / Onda SX",   juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
-            { "trigger:g_clap",     "Battimani DX+SX",    juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
-            { "mod:g_hands_speed",  "Velocita' Mani",     MiMOLookAndFeel::crayonOchre,false, "(verso manopola)" }
+            { "trigger:g_dx_finger_snap", "Schiocco Dita DX",  juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:g_sx_finger_snap", "Schiocco Dita SX",  juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:g_dx_snap",        "Colpo Giu' Aria DX",juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:g_sx_snap",        "Colpo Giu' Aria SX",juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:g_dx_swipe",       "Swipe Rapido DX",   juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:g_sx_swipe",       "Swipe Rapido SX",   juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:g_dx_wave",        "Saluto / Onda DX",  juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:g_sx_wave",        "Saluto / Onda SX",  juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:g_clap",           "Battimani DX+SX",   juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "trigger:g_hands_up_hold",  "Mani Alzate (Hold)",juce::Colour(0xFFFF7A18),    true,  "(verso TRIG strumento)" },
+            { "mod:g_hands_speed",        "Velocita' Mani",    MiMOLookAndFeel::crayonOchre,false, "(verso manopola)" },
+            { "mod:g_rub_energy",         "Sfregamento Mani",  MiMOLookAndFeel::crayonMint, false, "(verso manopola)" },
+            { "mod:g_air_knob_dx",        "Air Knob DX",       MiMOLookAndFeel::crayonCyan, false, "(verso manopola)" },
+            { "mod:g_air_knob_sx",        "Air Knob SX",       MiMOLookAndFeel::crayonPeach,false, "(verso manopola)" }
         };
 
         return { dxG, sxG, dynG };
@@ -447,6 +453,45 @@ std::vector<NodeOutputGroup> CanvasGraphEditor::buildVisionOutputGroups(const ju
         };
 
         return { handsTouchG, bodyTouchG };
+    }
+
+    if (moduleId == "hw-crowd-space")
+    {
+        NodeOutputGroup crGlobalG;
+        crGlobalG.id = "cr_global";
+        crGlobalG.name = "Pubblico & Flusso Spaziale";
+        crGlobalG.isExpanded = true;
+        crGlobalG.items = {
+            { "trigger:cr_surge",   "Surge / Salto Folla",  juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:cr_wave_lr", "Onda Folla SX -> DX",  juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:cr_wave_rl", "Onda Folla DX -> SX",  juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "mod:cr_energy",      "Energia Pubblico",     MiMOLookAndFeel::crayonOchre, false, "(verso manopola)" },
+            { "mod:cr_density",     "Densita' / Affollam.", MiMOLookAndFeel::crayonMint,  false, "(verso manopola)" },
+            { "mod:cr_flow_x",      "Flusso Orizz. X",      MiMOLookAndFeel::crayonCyan,  false, "(verso manopola)" },
+            { "mod:cr_flow_y",      "Flusso Vert. Y",       MiMOLookAndFeel::crayonLilac, false, "(verso manopola)" },
+            { "mod:cr_sync",        "Sincronia Collettiva", MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" }
+        };
+
+        NodeOutputGroup crZonesG;
+        crZonesG.id = "cr_zones";
+        crZonesG.name = "4 Zone Spaziali (Mostra / Palco)";
+        crZonesG.isExpanded = true;
+        crZonesG.items = {
+            { "trigger:cr_z1_enter", "Ingresso Zona 1",  juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:cr_z2_enter", "Ingresso Zona 2",  juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:cr_z3_enter", "Ingresso Zona 3",  juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:cr_z4_enter", "Ingresso Zona 4",  juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:cr_z1_pulse", "Impulso Zona 1",   juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:cr_z2_pulse", "Impulso Zona 2",   juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:cr_z3_pulse", "Impulso Zona 3",   juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "trigger:cr_z4_pulse", "Impulso Zona 4",   juce::Colour(0xFFFF7A18),     true,  "(verso TRIG strumento)" },
+            { "mod:cr_z1",           "Attivita' Zona 1", MiMOLookAndFeel::crayonCyan,  false, "(verso manopola)" },
+            { "mod:cr_z2",           "Attivita' Zona 2", MiMOLookAndFeel::crayonMint,  false, "(verso manopola)" },
+            { "mod:cr_z3",           "Attivita' Zona 3", MiMOLookAndFeel::crayonPeach, false, "(verso manopola)" },
+            { "mod:cr_z4",           "Attivita' Zona 4", MiMOLookAndFeel::crayonLilac, false, "(verso manopola)" }
+        };
+
+        return { crGlobalG, crZonesG };
     }
 
     // Default: "hw-eye" (Modulo Mani AI)
@@ -616,6 +661,13 @@ CanvasNode CanvasGraphEditor::createVisionModuleNode(const juce::String& rawId, 
         n.portBadge = "G4";
         n.crayonColour = juce::Colour(0xFF60A5FA);
     }
+    else if (moduleId == "hw-crowd-space")
+    {
+        n.label = "Crowd & Spazio";
+        n.subtitle = "Pubblico & Mostre (4 Zone)";
+        n.portBadge = "C1";
+        n.crayonColour = juce::Colour(0xFF14B8A6);
+    }
     else
     {
         n.label = "Modulo Mani";
@@ -667,6 +719,7 @@ void CanvasGraphEditor::toggleVisionModuleInCanvas(MainComponent& comp, const ju
         else if (targetId == "hw-gest-face") idxOffset = 7;
         else if (targetId == "hw-gest-body") idxOffset = 8;
         else if (targetId == "hw-gest-social") idxOffset = 9;
+        else if (targetId == "hw-crowd-space") idxOffset = 10;
 
         pos = { 35.0f + static_cast<float>(idxOffset % 4) * 280.0f, 175.0f + static_cast<float>(idxOffset / 4) * 240.0f };
         for (int tries = 0; tries < 6; ++tries)
@@ -1091,7 +1144,8 @@ void CanvasGraphEditor::assignInstrumentToHardware(MainComponent& comp, const ju
         else srcSocket = "inst:out";
     }
     else if (hwNode->id == "hw-smile" || hwNode->id == "hw-mustache" ||
-             hwNode->id == "hw-gest-face" || hwNode->id == "hw-gest-body" || hwNode->id == "hw-gest-social")
+             hwNode->id == "hw-gest-face" || hwNode->id == "hw-gest-body" ||
+             hwNode->id == "hw-gest-social" || hwNode->id == "hw-crowd-space")
     {
         srcSocket = "inst:out";
     }
@@ -1133,6 +1187,8 @@ void CanvasGraphEditor::assignInstrumentToHardware(MainComponent& comp, const ju
             comp.cables.push_back({ "c-mod-" + instNode.id, hwNode->id, "mod:gb_energy", instNode.id, "param:direct.cutoff", true, MiMOLookAndFeel::crayonSage, {} });
         else if (hwNode->id == "hw-gest-social")
             comp.cables.push_back({ "c-mod-" + instNode.id, hwNode->id, "mod:sc_hands_dist", instNode.id, "param:direct.cutoff", true, MiMOLookAndFeel::crayonPeach, {} });
+        else if (hwNode->id == "hw-crowd-space")
+            comp.cables.push_back({ "c-mod-" + instNode.id, hwNode->id, "mod:cr_energy", instNode.id, "param:direct.cutoff", true, MiMOLookAndFeel::crayonMint, {} });
     }
 
     hwNode->hasInstrument = true;

@@ -781,6 +781,76 @@
 
 ---
 
+### 👁️ FASE V4.12: MiMO Eye V2 — Tracking Ultra-Robusto (Tutti i Moduli), Gesti Naturali, Controlli Luce Live & Modulo Crowd / Spazio Pubblico (Low-Latency First)
+*Obiettivo: Portare l'intero sottosistema di visione (`mediapipe_worker.py`, `MiMOEyeServer.*`, `MiMOEyeDrawer.*`, `MainComponent.cpp`) a livello stage/mostra con latenza minima, boot istantaneo, zero scambi di identità su tutti i moduli, controlli luce manuali/auto in Shared Memory, nuovi gesti umani naturali e nuovo modulo multi-persona `MiMO Crowd / Spazio & Pubblico`.*
+
+- [x] **V4.12.1. Boot Istantaneo & Ottimizzazione Latenza Core (`mediapipe_worker.py`, `MiMOEyeServer.cpp`):** `[@HARDWARE @COMMS @HUB]`
+  - **Caricamento Lazy Face/Pose:** all'avvio caricare solo `hand_landmarker.task` (e `NvidiaMaxinePoseEngine` se attivo), differendo `face_landmarker.task` e `pose_landmarker_lite.task` in background dopo la notifica `hands_ready = true` (o on-demand all'attivazione dei relativi nodi).
+  - **Warm-Up TFLite/XNNPACK Pre-Webcam:** eseguire 1 inferenza dummy `64×64` subito dopo il create del detector per pre-compilare i buffer prima del primo frame reale dalla camera.
+  - **Avvio Python Snello & Stato Granulare UI:** flag `-O` / `PYTHONOPTIMIZE=1`, import differito di `requests` (solo se fallback HTTP attivo), stato separato in `MiMOEyeDrawer` (`Mani Pronte` immediato vs caricamento background di Volto/Corpo).
+
+- [x] **V4.12.2. Tracking Mani `hw-eye` a Prova di Bomba (`HandSlotTracker` v2):** `[@HARDWARE @COMMS @LOGIC]`
+  - **Zero-Swap Lock & Kalman 2D con `dt` reale:** sostituire la predizione lineare `pos + vel * 0.5` con filtro di Kalman 2D `(x, y, vx, vy)` per ciascuno slot (`Right`/`Left`), gating adattivo proporzionale a velocità + `hand_scale`, e blocco di continuità anti-flip su rotazioni palmo/dorso o mano di taglio (eliminando il flip cieco a `10` frame).
+  - **Risoluzione Incroci (Crossover) & Verifica Chiralità 3D:** associare le mani dopo un incrocio usando la continuità del vettore velocità pre-occlusione + controllo normale geometrica del palmo (landmark `0, 5, 17`).
+  - **Movimenti Veloci & Motion Blur:** *Ghost Hold* basato su tempo reale (`120–160ms` invece di `max_blip_hold = 2` frame) senza reset prematuro di `OneEuroFilter`, clamping dell'overshoot sul `kinematic_lead`, *ROI Recovery Pass* su crop contrastato attorno alla posizione predetta e negoziazione `60fps` / `MJPG` lato JUCE.
+  - **Bordi & Rientro:** *Edge-Zone Guard* (`< 3.5%` dai bordi inibisce i trigger discreti falsi mantenendo `X/Y`), *Exit Memory* per `1.5s` sul punto di uscita e *Border Padding* dinamico (`6–8%`) vicino ai margini per mantenere agganciato il palm detector.
+
+- [x] **V4.12.3. Robustezza Ultra-Low-Latency su Tutti gli Altri Moduli Camera:** `[@HARDWARE @COMMS @LOGIC]`
+  - **Volto (`hw-brows`, `hw-eyes`, `hw-smile`, `hw-mustache`, `hw-gest-face`):**
+    - *Grace Period anti-flicker (`150ms`):* evitare `fs.reset()` al primo frame perso (`FaceSmootherState`) per non azzerare filtri e trigger durante rotazioni rapide o passaggi della mano davanti al viso.
+    - *Calibrazione & Pose-Compensated Thresholds:* baseline adattiva neutra (prime finestre o tasto `Calibra Neutro`) per compensare luce/fisionomia individuale su `brow*`, `smile*`, `baffi*`, più attenuazione dinamica di `eyeBlink` / `gaze` ad alti angoli `head_yaw` / `head_pitch` (evita falsi wink quando l'utente guarda di lato).
+    - *Auto-ROI Tracking su Testa:* fallback su crop espanso attorno all'ultimo bounding box volto quando la testa è molto vicina o inclinata.
+  - **Corpo (`hw-body`, `hw-gest-body`):**
+    - *Anti-Swap Skeleton & Bone-Length Consistency:* mantenere `Base Hip Y` e proporzioni scheletriche con hysteresis sui segmenti visibili (`vis < 0.35` usa decadimento controllato anziché salti) + blocco identità SX/DX su `PoseSmootherState` quando il performer si gira di profilo.
+    - *Separazione Z-Scale vs Distanza Camera:* normalizzare `arm_raise`, `squat` e `jump` rispetto a `torso_h` filtrato lentamente (evita falsi `gb_jump` / `gb_squat` se l'utente si avvicina o allontana dalla webcam).
+    - *No Alternating Drop su CPU quando serve reattività:* mantenere almeno `Pose` a piena cadenza quando `hw-body` / `hw-gest-body` sono gli unici moduli attivi e ridurre l'alternanza solo in caso di frame budget superato.
+  - **Social Multi-Persona (`hw-gest-social`):**
+    - *Persistent Person ID Tracker (Hungarian / Kalman su baricentri):* tracciare fino a `3` persone in `all_poses` con ID persistenti tra frame per evitare scambi `P1 ↔ P2` quando due persone si incrociano, si abbracciano (`sc_hug_close`) o una esce temporaneamente.
+    - *Contact Velocity Gating:* distinguere un vero `sc_high_five` o `sc_fist_bump` da una semplice vicinanza statica verificando il picco di velocità di avvicinamento pre-contatto + rimbalzo (`cooldown` per coppia di persone).
+
+- [x] **V4.12.4. Nuove Interazioni Umane Intuitive (`hw-gest-hands`, `hw-eye`):** `[@HARDWARE @AUDIO @LOGIC]`
+  - **Vero Schiocco di Dita (`g_dx_finger_snap` / `g_sx_finger_snap`):** rilevatore a 2 fasi a bassissima latenza (`< 1ms` dai 21 landmark): (1) pre-carica con pollice (`4`) e medio (`12`) compressi (`dist < 0.28 * hand_scale`), (2) scatto impulsivo con picco di velocità di separazione pollice-medio e medio che colpisce il palmo (`< 120ms`), distinguendolo dal vecchio `g_dx_snap` ("Colpo Aria"). *Edge case:* prevenzione falsi positivi durante chiusura pugno (`fist`) o pinch su indice (`pinches[0]`).
+  - **Battimani V2 Espressivo (`g_clap`):** combinare distanza palmi normalizzata con **velocità negativa di avvicinamento** (`d_dist / dt < threshold`) + rimbalzo minimo e stima di **Velocity MIDI/Audio proporzionale** all'energia d'impatto. *Edge case:* mani tenute vicine in preghiera o incrociate non devono re-triggerare continuamente.
+  - **Nuove Micro-Interazioni Naturali:**
+    - *Sfregamento Mani (`g_hands_rub`):* oscillazione relativa lungo asse palmo-palmo a breve distanza → uscita modulazione continua `mod:rub_energy` (ideale per filtri, granulari, noise/riser).
+    - *Manopola / Fader Aereo (`Air Knob` / `Pinch-Drag`):* su `pinch` attivo su indice, tracciamento relativo `ΔY` / rotazione polso con anchor sul punto di presa (zero salto al rilascio, stile potenziometro infinito).
+    - *Mani Alzate in Sospensione (`g_hands_up_hold`):* trigger/gate sostenuto per drop live e build-up.
+
+- [x] **V4.12.5. Nuovo Modulo `MiMO Crowd / Spazio & Pubblico` (`hw-crowd-space`) — Live Concerti & Mostre Interattive:** `[@HARDWARE @COMMS @HUB @LOGIC @AUDIO]`
+  - **Architettura Ibrida Ultra-Low-Latency (`< 3–6ms` CPU):** invece di far girare `PoseLandmarker` su 20–50 persone (impossibile a 60fps), combinare su frame downscalato (`320×180` o `240×135`):
+    1. **Background Subtraction Adattivo + Optical Flow Sparso/Griglia (`Farneback` downscalato o blocco motion vectors):** estrae energia di movimento globale, direzione prevalente (`flow_x`, `flow_y`) e sincronia collettiva ("tutti saltano insieme / onda da sinistra a destra").
+    2. **Blob & Centroid Tracker con Kalman (`max 12–16` entità contemporanee):** stima densità del pubblico, posizioni dei visitatori in una mostra e flussi di ingresso/uscita senza dipendere dal riconoscimento facciale (privacy-safe & funzionante anche dall'alto o di spalle).
+    3. **Zone Attive (Hotspot / Griglia Spaziale 2×2, 3×2 o Zone Disegnabili):** ogni zona nella stanza/palco funge da pad o fader ambientale indipendente (es. Zona A = Pad Armonico, Zona B = Percussioni, Zona C = Filtro/Riverbero).
+  - **Nuovi Pin & Trigger Dedicati (`12_NODI_PIN_E_CONNESSIONI.md`):**
+    - *Modulazioni continue (`mod:*`):* `mod:crowd_energy` (energia globale movimento), `mod:crowd_density` (affollamento/presenza `[0..1]`), `mod:flow_x` / `mod:flow_y` (direzione collettiva / onde del pubblico), `mod:sync_coherence` (quanto il pubblico si muove a tempo insieme), `mod:zone_1..4` (livello attività per singola zona della mostra/palco).
+    - *Trigger discreti (`trigger:*`):* `trigger:crowd_surge` (esplosione improvvisa di movimento/salto collettivo → drop/crash), `trigger:zone_1..4_enter` (ingresso persona in una zona dell'installazione → avvio accordo/voce/sequenza), `trigger:zone_1..4_pulse` (impulso ritmico proporzionale al movimento nella zona), `trigger:wave_lr` / `trigger:wave_rl` (onda laterale del pubblico).
+  - **UX Dedicata (Profilo B — Setup Mode vs Performance Mode):**
+    - *Setup Mode (calibrazione stanza/palco):* anteprima camera con overlay a zone colorate draggabili/ridimensionabili, **Maschere di Esclusione** (es. ignorare luci palco lampeggianti, maxischermi LED o tende che si muovono), tasto **`Cattura Sfondo Vuoto`** (per mostre/gallerie) e soglia sensibilità anti-rumore.
+    - *Performance Mode (live senza modali bloccanti):* card compatta sul canvas con heatmap live in miniatura delle zone attive, indicatori LED `Z1..Z4`, selettore rapido preset (`Concerto / Pubblico` vs `Mostra / Installazione Spaziale`) e tasto `Freeze/Hold` per bloccare i parametri musicali se il pubblico esce dall'inquadratura.
+  - **Edge Case Criticissimi Coperti:**
+    - *Luci strobo/LED da concerto che cambiano luminosità in 1 frame:* rilevamento globale `ΔLuma` (se > X% dei pixel cambia luminosità contemporaneamente senza coerenza spaziale di contorno → sopprimi trigger `crowd_surge` e congela aggiornamento background).
+    - *Stanza vuota / Nessun visitatore (Mostre):* decadimento morbido verso stato ambiente (`idle`) o mantenimento ultima nota/armonia invece di silenzi o tagli bruschi.
+    - *Saturazione in folla fitta:* `crowd_density` e `crowd_energy` usano compressione logaritmica/soft-knee così anche 40 persone che ballano non saturano fisse a `1.0`.
+
+- [x] **V4.12.6. Controlli Luce & Pre-Processing Immagine Live con Slider Utente (`MiMOEyeDrawer`, `MiMOEyeServer`, `mediapipe_worker.py`):** `[@HUB @COMMS @HARDWARE]`
+  - **Nuovo Pannello "Luce & Ottica AI" nelle Impostazioni Videocamera (`MiMOEyeDrawer`):**
+    - **Switch Modalità:** `Auto Adattivo` (analizza `mean(Y)` e `std(Y)` su thumbnail `64×36` in `< 0.05ms` e interviene solo se serve) vs `Manuale` (controllo diretto da parte del performer/installatore) + **4 Preset Rapidi 1-Click** (`Giorno / Studio`, `Palco Buio`, `Controluce`, `Luci RGB / Club`) + doppio click per reset singolo slider (coerente con `UX_SYSTEM.md`).
+    - **Slider Dedicati (Target >= 24px / 44px in full monitor):**
+      1. `Luminosità / Gamma Boost` (`0.4 .. 2.4`, eseguito via Lookup Table `uint8[256]` precalcolata in `< 0.2ms`).
+      2. `Contrasto Locale (CLAHE)` (`0% .. 100%`, applicato al solo canale `L`/`Y` per estrarre le dita dall'ombra senza bruciare le alte luci).
+      3. `Soppressione Rumore Buio (Denoise)` (`0% .. 100%`, attivo solo se > 0 con filtro veloce `bilateral`/`box` o temporale leggero per fermare il jitter ISO).
+      4. `Nitidezza Anti-Blur (Sharpen)` (`0% .. 100%`, kernel `3×3` leggero per contorni su movimenti rapidi).
+      5. `Neutralizza Luci Colorate (WB / Chroma Clamp)` (`Off` o `0% .. 100%`, ribilanciamento rapido dei canali RGB sotto fari monocromatici da palco).
+      6. `Toggle Anteprima Feed AI`: permette di vedere nel monitor esattamente l'immagine processata che "vede" MediaPipe/Crowd (utile in Setup Mode per tarare la stanza) **mantenendo intatto** il feed pulito verso `VisualCameraInput` / `StageOutputs`.
+  - **Trasporto Zero-Latenza in Shared Memory:** estendere i byte riservati dell'header SHM (`SHM_HEADER_FMT` `<8I` in `MiMOEyeServer.cpp` e `mediapipe_worker.py`, attualmente usa 6 uint32 su 8) + header HTTP di fallback per passare tutti i parametri luce in `< 0.01ms` senza riavviare il worker.
+  - **Edge Case Controlli Luce:**
+    - *Zero Overhead quando tutto è a default (`Auto` con luce buona):* bypass al 100% di LUT, CLAHE e denoise (`0.00ms` extra).
+    - *Sfarfallio strobo / Auto-Gain che "pompa":* in modalità `Auto`, applicare **Slew-Rate Limiter** (EMA lenta sui parametri Gamma/CLAHE stimati) in modo che un flash di luce di 100ms non faccia oscillare i filtri ad ogni frame.
+    - *Over-processing che distrugge il tracking:* clamp di sicurezza su `CLAHE clipLimit` e `Sharpen` affinché l'utente non possa introdurre artefatti/rumore tali da accecare il palm detector, con **Safety Reset** automatico se la confidenza crolla per > 2s dopo un cambio slider manuale.
+    - *Separazione Pipeline AI vs Pipeline Visual:* le correzioni spinte di contrasto/sharpen/CLAHE si applicano **solo** alla copia destinata ai modelli AI, mai sull'uscita video artistica per proiettore/stage (`StageOutputs` / `VisualEffectProcessor`).
+
+---
+
 ### 🗂️ Backlog Futuro (V5 — Oltre il Feature Freeze dell'Hub)
 *Funzionalità rimandate intenzionalmente per mantenere l'Hub snello e focalizzato su stabilizzazione, hardware Rock Pi e test reali:*
 - `Clean Gate & De-Esser` (`fx-gate-deesser`) *(copribili nel frattempo tramite VST3 esterni via Guscio MiMO)*.

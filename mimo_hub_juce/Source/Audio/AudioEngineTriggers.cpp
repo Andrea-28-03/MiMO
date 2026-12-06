@@ -302,7 +302,7 @@ void AudioEngine::triggerFromSource(const juce::String& sourceId, int subVoice, 
     const bool isVisionHand = (sourceId == "hw-eye" || sourceId == "hw-webcam");
     const bool isVisionFace = (sourceId == "hw-brows" || sourceId == "hw-eyes" || sourceId == "hw-smile" || sourceId == "hw-mustache");
     const bool isVisionBodyOrGest = (sourceId == "hw-body" || sourceId == "hw-gest-hands" || sourceId == "hw-gest-face" ||
-                                     sourceId == "hw-gest-body" || sourceId == "hw-gest-social");
+                                     sourceId == "hw-gest-body" || sourceId == "hw-gest-social" || sourceId == "hw-crowd-space");
 
     std::vector<TargetAction> targets;
     {
@@ -374,8 +374,8 @@ void AudioEngine::triggerFromSource(const juce::String& sourceId, int subVoice, 
                 }
                 else if (sourceId == "hw-gest-hands")
                 {
-                    const bool isDx = (subVoice < 13 || subVoice == 26);
-                    const bool isSx = (subVoice >= 13);
+                    const bool isDx = (subVoice < 13 || subVoice == 26 || subVoice == 27 || subVoice == 29);
+                    const bool isSx = ((subVoice >= 13 && subVoice <= 26) || subVoice == 28 || subVoice == 29);
                     if ((isDx && r.sourcePinId == "inst:dx") || (isSx && r.sourcePinId == "inst:sx"))
                         pinMatches = true;
                 }

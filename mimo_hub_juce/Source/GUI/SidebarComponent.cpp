@@ -115,9 +115,9 @@ struct SidebarVisionCardSpec
     juce::Colour colour;
 };
 
-const std::array<SidebarVisionCardSpec, 9>& getSidebarVisionCardSpecs()
+const std::array<SidebarVisionCardSpec, 10>& getSidebarVisionCardSpecs()
 {
-    static const std::array<SidebarVisionCardSpec, 9> specs {{
+    static const std::array<SidebarVisionCardSpec, 10> specs {{
         { "hw-brows",       "Sopracciglia AI",  "Modulo Sopracciglia",    "Alzata e aggrottamento DX/SX",     juce::Colour(0xFF0EA5E9) },
         { "hw-eyes",        "Occhi AI",         "Modulo Occhi",           "Blink, aperture e sguardo DX/SX",  juce::Colour(0xFF06B6D4) },
         { "hw-smile",       "Sorriso AI",       "Modulo Sorriso",         "Sorriso e apertura bocca",         juce::Colour(0xFF14B8A6) },
@@ -127,6 +127,7 @@ const std::array<SidebarVisionCardSpec, 9>& getSidebarVisionCardSpecs()
         { "hw-gest-face",   "Gesture Volto",    "Gesture Volto & Testa",  "Occhiolino, cenni & smirk ON/OFF", juce::Colour(0xFF6366F1) },
         { "hw-gest-body",   "Gesture Corpo",    "Gesture Corpo & Pose",   "Braccia su, T-Pose, salto ON/OFF", juce::Colour(0xFF4F46E5) },
         { "hw-gest-social", "Gesture Social",   "Gesture Social Multi-P.", "Cinque, pugni, spalla & abbraccio",juce::Colour(0xFF8B5CF6) },
+        { "hw-crowd-space", "Crowd / Spazio",   "Crowd & Spazio Pubblico", "Pubblico live & mostre (4 Zone)",  juce::Colour(0xFF0D9488) },
     }};
     return specs;
 }
@@ -138,6 +139,8 @@ juce::Rectangle<float> getSidebarVisionCardBounds(float cardX, float cardW, floa
         return { cardX + static_cast<float>(index % 2) * (halfW + 6.0f), gridY + static_cast<float>(index / 2) * 32.0f, halfW, 28.0f };
     if (index == 4)
         return { cardX, gridY + 64.0f, cardW, 28.0f };
+    if (index == 9)
+        return { cardX, gridY + 160.0f, cardW, 28.0f };
     const int gi = index - 5;
     return { cardX + static_cast<float>(gi % 2) * (halfW + 6.0f), gridY + 96.0f + static_cast<float>(gi / 2) * 32.0f, halfW, 28.0f };
 }
@@ -190,9 +193,9 @@ std::vector<CatalogItem> SidebarComponent::collectFilteredSidebarItems(const Mai
 float SidebarComponent::getIntegratedBodyHeight(bool cameraSettingsOpen)
 {
     const float faceGridRelY = kIntCamCardRelY + (cameraSettingsOpen ? 128.0f : 50.0f);
-    const float extraHdrRelY = faceGridRelY + 162.0f;
+    const float extraHdrRelY = faceGridRelY + 194.0f;
     const float ctrlBottomRelY = extraHdrRelY + 72.0f + 44.0f;
-    return ctrlBottomRelY + 12.0f; // 492px chiusa, 570px aperta (single source of truth)
+    return ctrlBottomRelY + 12.0f;
 }
 
 float SidebarComponent::getIntegratedBodyHeight(const MainComponent& comp)

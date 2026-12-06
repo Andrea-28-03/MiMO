@@ -25,6 +25,7 @@ const std::vector<CatalogItem>& PresetCatalog::getHardwareCatalog()
         { "hw-gest-face",       "MiMO Vision AI",         "Gesture Volto & Testa",  "MediaPipe",     "Occhiolino, cenni & smirk ON/OFF",juce::Colour(0xFF3B82F6), false, true, {} },
         { "hw-gest-body",       "MiMO Vision AI",         "Gesture Corpo & Pose",   "MediaPipe",     "Braccia su, T-Pose, salto ON/OFF",juce::Colour(0xFF1D4ED8), false, true, {} },
         { "hw-gest-social",     "MiMO Vision AI",         "Gesture Social Multi-P.","MediaPipe",     "Cinque, pugni, spalla & abbraccio",juce::Colour(0xFF60A5FA), false, true, {} },
+        { "hw-crowd-space",     "MiMO Vision AI",         "Crowd / Spazio Pubblico","Optical Flow",  "Concerti, pubblico & mostre (4 Zone)",juce::Colour(0xFF14B8A6), false, true, {} },
         { "hw-midi-keyboard",   "Controller MIDI & CV",   "Tastiera MIDI USB",      "MIDI / CV",     "Mini-Tastiera 1 Ottava & Pitch CV",juce::Colour(0xFF1D4ED8), false, true, {} },
         { "hw-midi-controller", "Controller MIDI & CV",   "Controller Fader Macro", "MIDI CC",       "4 Fader Macro CC per Modulazione CV",juce::Colour(0xFF3B82F6), false, true, {} }
     };

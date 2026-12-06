@@ -226,11 +226,15 @@ struct TouchLink
 
 struct GestureTrackingState
 {
-    static constexpr size_t kNumTriggers = 52;
+    static constexpr size_t kNumTriggers = 66;
 
     float gDxConf = 0.0f;
     float gSxConf = 0.0f;
     float gHandsSpeed = 0.0f;
+    float gClapVel = 0.85f;
+    float gRubEnergy = 0.0f;
+    float gAirKnobDx = 0.5f;
+    float gAirKnobSx = 0.5f;
     float gfHeadTilt = 0.5f;
     float gfHeadYaw = 0.5f;
     float gfHeadPitch = 0.5f;
@@ -239,6 +243,18 @@ struct GestureTrackingState
     float scHandsDist = 0.0f;
     float scPeopleDist = 0.0f;
     float scPeopleCount = 0.0f;
+
+    // Modulo Crowd / Spazio & Pubblico (hw-crowd-space)
+    float crEnergy = 0.0f;
+    float crDensity = 0.0f;
+    float crFlowX = 0.5f;
+    float crFlowY = 0.5f;
+    float crSync = 0.0f;
+    std::array<float, 4> crZones { 0.0f, 0.0f, 0.0f, 0.0f };
+
+    // Telemetria Luce AI
+    float lightMeanY = 120.0f;
+    juce::String lightStatus = "OK";
 
     std::vector<TouchLink> touchLinks;
     std::array<bool, kNumTriggers> activeTriggers {};
@@ -316,7 +332,22 @@ public:
 
     // Configurazione dinamica inviata live via SharedMemory + header /frame.jpg
     void setVisionConfig(bool enableHands, bool enableFace, bool enablePose,
-                         bool mirror, bool invertSides, float pinchSensitivity);
+                         bool mirror, bool invertSides, float pinchSensitivity,
+                         bool enableCrowd = false);
+    void setLightConfig(bool autoMode, float gamma, float clahe, float denoise, float sharpen, float wbNeutralize);
+    void setCrowdConfig(bool exhibitionMode, bool freezeHold, float sensitivity, bool excludeTopStrip);
+    void triggerCrowdCaptureBg();
+
+    bool isLightAutoMode() const { return lightAutoMode.load(); }
+    float getLightGamma() const { return lightGamma.load(); }
+    float getLightClahe() const { return lightClahe.load(); }
+    float getLightDenoise() const { return lightDenoise.load(); }
+    float getLightSharpen() const { return lightSharpen.load(); }
+    float getLightWbNeutralize() const { return lightWbNeutralize.load(); }
+    bool isCrowdExhibitionMode() const { return crowdExhibitionMode.load(); }
+    bool isCrowdFreezeHold() const { return crowdFreezeHold.load(); }
+    float getCrowdSensitivity() const { return crowdSensitivity.load(); }
+    bool isCrowdExcludeTopStrip() const { return crowdExcludeTopStrip.load(); }
     void setHandFilter(int filterMode) { handFilterMode.store(filterMode); }
     int getHandFilter() const { return handFilterMode.load(); }
     void setPinchTriggerEnabled(bool enabled) { pinchTriggerEnabled.store(enabled); }
@@ -392,11 +423,27 @@ private:
     std::atomic<bool> visionHandsEnabled { true };
     std::atomic<bool> visionFaceEnabled { false };
     std::atomic<bool> visionPoseEnabled { false };
+    std::atomic<bool> visionCrowdEnabled { false };
     std::atomic<bool> visionMirror { true };
     std::atomic<bool> visionInvertSides { false };
     std::atomic<float> visionPinchSensitivity { 1.0f };
     std::atomic<int> visionBackendMode { 0 }; // 0 = Auto RTX/GPU, 1 = Maxine AR SDK, 2 = MediaPipe VIDEO
     std::atomic<bool> visionKinematicLead { true }; // Anticipo cinematico +14ms per pinch zero-latency
+
+    // Controlli Luce & Pre-Processing AI (zero-copy SHM hdr[6]/hdr[7])
+    std::atomic<bool> lightAutoMode { true };
+    std::atomic<float> lightGamma { 1.0f };
+    std::atomic<float> lightClahe { 0.0f };
+    std::atomic<float> lightDenoise { 0.0f };
+    std::atomic<float> lightSharpen { 0.0f };
+    std::atomic<float> lightWbNeutralize { 0.0f };
+
+    // Controlli Crowd / Spazio & Pubblico
+    std::atomic<bool> crowdExhibitionMode { false };
+    std::atomic<bool> crowdFreezeHold { false };
+    std::atomic<float> crowdSensitivity { 0.5f };
+    std::atomic<uint32_t> crowdBgCaptureSeq { 0 };
+    std::atomic<bool> crowdExcludeTopStrip { false };
 
     std::atomic<bool> clientConnected { false };
     std::atomic<int> clientFps { 0 };

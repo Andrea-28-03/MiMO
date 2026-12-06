@@ -289,7 +289,8 @@ struct CanvasNode
 
     bool isGestureVisionNode() const
     {
-        return id == "hw-gest-hands" || id == "hw-gest-face" || id == "hw-gest-body" || id == "hw-gest-social";
+        return id == "hw-gest-hands" || id == "hw-gest-face" || id == "hw-gest-body"
+            || id == "hw-gest-social" || id == "hw-crowd-space";
     }
 
     bool isAnyVisionNode() const
