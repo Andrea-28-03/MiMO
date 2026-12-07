@@ -41,6 +41,19 @@ public:
 
     void setMidiPatternPaths(const juce::StringArray& paths);
     int getActiveMidiNote() const noexcept { return currentMidiNote.load(std::memory_order_acquire); }
+    bool pullStepTrigger(int& outMidiNote) noexcept
+    {
+        if (pendingStepTrigger.exchange(false, std::memory_order_acq_rel))
+        {
+            outMidiNote = currentMidiNote.load(std::memory_order_acquire);
+            return true;
+        }
+        return false;
+    }
+    float getModulationValue(const juce::String& /*pinId*/ = "mod:out") const noexcept override
+    {
+        return juce::jlimit(0.0f, 1.0f, static_cast<float>(currentMidiNote.load(std::memory_order_acquire)) / 127.0f);
+    }
 
 private:
     double hostSampleRate = 48000.0;
@@ -49,6 +62,7 @@ private:
     std::atomic<int> patternIdx { 0 };
     std::atomic<int> patternCount { 0 };
     std::atomic<int> currentMidiNote { 60 };
+    std::atomic<bool> pendingStepTrigger { false };
     double sampleCursor = 0.0;
     int stepIndex = 0;
 

@@ -373,6 +373,26 @@ void AudioEngine::syncGraph(const std::vector<NodeGraphDescriptor>& descriptors,
                 for (auto& tn : graphNodes) if (tn->id == r.targetNodeId && tn->processor != nullptr) { tn->processor->setChord(srcRoot, srcType); }
             }
         }
+        else if (r.sourcePinId == "sync:style" || r.sourcePinId.startsWith("sync:style"))
+        {
+            if (r.targetPinId == "sync:style" || r.targetPinId.startsWith("sync:style"))
+            {
+                for (const auto& sn : graphNodes)
+                {
+                    if (sn->id == r.sourceNodeId)
+                    {
+                        if (auto* sd = dynamic_cast<dsp::BuddyStyleDirectorNode*>(sn->processor.get()))
+                        {
+                            const auto snap = sd->getStyleContextSnapshot();
+                            for (auto& tn : graphNodes)
+                                if (tn->id == r.targetNodeId && tn->processor != nullptr)
+                                    tn->processor->setStyleContext(snap);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -739,28 +759,44 @@ void AudioEngine::toggleSequencerPlay(const juce::String& nodeId)
 
 void AudioEngine::pushMicrophoneAudio(const float* monoIn, int numSamples, double sourceSampleRate) noexcept
 {
-    if (monoIn == nullptr || numSamples <= 0) return;
+    if (monoIn == nullptr || numSamples <= 0)
+        return;
+    const float* chans[1] = { monoIn };
+    pushMicrophoneChannels(chans, 1, numSamples, sourceSampleRate);
+}
+
+int AudioEngine::pushMicrophoneChannels(const float* const* channels, int numChannels, int numSamples,
+                                        double sourceSampleRate, float* outMonoScratch, int scratchCap) noexcept
+{
+    if (channels == nullptr || numChannels <= 0 || numSamples <= 0)
+        return 0;
+
     if (sourceSampleRate > 1000.0)
         lastMicSampleRate.store(sourceSampleRate, std::memory_order_release);
-    int wr = micRingWriteIndex.load(std::memory_order_relaxed);
-    for (int i = 0; i < numSamples; ++i)
+
+    std::array<float, 4096> localScratch {};
+    const int nToPush = std::min(numSamples, static_cast<int>(localScratch.size()));
+    const int pushed = micBus.pushBlock(channels, numChannels, nToPush, sourceSampleRate, localScratch.data(), nToPush);
+
+    if (outMonoScratch != nullptr && scratchCap > 0)
     {
-        micRingBuffer[static_cast<size_t>(wr % micRingBufferSize)] = monoIn[i];
-        wr++;
+        const int nCopy = std::min(pushed, scratchCap);
+        std::copy_n(localScratch.data(), nCopy, outMonoScratch);
     }
-    micRingWriteIndex.store(wr, std::memory_order_release);
 
     // Buffer dedicato al REC esplicito dei Sampler (nessuna cattura retrospettiva continua)
-    if (!samplerRecBuffer.empty())
+    if (pushed > 0 && !samplerRecBuffer.empty())
     {
         int rWr = samplerRecWriteIdx.load(std::memory_order_relaxed);
-        for (int i = 0; i < numSamples; ++i)
+        for (int i = 0; i < pushed; ++i)
         {
-            samplerRecBuffer[static_cast<size_t>(rWr)] = monoIn[i];
+            samplerRecBuffer[static_cast<size_t>(rWr)] = localScratch[static_cast<size_t>(i)];
             rWr = (rWr + 1) % kSamplerRecMaxSamples;
         }
         samplerRecWriteIdx.store(rWr, std::memory_order_release);
     }
+
+    return pushed;
 }
 
 void AudioEngine::captureMicRingSnippet(int startWriteIdx, const juce::String& sampleKey)
@@ -867,8 +903,30 @@ void AudioEngine::setHand3D(float x, float y, float z, bool isPresent)
 {
     const std::lock_guard<std::mutex> lock(graphMutex);
     for (auto& node : graphNodes)
+    {
         if (auto* theremin = dynamic_cast<dsp::Theremin3DVoice*>(node->processor.get()))
             theremin->setHand3D(x, y, z, isPresent);
+        else if (auto* wind = dynamic_cast<dsp::WindscapeVoice*>(node->processor.get()))
+            wind->setHand3D(x, y, z, isPresent);
+        else if (auto* harp = dynamic_cast<dsp::AeolianHarpVoice*>(node->processor.get()))
+            harp->setHand3D(x, y, z, isPresent);
+        else if (auto* hybrid = dynamic_cast<dsp::EoloHybridVoice*>(node->processor.get()))
+            hybrid->setHand3D(x, y, z, isPresent);
+    }
+}
+
+void AudioEngine::setHandFingers(const std::array<float, 5>& fingers, float fist, float tilt, bool isPresent)
+{
+    const std::lock_guard<std::mutex> lock(graphMutex);
+    for (auto& node : graphNodes)
+    {
+        if (auto* wind = dynamic_cast<dsp::WindscapeVoice*>(node->processor.get()))
+            wind->setHandFingers(fingers, fist, tilt, isPresent);
+        else if (auto* harp = dynamic_cast<dsp::AeolianHarpVoice*>(node->processor.get()))
+            harp->setHandFingers(fingers, fist, tilt, isPresent);
+        else if (auto* hybrid = dynamic_cast<dsp::EoloHybridVoice*>(node->processor.get()))
+            hybrid->setHandFingers(fingers, fist, tilt, isPresent);
+    }
 }
 
 void AudioEngine::setEyeFingerSound(int globalIndex, int soundId)
@@ -979,6 +1037,56 @@ void AudioEngine::cycleBufferSize()
     auto setup = deviceManager->getAudioDeviceSetup();
     setup.bufferSize = sizes[nextIdx];
     deviceManager->setAudioDeviceSetup(setup, true);
+}
+
+juce::StringArray AudioEngine::getAvailableAudioDeviceTypes() const
+{
+    juce::StringArray out;
+    if (deviceManager == nullptr) return out;
+    for (auto* t : deviceManager->getAvailableDeviceTypes())
+        if (t != nullptr) out.add(t->getTypeName());
+    return out;
+}
+
+bool AudioEngine::setAudioDeviceType(const juce::String& typeName)
+{
+    if (deviceManager == nullptr || typeName.isEmpty()) return false;
+    deviceManager->setCurrentAudioDeviceType(typeName, true);
+    return true;
+}
+
+juce::Array<double> AudioEngine::getAvailableSampleRates() const
+{
+    if (deviceManager == nullptr) return {};
+    if (auto* dev = deviceManager->getCurrentAudioDevice())
+        return dev->getAvailableSampleRates();
+    return {};
+}
+
+bool AudioEngine::setSampleRate(double rate)
+{
+    if (deviceManager == nullptr || rate <= 0.0) return false;
+    auto setup = deviceManager->getAudioDeviceSetup();
+    setup.sampleRate = rate;
+    deviceManager->setAudioDeviceSetup(setup, true);
+    return true;
+}
+
+juce::Array<int> AudioEngine::getAvailableBufferSizes() const
+{
+    if (deviceManager == nullptr) return {};
+    if (auto* dev = deviceManager->getCurrentAudioDevice())
+        return dev->getAvailableBufferSizes();
+    return {};
+}
+
+bool AudioEngine::setBufferSize(int bufferSize)
+{
+    if (deviceManager == nullptr || bufferSize <= 0) return false;
+    auto setup = deviceManager->getAudioDeviceSetup();
+    setup.bufferSize = bufferSize;
+    deviceManager->setAudioDeviceSetup(setup, true);
+    return true;
 }
 
 void AudioEngine::toggleMultiChannelStudioIo()

@@ -115,7 +115,9 @@ void MicWorker::run()
 
     int handledGen = -1;
     int silentCheckCounter = 0;
-    bool autoFallbackTried = false;
+    int deadStreamTicks = 0;
+    bool deadReopenAttempted = false;
+    uint64_t lastObservedCallbacks = owner.micCallbackCounter.load(std::memory_order_relaxed);
 
     while (!threadShouldExit())
     {
@@ -124,54 +126,66 @@ void MicWorker::run()
 
         if (!want)
         {
-            if (inDevice != nullptr || outDevice != nullptr || owner.micStateAtomic.load() != static_cast<int>(HwState::Off))
+            if (inDevice != nullptr || owner.micStateAtomic.load() != static_cast<int>(HwState::Off))
             {
                 closeDevices();
                 owner.setMicStatus(HwState::Off, "Microfono spento");
             }
             handledGen = -1;
             silentCheckCounter = 0;
-            autoFallbackTried = false;
+            deadStreamTicks = 0;
+            deadReopenAttempted = false;
+            owner.micSilentWarning.store(false, std::memory_order_relaxed);
+            owner.micLowQualityWarning.store(false, std::memory_order_relaxed);
         }
         else if (gen != handledGen)
         {
             handledGen = gen;
             silentCheckCounter = 0;
+            deadStreamTicks = 0;
+            lastObservedCallbacks = owner.micCallbackCounter.load(std::memory_order_relaxed);
             closeDevices();
             openDevices();
         }
         else if (inDevice != nullptr && owner.micStateAtomic.load() == static_cast<int>(HwState::Running))
         {
-            // Se il dispositivo scelto automaticamente produce 0.0 assoluto per ~2.5s, prova il prossimo microfono fisico
-            if (owner.realMicPeakRaw.load() <= 0.000001f)
+            const uint64_t curCallbacks = owner.micCallbackCounter.load(std::memory_order_relaxed);
+            const bool engineUsingPhysical = owner.audioEngine.getMicBus().isPhysicalEngineInputActive();
+
+            if (!engineUsingPhysical && curCallbacks == lastObservedCallbacks)
             {
-                if (++silentCheckCounter == 16 && !autoFallbackTried)
+                if (++deadStreamTicks >= 15) // ~2.25s senza callback WASAPI
                 {
-                    autoFallbackTried = true;
-                    juce::StringArray list;
+                    deadStreamTicks = 0;
+                    if (!deadReopenAttempted)
                     {
-                        const juce::ScopedLock sl(owner.micInfoLock);
-                        list = owner.micDeviceList;
+                        deadReopenAttempted = true;
+                        owner.setMicStatus(HwState::Starting, "Riconnessione microfono...");
+                        reopenGen.fetch_add(1);
                     }
-                    if (list.size() > 1)
+                    else
                     {
-                        const int cur = owner.micDeviceIndex.load();
-                        for (int step = 1; step < list.size(); ++step)
-                        {
-                            const int cand = (cur + step) % list.size();
-                            if (scoreMicDeviceName(list[cand]) > -50)
-                            {
-                                owner.micDeviceIndex.store(cand);
-                                reopenGen.fetch_add(1);
-                                break;
-                            }
-                        }
+                        owner.setMicStatus(HwState::Error, "Stream microfono fermo (controlla cavo o Privacy)");
                     }
                 }
             }
             else
             {
-                silentCheckCounter = 0;
+                lastObservedCallbacks = curCallbacks;
+                deadStreamTicks = 0;
+                deadReopenAttempted = false;
+
+                // Non cambiare mai il microfono dell'utente di nascosto: segnala solo silenzio prolungato
+                if (owner.realMicPeakRaw.load(std::memory_order_relaxed) <= 0.00001f)
+                {
+                    if (++silentCheckCounter >= 20)
+                        owner.micSilentWarning.store(true, std::memory_order_relaxed);
+                }
+                else
+                {
+                    silentCheckCounter = 0;
+                    owner.micSilentWarning.store(false, std::memory_order_relaxed);
+                }
             }
         }
 
@@ -186,115 +200,11 @@ void MicWorker::run()
    #endif
 }
 
-void MicWorker::audioDeviceIOCallbackWithContext(const float* const* /*inputChannelData*/,
-                                                 int /*numInputChannels*/,
-                                                 float* const* outputChannelData,
-                                                 int numOutputChannels,
-                                                 int numSamples,
-                                                 const juce::AudioIODeviceCallbackContext& /*context*/)
-{
-    if (outputChannelData == nullptr || numOutputChannels <= 0 || numSamples <= 0)
-        return;
-
-    if (owner.synthTriggerPending.exchange(false))
-    {
-        owner.synthEnv = juce::jlimit(0.25f, 1.0f, owner.synthHitVelocity.load());
-        owner.synthPitchEnv = 1.0f;
-    }
-
-    if (owner.synthEnv <= 0.0005f)
-    {
-        for (int ch = 0; ch < numOutputChannels; ++ch)
-            if (outputChannelData[ch] != nullptr)
-                juce::FloatVectorOperations::clear(outputChannelData[ch], numSamples);
-        return;
-    }
-
-    const float sr = static_cast<float>(std::max(8000.0, owner.synthSampleRate));
-    const int instType = owner.synthInstrumentType.load();
-    const float cutoffHz = juce::jlimit(80.0f, 12000.0f, owner.synthFilterCutoffHz.load());
-    const float reso = juce::jlimit(0.05f, 0.92f, owner.synthFilterReso.load());
-    const float masterGain = juce::jlimit(0.0f, 2.0f, owner.synthMasterGain.load());
-
-    const float f = juce::jlimit(0.01f, 0.85f, 2.0f * std::sin(juce::MathConstants<float>::pi * std::min(cutoffHz, sr * 0.42f) / sr));
-    const float q = 1.0f - reso * 0.85f;
-
-    float* outL = outputChannelData[0];
-    float* outR = (numOutputChannels > 1) ? outputChannelData[1] : nullptr;
-
-    for (int i = 0; i < numSamples; ++i)
-    {
-        owner.synthRng = owner.synthRng * 1664525u + 1013904223u;
-        const float noise = (static_cast<float>(owner.synthRng & 0xFFFFu) / 32768.0f) - 1.0f;
-
-        float baseFreq = 58.0f;
-        float pitchDrop = 160.0f;
-        float envDecay = 0.99935f;
-        float noiseMix = 0.28f;
-
-        if (instType == 1) // Tamburi Giocattolo / Snare
-        {
-            baseFreq = 145.0f;
-            pitchDrop = 220.0f;
-            envDecay = 0.9991f;
-            noiseMix = 0.55f;
-        }
-        else if (instType == 2) // Piano Feltro / Carillon / Melodico
-        {
-            baseFreq = 220.0f;
-            pitchDrop = 12.0f;
-            envDecay = 0.99965f;
-            noiseMix = 0.06f;
-        }
-        else if (instType == 3) // Synth / Theremin / Pad
-        {
-            baseFreq = 110.0f + (cutoffHz / 12000.0f) * 330.0f;
-            pitchDrop = 40.0f;
-            envDecay = 0.9997f;
-            noiseMix = 0.10f;
-        }
-
-        const float freq = baseFreq + owner.synthPitchEnv * pitchDrop;
-        owner.synthPhase += freq / sr;
-        if (owner.synthPhase >= 1.0f)
-            owner.synthPhase -= 1.0f;
-
-        const float tone = std::sin(owner.synthPhase * juce::MathConstants<float>::twoPi)
-                         + 0.35f * std::sin(owner.synthPhase * juce::MathConstants<float>::twoPi * 2.0f);
-        const float raw = (tone * (1.0f - noiseMix) + noise * noiseMix * owner.synthPitchEnv) * owner.synthEnv;
-
-        // Filtro SVF 12dB/oct controllato dalle manopole Cutoff/Risonanza nel Canvas!
-        owner.synthFilterLp += f * owner.synthFilterBp;
-        const float hp = raw - owner.synthFilterLp - q * owner.synthFilterBp;
-        owner.synthFilterBp += f * hp;
-
-        const float sample = juce::jlimit(-0.95f, 0.95f, owner.synthFilterLp * 0.55f * masterGain);
-
-        if (outL != nullptr) outL[i] = sample;
-        if (outR != nullptr) outR[i] = sample;
-
-        owner.synthEnv *= envDecay;
-        owner.synthPitchEnv *= 0.9975f;
-    }
-
-    for (int ch = 2; ch < numOutputChannels; ++ch)
-        if (outputChannelData[ch] != nullptr)
-            juce::FloatVectorOperations::clear(outputChannelData[ch], numSamples);
-}
-
-void MicWorker::audioDeviceAboutToStart(juce::AudioIODevice* dev)
-{
-    if (dev != nullptr && dev->getCurrentSampleRate() > 0.0)
-        owner.synthSampleRate = dev->getCurrentSampleRate();
-}
-
-void MicWorker::audioDeviceStopped()
-{
-}
-
 void MicWorker::openDevices()
 {
     owner.setMicStatus(HwState::Starting, "Avvio microfono...");
+    owner.micSilentWarning.store(false, std::memory_order_relaxed);
+    owner.micLowQualityWarning.store(false, std::memory_order_relaxed);
 
     if (wasapiType == nullptr)
         wasapiType.reset(juce::AudioIODeviceType::createAudioIODeviceType_WASAPI(juce::WASAPIDeviceMode::shared));
@@ -307,7 +217,6 @@ void MicWorker::openDevices()
 
     wasapiType->scanForDevices();
     const auto inNames = wasapiType->getDeviceNames(true);
-    const auto outNames = wasapiType->getDeviceNames(false);
 
     {
         const juce::ScopedLock sl(owner.micInfoLock);
@@ -321,6 +230,18 @@ void MicWorker::openDevices()
     }
 
     int desiredIdx = owner.micDeviceIndex.load();
+    if (owner.preferredMicName.isNotEmpty())
+    {
+        for (int i = 0; i < inNames.size(); ++i)
+        {
+            if (inNames[i].equalsIgnoreCase(owner.preferredMicName))
+            {
+                desiredIdx = i;
+                break;
+            }
+        }
+    }
+
     if (desiredIdx < 0 || desiredIdx >= inNames.size())
     {
         int bestScore = -9999;
@@ -349,12 +270,44 @@ void MicWorker::openDevices()
         std::unique_ptr<juce::AudioIODevice> dev(wasapiType->createDevice({}, inNames[cand]));
         if (dev != nullptr)
         {
+            const int availCh = std::max(1, dev->getInputChannelNames().size());
             juce::BigInteger inChans;
-            inChans.setRange(0, 2, true);
+            inChans.setRange(0, juce::jlimit(1, 4, availCh), true);
             juce::BigInteger outChans;
-            const auto err = dev->open(inChans, outChans, 0.0, 0);
+
+            // Scegli sample rate preferendo 48 kHz -> 44.1 kHz -> default OS
+            double targetSr = 0.0;
+            const auto rates = dev->getAvailableSampleRates();
+            for (double r : rates)
+                if (std::abs(r - 48000.0) < 1.0) { targetSr = r; break; }
+            if (targetSr <= 0.0)
+            {
+                for (double r : rates)
+                    if (std::abs(r - 44100.0) < 1.0) { targetSr = r; break; }
+            }
+
+            // Buffer size compatto a bassa latenza se supportato dal driver
+            int targetBuf = 0;
+            const auto bufSizes = dev->getAvailableBufferSizes();
+            for (int bs : bufSizes)
+            {
+                if (bs == 256 || bs == 480 || bs == 512)
+                {
+                    targetBuf = bs;
+                    if (bs == 256) break;
+                }
+            }
+
+            auto err = dev->open(inChans, outChans, targetSr, targetBuf);
+            if (err.isNotEmpty() && (targetSr > 0.0 || targetBuf > 0))
+                err = dev->open(inChans, outChans, 0.0, 0);
+
             if (err.isEmpty() && dev->isOpen())
             {
+                const double actualSr = dev->getCurrentSampleRate();
+                if (actualSr > 0.0 && actualSr <= 22050.0)
+                    owner.micLowQualityWarning.store(true, std::memory_order_relaxed);
+
                 dev->start(&owner);
                 inDevice = std::move(dev);
                 openedIdx = cand;
@@ -370,29 +323,12 @@ void MicWorker::openDevices()
     }
 
     owner.micDeviceIndex.store(openedIdx);
+    owner.preferredMicName = inNames[openedIdx];
     {
         const juce::ScopedLock sl(owner.micInfoLock);
         owner.micDeviceName = inNames[openedIdx];
     }
     owner.setMicStatus(HwState::Running, "In ascolto");
-
-    // Apre in modo indipendente anche l'uscita audio per far suonare i colpi di batteria
-    if (!outNames.isEmpty() && !threadShouldExit())
-    {
-        const int defOut = juce::jlimit(0, outNames.size() - 1, wasapiType->getDefaultDeviceIndex(false));
-        std::unique_ptr<juce::AudioIODevice> oDev(wasapiType->createDevice(outNames[defOut], {}));
-        if (oDev != nullptr)
-        {
-            juce::BigInteger inC;
-            juce::BigInteger outC;
-            outC.setRange(0, 2, true);
-            if (oDev->open(inC, outC, 0.0, 0).isEmpty() && oDev->isOpen())
-            {
-                oDev->start(this);
-                outDevice = std::move(oDev);
-            }
-        }
-    }
 }
 
 void MicWorker::closeDevices()
@@ -403,15 +339,10 @@ void MicWorker::closeDevices()
         inDevice->close();
         inDevice.reset();
     }
-    if (outDevice != nullptr)
-    {
-        outDevice->stop();
-        outDevice->close();
-        outDevice.reset();
-    }
     owner.realMicLevel.store(0.0f);
     owner.realMicPeakRaw.store(0.0f);
     owner.realMicTriggered.store(false);
+    owner.micSilentWarning.store(false, std::memory_order_relaxed);
 }
 
 // =============================================================================

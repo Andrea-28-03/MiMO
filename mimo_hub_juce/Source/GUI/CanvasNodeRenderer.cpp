@@ -10,6 +10,8 @@
 #include "MixingEffectsUi.h"
 #include "VisualModuleUi.h"
 #include "RhythmSeqModuleUi.h"
+#include "BuddyBandUi.h"
+#include "WindModuleUi.h"
 #include "PluginBridgeUi.h"
 #include "ScriptNodeUi.h"
 #include "MainComponent.h"
@@ -56,7 +58,15 @@ void CanvasRenderer::paintCanvasNode(juce::Graphics& g, MainComponent& comp, con
     {
         return;
     }
+    if (BuddyBandUi::paintIfHandled(g, comp, node, box, seed, isNodeSelected, glow))
+    {
+        return;
+    }
     if (RhythmSeqModuleUi::paintIfHandled(g, comp, node, box, seed, isNodeSelected, glow))
+    {
+        return;
+    }
+    if (WindModuleUi::paintIfHandled(g, comp, node, box, seed, isNodeSelected, glow))
     {
         return;
     }

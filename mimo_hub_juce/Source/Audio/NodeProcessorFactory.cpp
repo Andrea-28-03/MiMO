@@ -86,6 +86,16 @@ std::unique_ptr<NodeAudioProcessor> NodeProcessorFactory::createProcessorForNode
 
     if (id.startsWithIgnoreCase("buddy-style-director"))
         return std::make_unique<dsp::BuddyStyleDirectorNode>();
+    if (id.startsWithIgnoreCase("buddy-drummer"))
+        return std::make_unique<dsp::BuddyDrummerNode>();
+    if (id.startsWithIgnoreCase("buddy-bass"))
+        return std::make_unique<dsp::BuddyBassistNode>();
+    if (id.startsWithIgnoreCase("buddy-piano"))
+        return std::make_unique<dsp::BuddyPianoNode>();
+    if (id.startsWithIgnoreCase("buddy-guitar"))
+        return std::make_unique<dsp::BuddyGuitaristNode>();
+    if (id.startsWithIgnoreCase("buddy-melody"))
+        return std::make_unique<dsp::BuddyMelodistNode>();
 
     // 3. Moduli Mixer / Traccia Canzone / Sequencer / Arpeggiatore / Accordi / Master Clock
     if (id.startsWithIgnoreCase("node-song-mixer") || id.startsWithIgnoreCase("mixer") || full.contains("song part mixer") || full.contains("mixer"))
@@ -156,6 +166,12 @@ std::unique_ptr<NodeAudioProcessor> NodeProcessorFactory::createProcessorForNode
         return std::make_unique<dsp::SoundFontInstrumentProcessor>(lockedCatId);
     }
 
+    if (id.startsWithIgnoreCase("ins-wind-theremin") || full.contains("windscape"))
+        return std::make_unique<dsp::WindscapeVoice>();
+    if (id.startsWithIgnoreCase("ins-aeolian-harp") || full.contains("arpa eolica"))
+        return std::make_unique<dsp::AeolianHarpVoice>();
+    if (id.startsWithIgnoreCase("ins-wind-hybrid") || full.contains("eolo hybrid"))
+        return std::make_unique<dsp::EoloHybridVoice>();
     if (full.contains("theremin")) return std::make_unique<dsp::Theremin3DVoice>();
     if (full.contains("karplus") || full.contains("pluck") || full.contains("kalimba") || full.contains("box") || full.contains("carillon"))
         return std::make_unique<dsp::KarplusPluckVoice>();

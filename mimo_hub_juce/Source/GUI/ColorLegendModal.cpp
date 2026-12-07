@@ -46,7 +46,16 @@ void ColorLegendModal::paint(juce::Graphics& g, MainComponent& comp)
                static_cast<int>(modal.getX() + 22), static_cast<int>(modal.getY() + 36),
                static_cast<int>(modal.getWidth() - 90), 16, juce::Justification::centredLeft);
 
-    // Pulsante Chiudi [X]
+    // Pulsante Chiudi [X] e eventuale "<- Impostazioni"
+    if (comp.returnToSettingsOnClose)
+    {
+        juce::Rectangle<float> backBtn(modal.getRight() - 158.0f, modal.getY() + 14.0f, 114.0f, 24.0f);
+        MiMOLookAndFeel::drawSketchBox(g, backBtn, 962, MiMOLookAndFeel::familyInput, 0.35f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(11.0f, juce::Font::bold));
+        g.drawText(juce::String::fromUTF8("\xe2\x86\x90 Impostazioni"), backBtn.toNearestInt(), juce::Justification::centred);
+    }
+
     juce::Rectangle<float> closeBtn(modal.getRight() - 36.0f, modal.getY() + 14.0f, 24.0f, 24.0f);
     MiMOLookAndFeel::drawSketchBox(g, closeBtn, 961, MiMOLookAndFeel::crayonCherry, 0.40f);
     g.setColour(MiMOLookAndFeel::fountainInk);
@@ -176,10 +185,16 @@ bool ColorLegendModal::handleMouseDown(MainComponent& comp, const juce::Point<fl
 {
     const auto modal = getModalBounds(comp.getWidth(), comp.getHeight());
     juce::Rectangle<float> closeBtn(modal.getRight() - 36.0f, modal.getY() + 14.0f, 24.0f, 24.0f);
+    juce::Rectangle<float> backBtn(modal.getRight() - 158.0f, modal.getY() + 14.0f, 114.0f, 24.0f);
 
-    if (closeBtn.contains(pt) || !modal.contains(pt))
+    if (closeBtn.contains(pt) || !modal.contains(pt) || (comp.returnToSettingsOnClose && backBtn.contains(pt)))
     {
         comp.colorLegendModalOpen = false;
+        if (comp.returnToSettingsOnClose)
+        {
+            comp.audioStudioModalOpen = true;
+            comp.returnToSettingsOnClose = false;
+        }
         comp.repaint();
         return true;
     }

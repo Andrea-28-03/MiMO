@@ -22,6 +22,9 @@ public:
     static bool isFolderDeckId(const juce::String& id) noexcept;
     static bool isIsfShaderId(const juce::String& id) noexcept;
     static bool isBeatPulseId(const juce::String& id) noexcept;
+    static bool isSynthGenId(const juce::String& id) noexcept;
+    static bool isColorPaletteId(const juce::String& id) noexcept;
+    static bool isLayerMixerId(const juce::String& id) noexcept;
     static bool isStageOutId(const juce::String& id) noexcept;
     static bool isWledOutId(const juce::String& id) noexcept;
     static bool isArtNetOutId(const juce::String& id) noexcept;
@@ -45,6 +48,12 @@ public:
 
 private:
     static juce::Image getWebcamSnapshot(const MainComponent& comp);
+    static mimo::visual::VisualPipelineSpec resolvePipelineInternal(const MainComponent& comp,
+                                                                    const juce::String& targetNodeId,
+                                                                    bool includeSelf,
+                                                                    const juce::String& incomingPinFilter,
+                                                                    juce::StringArray visited,
+                                                                    int depth);
     static mimo::visual::VisualPipelineSpec resolveUpstreamPipeline(const MainComponent& comp,
                                                                     const juce::String& targetNodeId,
                                                                     bool includeSelfIfShader);

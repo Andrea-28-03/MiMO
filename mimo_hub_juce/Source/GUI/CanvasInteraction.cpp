@@ -2,6 +2,8 @@
 #include "AutoModuleRenderer.h"
 #include "TrackCardGroupUi.h"
 #include "RhythmSeqModuleUi.h"
+#include "BuddyBandUi.h"
+#include "WindModuleUi.h"
 #include "CanvasContextMenu.h"
 #include "CanvasStage14Modules.h"
 #include "VocalSketchModuleUi.h"
@@ -1036,7 +1038,11 @@ void CanvasInteraction::handleMouseDown(MainComponent& comp, const juce::MouseEv
                     return;
                 if (VisualModuleUi::handleMouseDownIfHandled(comp, *it, worldPt))
                     return;
+                if (BuddyBandUi::handleMouseDownIfHandled(comp, *it, worldPt, e))
+                    return;
                 if (RhythmSeqModuleUi::handleMouseDownIfHandled(comp, *it, worldPt, e))
+                    return;
+                if (WindModuleUi::handleMouseDownIfHandled(comp, *it, worldPt, e))
                     return;
 
                 const bool isLfo = it->id.containsIgnoreCase("lfo") || it->id.containsIgnoreCase("mod_lfo");
@@ -1843,6 +1849,10 @@ void CanvasInteraction::handleMouseDoubleClick(MainComponent& comp, const juce::
     for (auto it = comp.nodes.rbegin(); it != comp.nodes.rend(); ++it)
     {
         if (MixingEffectsUi::handleDoubleClickIfHandled(comp, *it, worldPt))
+            return;
+        if (WindModuleUi::handleDoubleClickIfHandled(comp, *it, worldPt))
+            return;
+        if (BuddyBandUi::handleDoubleClickIfHandled(comp, *it, worldPt))
             return;
         if (it->mimoModId.isNotEmpty() && AutoModuleRenderer::handleDoubleClick(comp, *it, worldPt))
             return;

@@ -607,6 +607,247 @@ void applyEffectStage(juce::Image& workImg,
         }
     }
 }
+
+void renderProprietaryGenerator(juce::Image& canvas,
+                                 const VisualPipelineSpec& spec,
+                                 const VisualOutputFrame& frame)
+{
+    const int w = canvas.getWidth();
+    const int h = canvas.getHeight();
+    if (w <= 0 || h <= 0)
+        return;
+
+    const float speed = juce::jlimit(0.1f, 3.0f, spec.generatorSpeed);
+    const float energy = juce::jlimit(0.05f, 1.0f, spec.generatorEnergy * (0.45f + frame.energy * 0.75f + spec.generatorPulse * 0.4f));
+    const float t = frame.shaderTime * speed;
+    const float hueBase = std::fmod(std::max(0.0f, spec.generatorHue + frame.hue * 0.25f), 1.0f);
+    const int style = ((spec.generatorStyle % 6) + 6) % 6;
+
+    juce::Graphics g(canvas);
+    g.fillAll(juce::Colour(0xFF070B12));
+
+    const float fw = static_cast<float>(w);
+    const float fh = static_cast<float>(h);
+    const float cx = fw * 0.5f;
+    const float cy = fh * 0.5f;
+
+    if (style == 0) // Aurora Ondosa
+    {
+        for (int band = 0; band < 5; ++band)
+        {
+            const float bf = static_cast<float>(band);
+            const auto col = juce::Colour::fromHSV(std::fmod(hueBase + bf * 0.08f, 1.0f), 0.85f, 0.92f, 0.32f + energy * 0.35f);
+            juce::Path p;
+            const int segs = 28;
+            for (int i = 0; i <= segs; ++i)
+            {
+                const float u = static_cast<float>(i) / static_cast<float>(segs);
+                const float px = u * fw;
+                const float py = cy + std::sin(u * 5.5f + t * (1.2f + bf * 0.25f) + bf * 0.9f) * fh * (0.14f + energy * 0.22f)
+                                    + (bf - 2.0f) * fh * 0.06f;
+                if (i == 0) p.startNewSubPath(px, py);
+                else p.lineTo(px, py);
+            }
+            g.setColour(col);
+            g.strokePath(p, juce::PathStrokeType(3.5f + energy * 6.0f));
+        }
+    }
+    else if (style == 1) // Particelle Vento
+    {
+        const int count = 26;
+        for (int i = 0; i < count; ++i)
+        {
+            const float fi = static_cast<float>(i);
+            const float u = std::fmod(fi * 0.173f + t * (0.28f + (i % 4) * 0.10f), 1.0f);
+            const float yBase = (0.10f + 0.80f * std::fmod(fi * 0.317f, 1.0f)) * fh;
+            const float py = yBase + std::sin(u * 8.0f + fi) * fh * 0.06f * energy;
+            const float px = u * fw;
+            const float len = 10.0f + energy * 24.0f;
+            const auto col = juce::Colour::fromHSV(std::fmod(hueBase + fi * 0.03f, 1.0f), 0.78f, 0.95f, 0.45f + 0.45f * std::sin(u * kPi));
+            g.setColour(col);
+            g.drawLine(px - len, py, px, py, 1.8f + energy * 1.4f);
+            g.fillEllipse(px - 2.0f, py - 2.0f, 4.0f, 4.0f);
+        }
+    }
+    else if (style == 2) // Anelli Spettrali
+    {
+        const float maxR = std::min(fw, fh) * 0.48f;
+        for (int r = 1; r <= 6; ++r)
+        {
+            const float rf = static_cast<float>(r) / 6.0f;
+            const float pulseMod = 1.0f + std::sin(t * 2.4f - rf * 4.5f) * 0.14f * energy + frame.beatPulse * 0.18f;
+            const float rad = maxR * rf * pulseMod;
+            const auto col = juce::Colour::fromHSV(std::fmod(hueBase + rf * 0.25f, 1.0f), 0.88f, 0.95f, 0.75f);
+            g.setColour(col);
+            g.drawEllipse(cx - rad, cy - rad, rad * 2.0f, rad * 2.0f, 2.0f + energy * 2.2f);
+        }
+    }
+    else if (style == 3) // Griglia Neon
+    {
+        const float horizonY = fh * 0.36f;
+        const auto gridCol = juce::Colour::fromHSV(hueBase, 0.90f, 0.96f, 0.80f);
+        g.setColour(gridCol.withAlpha(0.35f));
+        g.drawLine(0.0f, horizonY, fw, horizonY, 1.5f);
+        for (int i = -5; i <= 5; ++i)
+        {
+            const float xTop = cx + static_cast<float>(i) * fw * 0.06f;
+            const float xBot = cx + static_cast<float>(i) * fw * 0.18f;
+            g.setColour(gridCol.withAlpha(0.55f));
+            g.drawLine(xTop, horizonY, xBot, fh, 1.2f);
+        }
+        const float scroll = std::fmod(t * 0.9f, 1.0f);
+        for (int row = 0; row < 7; ++row)
+        {
+            const float u = std::fmod((static_cast<float>(row) / 7.0f) + scroll / 7.0f, 1.0f);
+            const float y = horizonY + (u * u) * (fh - horizonY);
+            g.setColour(gridCol.withAlpha(0.25f + u * 0.65f));
+            g.drawLine(0.0f, y, fw, y, 1.0f + u * 1.4f);
+        }
+        const float sunR = std::min(fw, fh) * (0.16f + energy * 0.05f);
+        g.setColour(juce::Colour::fromHSV(std::fmod(hueBase + 0.14f, 1.0f), 0.85f, 1.0f, 0.85f));
+        g.fillEllipse(cx - sunR, horizonY - sunR * 0.85f, sunR * 2.0f, sunR * 2.0f);
+    }
+    else if (style == 4) // Onde Lissajous
+    {
+        juce::Path p;
+        const int steps = 120;
+        const float ax = 2.0f + std::floor(std::fmod(t * 0.25f, 3.0f));
+        const float by = 3.0f;
+        const float rx = fw * (0.34f + energy * 0.10f);
+        const float ry = fh * (0.34f + energy * 0.10f);
+        for (int i = 0; i <= steps; ++i)
+        {
+            const float u = static_cast<float>(i) / static_cast<float>(steps) * kTwoPi;
+            const float px = cx + std::sin(ax * u + t * 1.3f) * rx;
+            const float py = cy + std::sin(by * u) * ry;
+            if (i == 0) p.startNewSubPath(px, py);
+            else p.lineTo(px, py);
+        }
+        g.setColour(juce::Colour::fromHSV(hueBase, 0.88f, 0.98f, 0.88f));
+        g.strokePath(p, juce::PathStrokeType(2.2f + energy * 2.0f));
+    }
+    else // Nebulosa Fluida
+    {
+        for (int orb = 0; orb < 5; ++orb)
+        {
+            const float fo = static_cast<float>(orb);
+            const float ox = cx + std::sin(t * 0.7f + fo * 1.4f) * fw * 0.26f;
+            const float oy = cy + std::cos(t * 0.55f + fo * 1.9f) * fh * 0.24f;
+            const float rad = std::min(fw, fh) * (0.20f + 0.14f * energy);
+            const auto col = juce::Colour::fromHSV(std::fmod(hueBase + fo * 0.13f, 1.0f), 0.82f, 0.95f, 0.42f);
+            juce::ColourGradient grad(col, ox, oy, col.withAlpha(0.0f), ox + rad, oy + rad, true);
+            g.setGradientFill(grad);
+            g.fillEllipse(ox - rad, oy - rad, rad * 2.0f, rad * 2.0f);
+        }
+    }
+}
+
+void applyPaletteGrading(juce::Image& img, const VisualPipelineSpec& spec)
+{
+    if (!spec.hasPaletteTint || !img.isValid())
+        return;
+    const int w = img.getWidth();
+    const int h = img.getHeight();
+    if (w <= 0 || h <= 0)
+        return;
+
+    juce::Image::BitmapData bd(img, juce::Image::BitmapData::readWrite);
+    const float sat = juce::jlimit(0.0f, 1.5f, spec.paletteSat);
+    const float bri = juce::jlimit(0.2f, 1.5f, spec.paletteBright);
+    const float pR = spec.palettePrimary.getFloatRed();
+    const float pG = spec.palettePrimary.getFloatGreen();
+    const float pB = spec.palettePrimary.getFloatBlue();
+    const float sR = spec.paletteSecondary.getFloatRed();
+    const float sG = spec.paletteSecondary.getFloatGreen();
+    const float sB = spec.paletteSecondary.getFloatBlue();
+
+    for (int y = 0; y < h; ++y)
+    {
+        auto* row = reinterpret_cast<juce::PixelARGB*>(bd.getLinePointer(y));
+        for (int x = 0; x < w; ++x)
+        {
+            const float r = static_cast<float>(row[x].getRed()) / 255.0f;
+            const float g = static_cast<float>(row[x].getGreen()) / 255.0f;
+            const float b = static_cast<float>(row[x].getBlue()) / 255.0f;
+            const float lum = juce::jlimit(0.0f, 1.0f, 0.299f * r + 0.587f * g + 0.114f * b);
+            const float tR = juce::jmap(lum, pR, sR);
+            const float tG = juce::jmap(lum, pG, sG);
+            const float tB = juce::jmap(lum, pB, sB);
+            const float mixAmt = 0.58f * std::min(1.0f, sat);
+            const float outR = juce::jlimit(0.0f, 1.0f, juce::jmap(mixAmt, lum * (1.0f - sat) + r * sat, tR) * bri);
+            const float outG = juce::jlimit(0.0f, 1.0f, juce::jmap(mixAmt, lum * (1.0f - sat) + g * sat, tG) * bri);
+            const float outB = juce::jlimit(0.0f, 1.0f, juce::jmap(mixAmt, lum * (1.0f - sat) + b * sat, tB) * bri);
+            row[x].setARGB(255, clampByte(outR * 255.0f), clampByte(outG * 255.0f), clampByte(outB * 255.0f));
+        }
+    }
+}
+
+void blendImagesInPlace(juce::Image& dstA, const juce::Image& srcB, float crossfade, float opacity, int blendMode)
+{
+    if (!dstA.isValid() || !srcB.isValid())
+        return;
+    const int w = dstA.getWidth();
+    const int h = dstA.getHeight();
+    if (w <= 0 || h <= 0 || srcB.getWidth() <= 0 || srcB.getHeight() <= 0)
+        return;
+
+    juce::Image scaledB = (srcB.getWidth() == w && srcB.getHeight() == h)
+        ? srcB
+        : srcB.rescaled(w, h, juce::Graphics::lowResamplingQuality);
+
+    juce::Image::BitmapData bdA(dstA, juce::Image::BitmapData::readWrite);
+    juce::Image::BitmapData bdB(scaledB, juce::Image::BitmapData::readOnly);
+
+    const float cf = juce::jlimit(0.0f, 1.0f, crossfade);
+    const float op = juce::jlimit(0.0f, 1.0f, opacity);
+    const int mode = ((blendMode % 4) + 4) % 4;
+
+    for (int y = 0; y < h; ++y)
+    {
+        auto* rowA = reinterpret_cast<juce::PixelARGB*>(bdA.getLinePointer(y));
+        const auto* rowB = reinterpret_cast<const juce::PixelARGB*>(bdB.getLinePointer(y));
+        for (int x = 0; x < w; ++x)
+        {
+            const float aR = static_cast<float>(rowA[x].getRed()) / 255.0f;
+            const float aG = static_cast<float>(rowA[x].getGreen()) / 255.0f;
+            const float aB = static_cast<float>(rowA[x].getBlue()) / 255.0f;
+            const float bR = static_cast<float>(rowB[x].getRed()) / 255.0f;
+            const float bG = static_cast<float>(rowB[x].getGreen()) / 255.0f;
+            const float bB = static_cast<float>(rowB[x].getBlue()) / 255.0f;
+
+            float oR = aR, oG = aG, oB = aB;
+            if (mode == 0) // Mix (Crossfade)
+            {
+                oR = juce::jmap(cf, aR, bR);
+                oG = juce::jmap(cf, aG, bG);
+                oB = juce::jmap(cf, aB, bB);
+            }
+            else if (mode == 1) // Additivo
+            {
+                oR = std::min(1.0f, aR * (1.0f - cf * 0.5f) + bR * cf);
+                oG = std::min(1.0f, aG * (1.0f - cf * 0.5f) + bG * cf);
+                oB = std::min(1.0f, aB * (1.0f - cf * 0.5f) + bB * cf);
+            }
+            else if (mode == 2) // Schermo (Screen)
+            {
+                const float sbR = bR * cf;
+                const float sbG = bG * cf;
+                const float sbB = bB * cf;
+                oR = 1.0f - (1.0f - aR) * (1.0f - sbR);
+                oG = 1.0f - (1.0f - aG) * (1.0f - sbG);
+                oB = 1.0f - (1.0f - aB) * (1.0f - sbB);
+            }
+            else // Differenza
+            {
+                oR = std::abs(aR - bR * cf);
+                oG = std::abs(aG - bG * cf);
+                oB = std::abs(aB - bB * cf);
+            }
+
+            rowA[x].setARGB(255, clampByte(oR * op * 255.0f), clampByte(oG * op * 255.0f), clampByte(oB * op * 255.0f));
+        }
+    }
+}
 } // namespace
 
 juce::StringArray VisualEffectProcessor::getEffectNames()
@@ -635,6 +876,77 @@ juce::StringArray VisualEffectProcessor::getPulseModeNames()
     };
 }
 
+juce::StringArray VisualEffectProcessor::getGeneratorStyleNames()
+{
+    return {
+        "Aurora Ondosa",
+        "Particelle Vento",
+        "Anelli Spettrali",
+        "Griglia Neon",
+        "Onde Lissajous",
+        "Nebulosa Fluida"
+    };
+}
+
+juce::StringArray VisualEffectProcessor::getPaletteNames()
+{
+    return {
+        "Notte Nordica",
+        "Tramonto Caldo",
+        "Foresta Eolica",
+        "Cyber Neon",
+        "Ambra Palco",
+        "Monocromo"
+    };
+}
+
+juce::StringArray VisualEffectProcessor::getBlendModeNames()
+{
+    return {
+        "Mix",
+        "Additivo",
+        "Schermo",
+        "Differenza"
+    };
+}
+
+std::pair<juce::Colour, juce::Colour> VisualEffectProcessor::getPaletteColours(int idx, float hueShiftNorm)
+{
+    static constexpr std::array<std::pair<uint32_t, uint32_t>, 6> kPalettes = {{
+        { 0xFF1E3A8Au, 0xFF22D3EEu }, // Notte Nordica
+        { 0xFF9A3412u, 0xFFF43F5Eu }, // Tramonto Caldo
+        { 0xFF065F46u, 0xFF6EE7B7u }, // Foresta Eolica
+        { 0xFF6D28D9u, 0xFF06B6D4u }, // Cyber Neon
+        { 0xFF78350Fu, 0xFFFBBF24u }, // Ambra Palco
+        { 0xFF334155u, 0xFFF8FAFCu }  // Monocromo
+    }};
+    const int safeIdx = ((idx % 6) + 6) % 6;
+    auto c1 = juce::Colour(kPalettes[static_cast<size_t>(safeIdx)].first);
+    auto c2 = juce::Colour(kPalettes[static_cast<size_t>(safeIdx)].second);
+    if (std::abs(hueShiftNorm) > 0.005f)
+    {
+        c1 = c1.withRotatedHue(hueShiftNorm);
+        c2 = c2.withRotatedHue(hueShiftNorm);
+    }
+    return { c1, c2 };
+}
+
+VisualOutputFrame VisualEffectProcessor::applyPaletteToFrame(const VisualOutputFrame& frame, const VisualPipelineSpec& spec)
+{
+    if (!spec.hasPaletteTint)
+        return frame;
+
+    VisualOutputFrame out = frame;
+    const float blend = 0.5f + 0.5f * std::sin(frame.shaderTime * 0.9f + frame.energy * 2.2f);
+    const auto tinted = spec.palettePrimary.interpolatedWith(spec.paletteSecondary, blend);
+    out.r = juce::jlimit(0.0f, 1.0f, tinted.getFloatRed() * spec.paletteSat + (1.0f - spec.paletteSat) * 0.5f);
+    out.g = juce::jlimit(0.0f, 1.0f, tinted.getFloatGreen() * spec.paletteSat + (1.0f - spec.paletteSat) * 0.5f);
+    out.b = juce::jlimit(0.0f, 1.0f, tinted.getFloatBlue() * spec.paletteSat + (1.0f - spec.paletteSat) * 0.5f);
+    out.brightness = juce::jlimit(0.05f, 1.0f, frame.brightness * spec.paletteBright);
+    out.hue = tinted.getHue();
+    return out;
+}
+
 juce::Image VisualEffectProcessor::renderToImage(const VisualPipelineSpec& spec,
                                                  const VisualOutputFrame& frame,
                                                  int maxWidth,
@@ -660,7 +972,20 @@ juce::Image VisualEffectProcessor::renderToImage(const VisualPipelineSpec& spec,
     }
 
     juce::Image workImg(juce::Image::ARGB, workW, workH, false);
-    if (hasValidImage)
+    if (spec.sourceBypassed)
+    {
+        juce::Graphics g(workImg);
+        g.fillAll(juce::Colours::black);
+        return workImg;
+    }
+
+    if (spec.sourceKind == VisualSourceKind::ProprietaryGenerator)
+    {
+        renderProprietaryGenerator(workImg, spec, frame);
+        for (const auto& st : spec.stages)
+            applyEffectStage(workImg, st, frame);
+    }
+    else if (hasValidImage)
     {
         juce::Graphics g(workImg);
         g.fillAll(juce::Colours::black);
@@ -678,6 +1003,11 @@ juce::Image VisualEffectProcessor::renderToImage(const VisualPipelineSpec& spec,
 
         for (const auto& st : spec.stages)
             applyEffectStage(workImg, st, frame);
+    }
+    else if (spec.sourceKind == VisualSourceKind::CameraFeed || spec.sourceKind == VisualSourceKind::None)
+    {
+        juce::Graphics g(workImg);
+        g.fillAll(juce::Colour(0xFF0A0C12));
     }
     else
     {
@@ -699,6 +1029,17 @@ juce::Image VisualEffectProcessor::renderToImage(const VisualPipelineSpec& spec,
         for (size_t i = startIdx; i < spec.stages.size(); ++i)
             applyEffectStage(workImg, spec.stages[i], frame);
     }
+
+    if (spec.hasMixer && spec.secondaryBranch != nullptr
+        && (spec.secondaryBranch->hasInputConnection || spec.secondaryBranch->sourceKind != VisualSourceKind::None)
+        && !spec.secondaryBranch->sourceBypassed)
+    {
+        const juce::Image imgB = renderToImage(*spec.secondaryBranch, frame, workW, workH);
+        blendImagesInPlace(workImg, imgB, spec.mixerCrossfade, spec.mixerOpacity, spec.mixerBlendMode);
+    }
+
+    if (spec.hasPaletteTint)
+        applyPaletteGrading(workImg, spec);
 
     return workImg;
 }
@@ -723,7 +1064,8 @@ void VisualEffectProcessor::renderPipeline(juce::Graphics& g,
         return;
     }
 
-    if (!spec.hasInputConnection && spec.sourceKind == VisualSourceKind::None)
+    const bool hasBranchB = (spec.hasMixer && spec.secondaryBranch != nullptr && spec.secondaryBranch->hasInputConnection);
+    if (!spec.hasInputConnection && spec.sourceKind == VisualSourceKind::None && !hasBranchB)
     {
         const float cx = box.getCentreX();
         const float cy = box.getCentreY() - 10.0f;
@@ -736,14 +1078,14 @@ void VisualEffectProcessor::renderPipeline(juce::Graphics& g,
                    juce::Justification::centred, true);
         g.setColour(juce::Colour(0xFF94A3B8));
         g.setFont(juce::Font(9.5f, juce::Font::plain));
-        g.drawText("Collega Camera, Clip o Shader al pin VIS IN",
+        g.drawText("Collega Camera, Clip, Generatore o Shader",
                    juce::Rectangle<int>(static_cast<int>(box.getX() + 8), static_cast<int>(cy + 31.0f),
                                         static_cast<int>(box.getWidth() - 16), 14),
                    juce::Justification::centred, true);
         return;
     }
 
-    if (spec.sourceKind == VisualSourceKind::CameraFeed && !spec.sourceImage.isValid())
+    if (spec.sourceKind == VisualSourceKind::CameraFeed && !spec.sourceImage.isValid() && !hasBranchB)
     {
         const float cx = box.getCentreX();
         const float cy = box.getCentreY() - 8.0f;

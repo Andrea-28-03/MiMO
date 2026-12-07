@@ -281,6 +281,16 @@ void StageOutputRouter::configureArtNet(bool enabled, const juce::String& target
     artNetDimmer = juce::jlimit(0.0f, 1.0f, dimmer);
 }
 
+void StageOutputRouter::setColorTintOverride(bool enabled, juce::Colour primary, juce::Colour secondary, float saturation, float brightness)
+{
+    std::lock_guard<std::mutex> lock(cfgMutex);
+    tintOverrideEnabled = enabled;
+    tintPrimary = primary;
+    tintSecondary = secondary;
+    tintSat = juce::jlimit(0.0f, 1.5f, saturation);
+    tintBright = juce::jlimit(0.1f, 1.5f, brightness);
+}
+
 void StageOutputRouter::onVisualFrame(const VisualOutputFrame& frame)
 {
     // Throttle UDP packets to ~30 Hz (every 2nd 60 FPS frame) to keep Wi-Fi smooth
@@ -289,24 +299,38 @@ void StageOutputRouter::onVisualFrame(const VisualOutputFrame& frame)
         return;
     lastNetworkTxFrame.store(frame.frameCount, std::memory_order_relaxed);
 
-    bool doWled = false, doArtNet = false;
+    bool doWled = false, doArtNet = false, useTint = false;
     juce::String wIp, aIp;
-    float wBri = 1.0f, aDim = 1.0f;
+    float wBri = 1.0f, aDim = 1.0f, tSat = 1.0f, tBri = 1.0f;
     int aUni = 0;
+    juce::Colour tPri, tSec;
     {
         std::lock_guard<std::mutex> lock(cfgMutex);
         doWled = wledEnabled; wIp = wledIp; wBri = wledBrightness;
         doArtNet = artNetEnabled; aIp = artNetIp; aUni = artNetUniverse; aDim = artNetDimmer;
+        useTint = tintOverrideEnabled; tPri = tintPrimary; tSec = tintSecondary; tSat = tintSat; tBri = tintBright;
+    }
+
+    auto effectiveFrame = frame;
+    if (useTint)
+    {
+        VisualPipelineSpec tintSpec;
+        tintSpec.hasPaletteTint = true;
+        tintSpec.palettePrimary = tPri;
+        tintSpec.paletteSecondary = tSec;
+        tintSpec.paletteSat = tSat;
+        tintSpec.paletteBright = tBri;
+        effectiveFrame = VisualEffectProcessor::applyPaletteToFrame(frame, tintSpec);
     }
 
     if (doWled)
     {
-        auto wFrame = frame;
+        auto wFrame = effectiveFrame;
         wFrame.brightness *= wBri;
         wledSender.sendFrame(wIp, wFrame);
     }
     if (doArtNet)
-        artNetSender.sendDmxFrame(aIp, aUni, frame, aDim);
+        artNetSender.sendDmxFrame(aIp, aUni, effectiveFrame, aDim);
 }
 
 void StageOutputRouter::shutdownAll()

@@ -59,6 +59,8 @@ public:
     static juce::Rectangle<float> getUtilitiesHeaderBounds(int compWidth, int compHeight, float sidebarScrollY, bool integratedOpen, bool cameraSettingsOpen, bool instOpen, size_t instrumentCount, bool fxOpen, size_t effectCount);
     static juce::Rectangle<float> getUtilitiesBodyBounds(const MainComponent& comp);
     static juce::Rectangle<float> getUtilitiesBodyBounds(int compWidth, int compHeight, float sidebarScrollY, bool integratedOpen, bool cameraSettingsOpen, bool instOpen, size_t instrumentCount, bool fxOpen, size_t effectCount, size_t utilCount);
+    static juce::Rectangle<float> getVisualHeaderBounds(const MainComponent& comp);
+    static juce::Rectangle<float> getVisualBodyBounds(const MainComponent& comp);
 
     static float getSidebarContentHeight(const MainComponent& comp);
     static float getSidebarContentHeight(bool integratedOpen, bool cameraSettingsOpen, bool instOpen, size_t instCount, bool fxOpen, size_t fxCount, bool utilOpen, size_t utilCount);

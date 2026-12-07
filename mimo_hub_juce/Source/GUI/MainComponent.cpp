@@ -64,7 +64,11 @@ MainComponent::MainComponent()
 
     lastObservedVst3CatalogVersion = dsp::PluginHostManager::instance().getScanVersion();
     initCatalogs();
-    collapsedSubFolders.insert("SINTESI FISICA & DRUM DSP");
+    collapsedSubFolders.insert("Libreria Suoni (14 Categorie)");
+    collapsedSubFolders.insert("Espressioni Volto (Camera)");
+    collapsedSubFolders.insert("Gesture & Pubblico (Camera)");
+    collapsedSubFolders.insert("Script & Estensioni");
+    collapsedSubFolders.insert("Plugin Esterni");
 
     initDefaultStudioGraph();
     initDefaultLivePresets();
@@ -242,75 +246,55 @@ void MainComponent::audioDeviceIOCallbackWithContext (const float* const* inputC
                 juce::FloatVectorOperations::clear(outputChannelData[ch], numSamples);
     }
 
+    micCallbackCounter.fetch_add(1, std::memory_order_relaxed);
+
     if (inputChannelData == nullptr || numInputChannels < 1 || numSamples <= 0)
         return;
-    if (activeTab == ActiveTab::Timeline && !audioEngine.getGlobalTransport().isRecording())
+
+    // Se AudioEngine ha gia ingressi fisici attivi (es. ASIO / Studio I/O 4ch), evita doppio push
+    if (audioEngine.getMicBus().isPhysicalEngineInputActive())
         return;
 
-    float peak = 0.0f;
-    const float* monoIn = nullptr;
-    for (int ch = 0; ch < numInputChannels; ++ch)
-    {
-        const float* in = inputChannelData[ch];
-        if (in == nullptr)
-            continue;
-        if (monoIn == nullptr)
-            monoIn = in;
-        const auto range = juce::FloatVectorOperations::findMinAndMax(in, numSamples);
-        peak = std::max(peak, std::max(std::abs(range.getStart()), std::abs(range.getEnd())));
-    }
-    realMicPeakRaw.store(peak);
+    std::array<float, 4096> monoScratch {};
+    const int nSafe = std::min(numSamples, static_cast<int>(monoScratch.size()));
+    const double sr = (micSampleRate > 1000.0) ? micSampleRate : 48000.0;
+    const int pushed = audioEngine.pushMicrophoneChannels(inputChannelData, numInputChannels, nSafe, sr, monoScratch.data(), nSafe);
+    if (pushed <= 0)
+        return;
+
+    const float peak = audioEngine.getMicBus().getLatestPeak();
+    realMicPeakRaw.store(peak, std::memory_order_relaxed);
+    if (peak > 0.0001f)
+        micSilentWarning.store(false, std::memory_order_relaxed);
 
     const float db = juce::Decibels::gainToDecibels(peak, -80.0f);
     const float level = juce::jlimit(0.0f, 1.0f, (db + 58.0f) / 56.0f);
 
-    const float current = realMicLevel.load();
+    const float current = realMicLevel.load(std::memory_order_relaxed);
     const float smoothed = (level > current) ? (current * 0.25f + level * 0.75f) : (current * 0.90f + level * 0.10f);
-    realMicLevel.store(juce::jlimit(0.0f, 1.0f, smoothed));
+    realMicLevel.store(juce::jlimit(0.0f, 1.0f, smoothed), std::memory_order_relaxed);
 
-    // Pitch Detection & Dynamic Envelope Follower (Task 4.3)
-    if (monoIn != nullptr && numSamples > 0)
-    {
-        const auto pres = micPitchDetector.processBlock(monoIn, numSamples);
-        micDetectedPitchHz.store(pres.frequencyHz);
-        micDetectedMidiNote.store(pres.midiNote);
-        micDetectedPitchCv.store(pres.normalizedCv);
-        micDynamicEnvelope.store(pres.envelopeCv);
-        micIsVoiced.store(pres.isVoiced);
+    // Pitch Detection & Dynamic Envelope Follower (100% Lock-Free: zero mutex e zero accesso a vector GUI)
+    const auto pres = micPitchDetector.processBlock(monoScratch.data(), pushed);
+    micDetectedPitchHz.store(pres.frequencyHz, std::memory_order_relaxed);
+    micDetectedMidiNote.store(pres.midiNote, std::memory_order_relaxed);
+    micDetectedPitchCv.store(pres.normalizedCv, std::memory_order_relaxed);
+    micDynamicEnvelope.store(pres.envelopeCv, std::memory_order_relaxed);
+    micIsVoiced.store(pres.isVoiced, std::memory_order_relaxed);
 
-        const bool micConsumerPresent = std::any_of(nodes.begin(), nodes.end(), [](const CanvasNode& n) {
-            return n.id.startsWithIgnoreCase("buddy-vocal-sketch")
-                || n.id.startsWithIgnoreCase("ins-single-sampler")
-                || n.id.startsWithIgnoreCase("ins-beat-slicer")
-                || n.id.startsWithIgnoreCase("ins-granular-cloud")
-                || n.id.startsWithIgnoreCase("inst-vocal-track");
-        });
-        if (isMicInCanvas() || samplerRecordingActive.load(std::memory_order_relaxed) || micConsumerPresent)
-        {
-            audioEngine.pushMicrophoneAudio(monoIn, numSamples, micSampleRate > 1000.0 ? micSampleRate : 48000.0);
-            if (isMicInCanvas())
-            {
-                audioEngine.setModulation("hw-mic", "pitch", pres.normalizedCv);
-                audioEngine.setModulation("hw-mic", "env", pres.envelopeCv);
-                audioEngine.setModulation("hw-mic", "gate", (level >= micThresholdAtomic.load()) ? 1.0f : 0.0f);
-            }
-        }
-    }
-
-    const float threshold = micThresholdAtomic.load();
+    const float threshold = micThresholdAtomic.load(std::memory_order_relaxed);
     if (micHoldSamples > 0)
-        micHoldSamples -= numSamples;
+        micHoldSamples -= pushed;
 
-    // Modalità Continuous Retrigger / Clock (Task 4.2)
-    const bool isClockMode = micContinuousRetrigger.load();
+    bool shouldFire = false;
+    const bool isClockMode = micContinuousRetrigger.load(std::memory_order_relaxed);
     if (level >= threshold)
     {
-        bool shouldFire = false;
         if (isClockMode)
         {
-            const int bpm = std::max(40, micClockBpm.load());
-            const int intervalSamples = static_cast<int>(micSampleRate * (60.0 / bpm * 0.5)); // 1/8 note
-            micClockSamplesElapsed += numSamples;
+            const int bpm = std::max(40, micClockBpm.load(std::memory_order_relaxed));
+            const int intervalSamples = static_cast<int>(sr * (60.0 / bpm * 0.5));
+            micClockSamplesElapsed += pushed;
             if (micClockSamplesElapsed >= intervalSamples)
             {
                 micClockSamplesElapsed = 0;
@@ -321,17 +305,7 @@ void MainComponent::audioDeviceIOCallbackWithContext (const float* const* inputC
         {
             shouldFire = true;
             micArmed = false;
-            micHoldSamples = static_cast<int>(micSampleRate * 0.075);
-        }
-
-        if (shouldFire && isMicInCanvas())
-        {
-            const float vel = juce::jlimit(0.25f, 1.0f, (level - threshold) / std::max(0.05f, 1.0f - threshold) * 0.75f + 0.25f);
-            realMicVelocity.store(vel);
-            realMicTriggered.store(true);
-            audioEngine.triggerFromSource("hw-mic", 0, vel);
-            lastTriggerSourceCode.store(2);
-            triggerPulseAlpha.store(1.0f);
+            micHoldSamples = static_cast<int>(sr * 0.075);
         }
     }
     else if (level < threshold - 0.06f)
@@ -339,6 +313,20 @@ void MainComponent::audioDeviceIOCallbackWithContext (const float* const* inputC
         micArmed = true;
         micClockSamplesElapsed = 0;
     }
+
+    const float vel = shouldFire
+        ? juce::jlimit(0.25f, 1.0f, (level - threshold) / std::max(0.05f, 1.0f - threshold) * 0.75f + 0.25f)
+        : 0.0f;
+
+    if (shouldFire && micInCanvasAtomic.load(std::memory_order_acquire))
+    {
+        realMicVelocity.store(vel, std::memory_order_relaxed);
+        realMicTriggered.store(true, std::memory_order_relaxed);
+        lastTriggerSourceCode.store(2, std::memory_order_relaxed);
+        triggerPulseAlpha.store(1.0f, std::memory_order_relaxed);
+    }
+
+    audioEngine.setMicRealtimeStateLockFree(pres.normalizedCv, pres.envelopeCv, (level >= threshold) ? 1.0f : 0.0f, shouldFire, vel);
 }
 
 void MainComponent::triggerPiezoPad(int padIndex, float velocity)
@@ -639,6 +627,7 @@ void MainComponent::timerCallback()
                 audioEngine.silenceStudioLiveVoices();
             lastObservedTab = activeTab;
         }
+        inTimelineTabAtomic.store(inTimeline, std::memory_order_release);
         audioEngine.setPlaybackContext(inTimeline, timeline.ghostHandsEnabled);
 
         const double contBeat = audioEngine.getGlobalTransport().getContinuousBeatPos();
@@ -691,11 +680,19 @@ void MainComponent::timerCallback()
 
 void MainComponent::initCatalogs()
 {
-    PresetCatalog::initCatalogs(instrumentCatalog, effectCatalog, utilityCatalog);
+    PresetCatalog::initCatalogs(instrumentCatalog, effectCatalog, utilityCatalog, visualCatalog);
 }
 
 void MainComponent::syncAudioRoutes()
 {
+    micInCanvasAtomic.store(isMicInCanvas(), std::memory_order_release);
+    micConsumerPresentAtomic.store(std::any_of(nodes.begin(), nodes.end(), [](const CanvasNode& n) {
+        return n.id.startsWithIgnoreCase("buddy-vocal-sketch")
+            || n.id.startsWithIgnoreCase("ins-single-sampler")
+            || n.id.startsWithIgnoreCase("ins-beat-slicer")
+            || n.id.startsWithIgnoreCase("ins-granular-cloud")
+            || n.id.startsWithIgnoreCase("inst-vocal-track");
+    }), std::memory_order_release);
     PluginEditorWindowManager::instance().closeOrphanedEditors(nodes);
     PluginBridgeUi::captureAllVst3NodeStates(*this);
 
@@ -1218,7 +1215,13 @@ void MainComponent::saveSettings()
         << "creatorMode=" << juce::String(creatorModeEnabled ? 1 : 0) << "\n"
         << "qwertyKeyboard=" << juce::String(qwertyKeyboardEnabled ? 1 : 0) << "\n"
         << "sidebarAudition=" << juce::String(sidebarAuditionEnabled ? 1 : 0) << "\n"
-        << "uiTargetFps=" << juce::String(uiTargetFps) << "\n";
+        << "uiTargetFps=" << juce::String(uiTargetFps) << "\n"
+        << "preferredMicName=" << preferredMicName << "\n"
+        << "micChannelMode=" << juce::String(micInputChannelMode.load()) << "\n"
+        << "micGainDb=" << juce::String(micInputGainDb.load(), 1) << "\n"
+        << "beatboxCalib=" << juce::String(beatboxCalibCentroids[0], 1) << ","
+                           << juce::String(beatboxCalibCentroids[1], 1) << ","
+                           << juce::String(beatboxCalibCentroids[2], 1) << "\n";
     f.replaceWithText(txt);
 }
 
@@ -1296,6 +1299,32 @@ void MainComponent::loadSettings()
             {
                 const int fps = l.fromFirstOccurrenceOf("uiTargetFps=", false, false).getIntValue();
                 uiTargetFps = (fps <= 35) ? 30 : 60;
+            }
+            else if (l.startsWithIgnoreCase("preferredMicName="))
+            {
+                preferredMicName = l.fromFirstOccurrenceOf("preferredMicName=", false, false).trim();
+            }
+            else if (l.startsWithIgnoreCase("micChannelMode="))
+            {
+                const int cm = juce::jlimit(0, 3, l.fromFirstOccurrenceOf("micChannelMode=", false, false).getIntValue());
+                micInputChannelMode.store(cm);
+                audioEngine.getMicBus().setChannelMode(cm);
+            }
+            else if (l.startsWithIgnoreCase("micGainDb="))
+            {
+                const float g = juce::jlimit(-12.0f, 24.0f, l.fromFirstOccurrenceOf("micGainDb=", false, false).getFloatValue());
+                micInputGainDb.store(g);
+                audioEngine.getMicBus().setInputGainDb(g);
+            }
+            else if (l.startsWithIgnoreCase("beatboxCalib="))
+            {
+                const auto parts = juce::StringArray::fromTokens(l.fromFirstOccurrenceOf("beatboxCalib=", false, false), ",", "");
+                if (parts.size() == 3)
+                {
+                    beatboxCalibCentroids[0] = juce::jlimit(120.0f, 900.0f, parts[0].getFloatValue());
+                    beatboxCalibCentroids[1] = juce::jlimit(700.0f, 3800.0f, parts[1].getFloatValue());
+                    beatboxCalibCentroids[2] = juce::jlimit(2800.0f, 12000.0f, parts[2].getFloatValue());
+                }
             }
         }
     }

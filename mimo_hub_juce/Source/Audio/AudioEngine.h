@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AudioDSP.h"
+#include "MicCaptureBus.h"
 #include "GlobalTransport.h"
 #include "TimelineRecorder.h"
 #include "TimelinePlaybackEngine.h"
@@ -271,11 +272,20 @@ public:
                            bool isSecondary = false, const juce::String& sourcePinId = {});
 
     void pushMicrophoneAudio(const float* monoIn, int numSamples, double sourceSampleRate = 48000.0) noexcept;
+    int pushMicrophoneChannels(const float* const* channels, int numChannels, int numSamples,
+                               double sourceSampleRate = 48000.0, float* outMonoScratch = nullptr, int scratchCap = 0) noexcept;
+    void setMicRealtimeStateLockFree(float pitchCv, float envCv, float gate, bool triggered, float trigVel) noexcept
+    {
+        micBus.setRealtimeModulation(pitchCv, envCv, gate, triggered, trigVel);
+    }
+    MicCaptureBus& getMicBus() noexcept { return micBus; }
+    const MicCaptureBus& getMicBus() const noexcept { return micBus; }
     int getMicRingWriteIndex() const noexcept { return samplerRecWriteIdx.load(std::memory_order_acquire); }
     void captureMicRingSnippet(int startWriteIdx, const juce::String& sampleKey);
     void setModulation(const juce::String& nodeId, const juce::String& paramKey, float valueNorm);
     void setModulation(const juce::String& paramKey, float valueNorm);
     void setHand3D(float x, float y, float z, bool isPresent);
+    void setHandFingers(const std::array<float, 5>& fingers, float fist, float tilt, bool isPresent);
 
     void setMasterVolume(float gain) { masterGain.store(juce::jlimit(0.0f, 2.0f, gain)); }
     float getMasterPeak() const noexcept { return masterPeak.load(); }
@@ -326,6 +336,12 @@ public:
     void cycleAudioDeviceType();
     void cycleSampleRate();
     void cycleBufferSize();
+    juce::StringArray getAvailableAudioDeviceTypes() const;
+    bool setAudioDeviceType(const juce::String& typeName);
+    juce::Array<double> getAvailableSampleRates() const;
+    bool setSampleRate(double rate);
+    juce::Array<int> getAvailableBufferSizes() const;
+    bool setBufferSize(int bufferSize);
     void toggleMultiChannelStudioIo();
     void setCueOutputEnabled(bool enabled) noexcept { cueOutputEnabled.store(enabled, std::memory_order_release); }
     void setPdcEnabled(bool enabled) noexcept { pdcEnabled.store(enabled, std::memory_order_release); }
@@ -351,6 +367,8 @@ private:
     void syncAllSequencersToBeatLocked(double beatPos, float bpm, bool forceSync) noexcept;
     void propagateBpmSyncLocked(const juce::String& sourceNodeId, float newBpm) noexcept;
     void propagateChordSyncLocked(const juce::String& sourceNodeId, int rootNote, int chordType) noexcept;
+    void propagateStyleSyncLocked(const juce::String& sourceNodeId, const dsp::styles::StyleContextSnapshot& ctx) noexcept;
+    bool hasIncomingPinRouteLocked(const juce::String& targetNodeId, const juce::String& targetPinPrefix) const noexcept;
 
     GlobalTransport transport;
     TimelineRecorder timelineRecorder;
@@ -366,6 +384,7 @@ private:
     static const float* getRouteBufferL(const GraphNode& src, const juce::String& sourcePinId) noexcept;
     static const float* getRouteBufferR(const GraphNode& src, const juce::String& sourcePinId) noexcept;
     void releasePreviousMidiNotes(GraphNode& src) noexcept;
+    void applyMicRealtimeStateLocked(double blockBeatStart, bool globalRecActive) noexcept;
 
     template <typename Fn>
     void forEachMidiOutTarget(const GraphNode& src, Fn&& fn) noexcept
@@ -461,12 +480,14 @@ private:
     std::atomic<float> reverbRoomSize { 65.0f };
     std::atomic<float> reverbWetMix { 25.0f };
 
-    static constexpr int micRingBufferSize = 8192;
-    std::array<float, micRingBufferSize> micRingBuffer {};
-    std::atomic<int> micRingWriteIndex { 0 };
-    std::atomic<int> micRingReadIndex { 0 };
+    MicCaptureBus micBus;
+    MicCaptureBus::Consumer hwMicConsumer;
+    MicCaptureBus::Consumer timelineMicConsumer;
+    MicCaptureBus::Consumer vocalTrackConsumer;
+    MicCaptureBus::Consumer windHarpConsumer;
+    uint64_t vocalSketchRawCursor = 0;
 
-    // Buffer dedicato per ● REC esplicito dei Sampler (scritto da pushMicrophoneAudio, zero race con audio callback)
+    // Buffer dedicato per ● REC esplicito dei Sampler (scritto da pushMicrophoneChannels, zero race con audio callback)
     static constexpr int kSamplerRecMaxSamples = 48000 * 30;
     std::vector<float> samplerRecBuffer;
     std::atomic<int> samplerRecWriteIdx { 0 };

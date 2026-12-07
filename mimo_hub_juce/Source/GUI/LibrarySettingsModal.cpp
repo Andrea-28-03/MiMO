@@ -47,6 +47,15 @@ void LibrarySettingsModal::paintLibraryManager(juce::Graphics& g, MainComponent&
                static_cast<int>(modal.getX() + 22), static_cast<int>(modal.getY() + 36),
                static_cast<int>(modal.getWidth() - 90), 16, juce::Justification::centredLeft, true);
 
+    if (comp.returnToSettingsOnClose)
+    {
+        juce::Rectangle<float> backBtn(modal.getRight() - 158.0f, modal.getY() + 14.0f, 114.0f, 24.0f);
+        MiMOLookAndFeel::drawSketchBox(g, backBtn, 972, MiMOLookAndFeel::familyInput, 0.35f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(11.0f, juce::Font::bold));
+        g.drawText(juce::String::fromUTF8("\xe2\x86\x90 Impostazioni"), backBtn.toNearestInt(), juce::Justification::centred);
+    }
+
     juce::Rectangle<float> closeBtn(modal.getRight() - 36.0f, modal.getY() + 14.0f, 24.0f, 24.0f);
     MiMOLookAndFeel::drawSketchBox(g, closeBtn, 971, MiMOLookAndFeel::crayonCherry, 0.40f);
     g.setColour(MiMOLookAndFeel::fountainInk);
@@ -181,9 +190,15 @@ bool LibrarySettingsModal::handleLibraryManagerMouseDown(MainComponent& comp, co
     auto& mgr = mimo::data::LibraryManager::instance();
 
     const juce::Rectangle<float> closeBtn(modal.getRight() - 36.0f, modal.getY() + 14.0f, 24.0f, 24.0f);
-    if (closeBtn.contains(pt) || !modal.contains(pt))
+    const juce::Rectangle<float> backBtn(modal.getRight() - 158.0f, modal.getY() + 14.0f, 114.0f, 24.0f);
+    if (closeBtn.contains(pt) || !modal.contains(pt) || (comp.returnToSettingsOnClose && backBtn.contains(pt)))
     {
         comp.libraryModalOpen = false;
+        if (comp.returnToSettingsOnClose)
+        {
+            comp.audioStudioModalOpen = true;
+            comp.returnToSettingsOnClose = false;
+        }
         comp.repaint();
         return true;
     }

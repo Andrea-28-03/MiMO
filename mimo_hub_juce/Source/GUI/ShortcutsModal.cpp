@@ -42,7 +42,16 @@ void ShortcutsModal::paint(juce::Graphics& g, MainComponent& comp)
                static_cast<int>(modal.getX() + 24), static_cast<int>(modal.getY() + 38),
                static_cast<int>(modal.getWidth() - 80), 16, juce::Justification::centredLeft);
 
-    // Pulsante di chiusura [X]
+    // Pulsante di chiusura [X] e eventuale "<- Impostazioni"
+    if (comp.returnToSettingsOnClose)
+    {
+        juce::Rectangle<float> backBtn(modal.getRight() - 160.0f, modal.getY() + 16.0f, 114.0f, 24.0f);
+        MiMOLookAndFeel::drawSketchBox(g, backBtn, 952, MiMOLookAndFeel::familyInput, 0.35f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(11.0f, juce::Font::bold));
+        g.drawText(juce::String::fromUTF8("\xe2\x86\x90 Impostazioni"), backBtn.toNearestInt(), juce::Justification::centred);
+    }
+
     juce::Rectangle<float> closeBtn(modal.getRight() - 38.0f, modal.getY() + 16.0f, 24.0f, 24.0f);
     MiMOLookAndFeel::drawSketchBox(g, closeBtn, 951, MiMOLookAndFeel::crayonCherry, 0.40f);
     g.setColour(MiMOLookAndFeel::fountainInk);
@@ -154,19 +163,38 @@ bool ShortcutsModal::handleMouseDown(MainComponent& comp, const juce::Point<floa
     const int h = comp.getHeight();
     const auto modal = getModalBounds(w, h);
 
-    if (!modal.contains(pt))
+    auto closeAndReturn = [&comp]()
     {
         comp.shortcutsModalOpen = false;
+        if (comp.returnToSettingsOnClose)
+        {
+            comp.audioStudioModalOpen = true;
+            comp.returnToSettingsOnClose = false;
+        }
         comp.repaint();
+    };
+
+    if (!modal.contains(pt))
+    {
+        closeAndReturn();
         return true;
+    }
+
+    if (comp.returnToSettingsOnClose)
+    {
+        juce::Rectangle<float> backBtn(modal.getRight() - 160.0f, modal.getY() + 16.0f, 114.0f, 24.0f);
+        if (backBtn.contains(pt))
+        {
+            closeAndReturn();
+            return true;
+        }
     }
 
     // Tasto [X]
     juce::Rectangle<float> closeBtn(modal.getRight() - 38.0f, modal.getY() + 16.0f, 24.0f, 24.0f);
     if (closeBtn.contains(pt))
     {
-        comp.shortcutsModalOpen = false;
-        comp.repaint();
+        closeAndReturn();
         return true;
     }
 

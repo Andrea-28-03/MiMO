@@ -573,7 +573,7 @@ bool CommunityView::handleMouseDown(MainComponent& comp, const juce::Point<float
                 const bool ok = comp.communityState.marketplace.importLocalFile(file, newId, msg);
                 if (ok && newId.isNotEmpty()) comp.communityState.selectedItemId = newId;
                 CommunityView::setFeedback(comp, msg, !ok);
-                PresetCatalog::initCatalogs(comp.instrumentCatalog, comp.effectCatalog, comp.utilityCatalog);
+                PresetCatalog::initCatalogs(comp.instrumentCatalog, comp.effectCatalog, comp.utilityCatalog, comp.visualCatalog);
                 comp.repaint();
             });
         return true;

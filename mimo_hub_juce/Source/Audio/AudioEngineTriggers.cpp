@@ -520,6 +520,34 @@ void AudioEngine::propagateChordSyncLocked(const juce::String& sourceNodeId, int
     }
 }
 
+void AudioEngine::propagateStyleSyncLocked(const juce::String& sourceNodeId,
+                                           const dsp::styles::StyleContextSnapshot& ctx) noexcept
+{
+    for (const auto& r : activeRoutes)
+    {
+        if (r.sourceNodeId == sourceNodeId && (r.sourcePinId == "sync:style" || r.sourcePinId.startsWith("sync:style")))
+        {
+            if (r.targetPinId == "sync:style" || r.targetPinId.startsWith("sync:style"))
+            {
+                for (auto& target : graphNodes)
+                    if (target->id == r.targetNodeId && target->processor != nullptr)
+                        target->processor->setStyleContext(ctx);
+            }
+        }
+    }
+}
+
+bool AudioEngine::hasIncomingPinRouteLocked(const juce::String& targetNodeId,
+                                            const juce::String& targetPinPrefix) const noexcept
+{
+    for (const auto& r : activeRoutes)
+    {
+        if (r.targetNodeId == targetNodeId && r.targetPinId.startsWith(targetPinPrefix))
+            return true;
+    }
+    return false;
+}
+
 bool AudioEngine::isAudioCableRoute(const NodeAudioRoute& r) noexcept
 {
     if (r.isModulation) return false;

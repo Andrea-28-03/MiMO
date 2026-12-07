@@ -3,6 +3,7 @@
 #include <juce_core/juce_core.h>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "DSPUtils.h"
+#include "Modules/Utilities/MusicStyleGrammar.h"
 #include <atomic>
 #include <vector>
 
@@ -107,6 +108,10 @@ public:
     {
         return sequencerClockSuppressed.load(std::memory_order_acquire);
     }
+
+    // Bus Stile & Struttura (Buddy Style & Band Director 2.0 -> sync:style)
+    virtual void setStyleContext(const mimo::dsp::styles::StyleContextSnapshot& /*ctx*/) noexcept {}
+    virtual bool isStyleFollower() const noexcept { return false; }
 
     // ========================================================================
     // Standard V2: Controlli Universali di Nodo (Bypass, Volume, Mix Dry/Wet, VU-Meter)

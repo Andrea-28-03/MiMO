@@ -11,10 +11,12 @@ namespace mimo
 class MainComponent;
 
 /**
- * VocalSketchModuleUi
- * UI interattiva sul Canvas per Vocal Sketch Buddy (buddy-vocal-sketch-*).
- * Include cattura ● Canticchia / Stop, selettore Melodia/Beatbox/Idea,
- * waveform live, stato trascrizione ed esplosione in Gruppo Canzone sul Canvas.
+ * VocalSketchModuleUi (2.0)
+ * UI Profilo B per Vocal Sketch Buddy (buddy-vocal-sketch-*):
+ * - Stato salute microfono + menu canale/gain/riconnessione
+ * - Cattura 1-click (Auto / Melodia / Basso / Beatbox) con Arming & Count-In
+ * - Waveform + Overlay trascrizione MIDI/Beatbox + Confronto A/B (Voce vs MIDI)
+ * - Match automatico su Band Buddy 2.0 o creazione Da Zero (PianoRoll 3 ottave / Vocal Sampler / Stile Custom)
  */
 class VocalSketchModuleUi
 {

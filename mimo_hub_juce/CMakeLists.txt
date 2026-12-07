@@ -46,6 +46,7 @@ juce_add_binary_data(MiMOBinaryData
 target_sources(MiMOHub PRIVATE
     Source/Main.cpp
     Source/Audio/AudioDSP.h
+    Source/Audio/MicCaptureBus.h
     Source/Audio/GlobalTransport.h
     Source/Audio/GlobalTransport.cpp
     Source/Audio/AudioEngine.h
@@ -65,6 +66,9 @@ target_sources(MiMOHub PRIVATE
     Source/Audio/Modules/Instruments/MvaveFm1Bridge.h
     Source/Audio/Modules/Instruments/MelodicSynthVoice.h
     Source/Audio/Modules/Instruments/Theremin3DVoice.h
+    Source/Audio/Modules/Instruments/WindscapeVoice.h
+    Source/Audio/Modules/Instruments/AeolianHarpVoice.h
+    Source/Audio/Modules/Instruments/EoloHybridVoice.h
     Source/Audio/Modules/Instruments/KarplusPluckVoice.h
     Source/Audio/Modules/Instruments/SingleSamplerVoice.h
     Source/Audio/Modules/Instruments/SingleSamplerVoice.cpp
@@ -125,12 +129,23 @@ target_sources(MiMOHub PRIVATE
     Source/Audio/Modules/Utilities/ParsimoniousChordNode.h
     Source/Audio/Modules/Utilities/VocalSketchBuddyNode.h
     Source/Audio/Modules/Utilities/VocalSketchBuddyNode.cpp
+    Source/Audio/Modules/Utilities/VocalBuddyMatcher.h
     Source/Audio/Modules/Utilities/VocalOnnxTranscriber.h
     Source/Audio/Modules/Utilities/VocalOnnxTranscriber.cpp
     Source/Audio/Modules/Utilities/SequencerUnits.h
     Source/Audio/Modules/Utilities/AdvancedSequencerUnits.h
     Source/Audio/Modules/Utilities/BuddyBpmNode.h
     Source/Audio/Modules/Utilities/BuddyStepsNode.h
+    Source/Audio/Modules/Utilities/MusicTheoryEngine.h
+    Source/Audio/Modules/Utilities/MusicStyleGrammar.h
+    Source/Audio/Modules/Utilities/MusicStylePresets.h
+    Source/Audio/Modules/Utilities/BuddyStyleDirectorNode.h
+    Source/Audio/Modules/Utilities/BuddyBandBase.h
+    Source/Audio/Modules/Utilities/BuddyDrummerNode.h
+    Source/Audio/Modules/Utilities/BuddyBassistNode.h
+    Source/Audio/Modules/Utilities/BuddyPianoNode.h
+    Source/Audio/Modules/Utilities/BuddyGuitaristNode.h
+    Source/Audio/Modules/Utilities/BuddyMelodistNode.h
     Source/Audio/Modules/Utilities/HarmonicDirectorNode.h
     Source/Audio/Modules/Utilities/MasterClockDirectorNode.h
     Source/Audio/Modules/Utilities/SongMixerNode.h
@@ -147,6 +162,10 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/CanvasNodeRenderer.cpp
     Source/GUI/RhythmSeqModuleUi.h
     Source/GUI/RhythmSeqModuleUi.cpp
+    Source/GUI/BuddyBandUi.h
+    Source/GUI/BuddyBandUi.cpp
+    Source/GUI/WindModuleUi.h
+    Source/GUI/WindModuleUi.cpp
     Source/GUI/RhythmSeqMelodicUi.cpp
     Source/GUI/PianoRollDrawer.cpp
     Source/GUI/AudioTrackModuleUi.cpp

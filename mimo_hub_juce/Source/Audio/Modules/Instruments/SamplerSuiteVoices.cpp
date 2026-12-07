@@ -32,6 +32,8 @@ void SamplePadRackVoice::setPadPath(int padIdx, const juce::String& path)
     p.path = trimmed;
     if (trimmed.isEmpty())
         p.slot->clear();
+    else if (const auto* cached = mimo::audio::SampleBufferCache::instance().findCached(trimmed))
+        p.slot->publishSample(cached);
     else
         mimo::audio::SampleBufferCache::instance().requestLoadAsync(trimmed, p.slot);
 }

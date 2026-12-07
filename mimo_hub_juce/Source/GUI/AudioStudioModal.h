@@ -22,6 +22,9 @@ public:
     static juce::Rectangle<float> getModalBounds(int compWidth, int compHeight) noexcept;
     static void paint(juce::Graphics& g, MainComponent& comp);
     static bool handleMouseDown(MainComponent& comp, const juce::Point<float>& pt);
+    static bool handleMouseMove(MainComponent& comp, const juce::Point<float>& pt);
+    static bool handleMouseDrag(MainComponent& comp, const juce::Point<float>& pt);
+    static bool handleMouseUp(MainComponent& comp);
 };
 
 } // namespace mimo

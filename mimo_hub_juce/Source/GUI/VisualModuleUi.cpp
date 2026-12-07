@@ -84,8 +84,16 @@ const CanvasNode* findNodeById(const std::vector<CanvasNode>& nodes, const juce:
     return nullptr;
 }
 
-const CanvasCable* findIncomingVisualCable(const std::vector<CanvasCable>& cables, const juce::String& targetNodeId) noexcept
+const CanvasCable* findIncomingVisualCable(const std::vector<CanvasCable>& cables,
+                                         const juce::String& targetNodeId,
+                                         const juce::String& preferredTargetPin = {}) noexcept
 {
+    if (preferredTargetPin.isNotEmpty())
+    {
+        for (const auto& c : cables)
+            if (c.targetNodeId == targetNodeId && c.targetPinId == preferredTargetPin)
+                return &c;
+    }
     for (const auto& c : cables)
     {
         if (c.targetNodeId != targetNodeId)
@@ -117,30 +125,40 @@ juce::Image VisualModuleUi::getWebcamSnapshot(const MainComponent& comp)
     return comp.latestWebcamImage;
 }
 
-mimo::visual::VisualPipelineSpec VisualModuleUi::resolveUpstreamPipeline(const MainComponent& comp,
-                                                                           const juce::String& targetNodeId,
-                                                                           bool includeSelfIfShader)
+mimo::visual::VisualPipelineSpec VisualModuleUi::resolvePipelineInternal(const MainComponent& comp,
+                                                                         const juce::String& targetNodeId,
+                                                                         bool includeSelf,
+                                                                         const juce::String& incomingPinFilter,
+                                                                         juce::StringArray visited,
+                                                                         int depth)
 {
     using namespace mimo::visual;
     VisualPipelineSpec spec;
+    if (depth >= 8)
+        return spec;
 
-    std::vector<const CanvasNode*> reverseChain;
-    juce::StringArray visited;
+    const CanvasNode* startNode = findNodeById(comp.nodes, targetNodeId);
+    if (startNode == nullptr)
+        return spec;
 
     juce::String cursorId = targetNodeId;
-    if (includeSelfIfShader)
+    juce::String pinFilter = incomingPinFilter;
+    std::vector<const CanvasNode*> reverseChain;
+
+    if (includeSelf)
     {
-        if (const auto* selfNode = findNodeById(comp.nodes, targetNodeId))
-            reverseChain.push_back(selfNode);
+        visited.add(startNode->id);
+        reverseChain.push_back(startNode);
     }
 
-    for (int depth = 0; depth < 8; ++depth)
+    for (int step = 0; step < 8; ++step)
     {
-        const auto* cable = findIncomingVisualCable(comp.cables, cursorId);
+        const auto* cable = findIncomingVisualCable(comp.cables, cursorId, pinFilter);
+        pinFilter.clear();
         if (cable == nullptr)
             break;
         if (visited.contains(cable->sourceNodeId))
-            break;
+            break; // Prevenzione cicli/loop infiniti
         visited.add(cable->sourceNodeId);
 
         const auto* srcNode = findNodeById(comp.nodes, cable->sourceNodeId);
@@ -149,6 +167,9 @@ mimo::visual::VisualPipelineSpec VisualModuleUi::resolveUpstreamPipeline(const M
 
         reverseChain.push_back(srcNode);
         cursorId = srcNode->id;
+
+        if (VisualModuleUi::isLayerMixerId(srcNode->id))
+            break; // Il ramo A/B del mixer viene risolto ricorsivamente sotto
     }
 
     if (reverseChain.empty())
@@ -157,12 +178,35 @@ mimo::visual::VisualPipelineSpec VisualModuleUi::resolveUpstreamPipeline(const M
     spec.hasInputConnection = true;
     const auto effectNames = VisualEffectProcessor::getEffectNames();
     const auto pulseNames = VisualEffectProcessor::getPulseModeNames();
+    const auto genNames = VisualEffectProcessor::getGeneratorStyleNames();
+    const auto palNames = VisualEffectProcessor::getPaletteNames();
     juce::StringArray labelParts;
 
     for (auto it = reverseChain.rbegin(); it != reverseChain.rend(); ++it)
     {
         const auto* n = *it;
-        if (isCameraInId(n->id))
+        if (VisualModuleUi::isLayerMixerId(n->id))
+        {
+            if (n->isBypassed)
+            {
+                spec = resolvePipelineInternal(comp, n->id, false, "visual:in_a", visited, depth + 1);
+                labelParts.add("Mixer (Bypass)");
+            }
+            else
+            {
+                auto branchA = resolvePipelineInternal(comp, n->id, false, "visual:in_a", visited, depth + 1);
+                auto branchB = resolvePipelineInternal(comp, n->id, false, "visual:in_b", visited, depth + 1);
+                spec = branchA;
+                spec.hasInputConnection = branchA.hasInputConnection || branchB.hasInputConnection;
+                spec.hasMixer = true;
+                spec.mixerCrossfade = findParamVal(*n, "crossfade", 50.0f) / 100.0f;
+                spec.mixerOpacity = findParamVal(*n, "opacity", 100.0f) / 100.0f;
+                spec.mixerBlendMode = n->visualPresetIdx;
+                spec.secondaryBranch = std::make_shared<VisualPipelineSpec>(std::move(branchB));
+                labelParts.add("Mixer A/B");
+            }
+        }
+        else if (VisualModuleUi::isCameraInId(n->id))
         {
             spec.sourceKind = VisualSourceKind::CameraFeed;
             const bool useDedicated = (n->visualCameraDeviceIdx >= 0
@@ -173,7 +217,7 @@ mimo::visual::VisualPipelineSpec VisualModuleUi::resolveUpstreamPipeline(const M
             spec.sourceBypassed = n->isBypassed;
             labelParts.add(useDedicated ? "Camera 2" : "Camera");
         }
-        else if (isFolderDeckId(n->id))
+        else if (VisualModuleUi::isFolderDeckId(n->id))
         {
             const juce::String clipPath = resolveFolderDeckClipPath(*n);
             spec.sourceKind = VisualSourceKind::ClipImage;
@@ -185,7 +229,34 @@ mimo::visual::VisualPipelineSpec VisualModuleUi::resolveUpstreamPipeline(const M
                 : juce::String("Deck");
             labelParts.add("Clip: " + clipName);
         }
-        else if (isIsfShaderId(n->id))
+        else if (VisualModuleUi::isSynthGenId(n->id))
+        {
+            spec.sourceKind = VisualSourceKind::ProprietaryGenerator;
+            spec.sourceBypassed = n->isBypassed;
+            spec.generatorStyle = n->visualPresetIdx;
+            spec.generatorSpeed = findParamVal(*n, "speed", 1.0f);
+            spec.generatorEnergy = findParamVal(*n, "energy", 75.0f) / 100.0f;
+            spec.generatorHue = findParamVal(*n, "hue", 55.0f) / 100.0f;
+            spec.generatorPulse = n->visualPulseValue;
+            const int sIdx = juce::jlimit(0, std::max(0, genNames.size() - 1), n->visualPresetIdx);
+            labelParts.add(genNames.isEmpty() ? juce::String("Gen MiMO") : genNames[sIdx]);
+        }
+        else if (VisualModuleUi::isColorPaletteId(n->id))
+        {
+            if (!n->isBypassed)
+            {
+                const float hueShift = findParamVal(*n, "hue", 0.0f) / 100.0f;
+                const auto cols = VisualEffectProcessor::getPaletteColours(n->visualPresetIdx, hueShift);
+                spec.hasPaletteTint = true;
+                spec.palettePrimary = cols.first;
+                spec.paletteSecondary = cols.second;
+                spec.paletteSat = findParamVal(*n, "sat", 100.0f) / 100.0f;
+                spec.paletteBright = findParamVal(*n, "bright", 100.0f) / 100.0f;
+            }
+            const int pIdx = juce::jlimit(0, std::max(0, palNames.size() - 1), n->visualPresetIdx);
+            labelParts.add(palNames.isEmpty() ? juce::String("Palette") : palNames[pIdx]);
+        }
+        else if (VisualModuleUi::isIsfShaderId(n->id))
         {
             if (spec.sourceKind == VisualSourceKind::None)
                 spec.sourceKind = VisualSourceKind::GeneratorOnly;
@@ -194,7 +265,7 @@ mimo::visual::VisualPipelineSpec VisualModuleUi::resolveUpstreamPipeline(const M
             const juce::String fxName = effectNames.isEmpty() ? juce::String("FX") : effectNames[pIdx];
             labelParts.add(fxName);
         }
-        else if (isBeatPulseId(n->id))
+        else if (VisualModuleUi::isBeatPulseId(n->id))
         {
             if (spec.sourceKind == VisualSourceKind::None)
                 spec.sourceKind = VisualSourceKind::GeneratorOnly;
@@ -209,16 +280,27 @@ mimo::visual::VisualPipelineSpec VisualModuleUi::resolveUpstreamPipeline(const M
     return spec;
 }
 
-bool VisualModuleUi::isCameraInId(const juce::String& id) noexcept   { return id.startsWithIgnoreCase("vis-camera-in"); }
-bool VisualModuleUi::isFolderDeckId(const juce::String& id) noexcept { return id.startsWithIgnoreCase("vis-folder-deck"); }
-bool VisualModuleUi::isIsfShaderId(const juce::String& id) noexcept  { return id.startsWithIgnoreCase("vis-isf-shader"); }
-bool VisualModuleUi::isBeatPulseId(const juce::String& id) noexcept  { return id.startsWithIgnoreCase("vis-beat-pulse"); }
-bool VisualModuleUi::isStageOutId(const juce::String& id) noexcept   { return id.startsWithIgnoreCase("vis-stage-out"); }
-bool VisualModuleUi::isWledOutId(const juce::String& id) noexcept    { return id.startsWithIgnoreCase("vis-wled-out"); }
-bool VisualModuleUi::isArtNetOutId(const juce::String& id) noexcept  { return id.startsWithIgnoreCase("vis-artnet-out"); }
+mimo::visual::VisualPipelineSpec VisualModuleUi::resolveUpstreamPipeline(const MainComponent& comp,
+                                                                           const juce::String& targetNodeId,
+                                                                           bool includeSelfIfShader)
+{
+    return resolvePipelineInternal(comp, targetNodeId, includeSelfIfShader, {}, {}, 0);
+}
+
+bool VisualModuleUi::isCameraInId(const juce::String& id) noexcept    { return id.startsWithIgnoreCase("vis-camera-in"); }
+bool VisualModuleUi::isFolderDeckId(const juce::String& id) noexcept  { return id.startsWithIgnoreCase("vis-folder-deck"); }
+bool VisualModuleUi::isIsfShaderId(const juce::String& id) noexcept   { return id.startsWithIgnoreCase("vis-isf-shader"); }
+bool VisualModuleUi::isBeatPulseId(const juce::String& id) noexcept   { return id.startsWithIgnoreCase("vis-beat-pulse"); }
+bool VisualModuleUi::isSynthGenId(const juce::String& id) noexcept    { return id.startsWithIgnoreCase("vis-synth-gen"); }
+bool VisualModuleUi::isColorPaletteId(const juce::String& id) noexcept{ return id.startsWithIgnoreCase("vis-color-palette"); }
+bool VisualModuleUi::isLayerMixerId(const juce::String& id) noexcept  { return id.startsWithIgnoreCase("vis-layer-mixer"); }
+bool VisualModuleUi::isStageOutId(const juce::String& id) noexcept    { return id.startsWithIgnoreCase("vis-stage-out"); }
+bool VisualModuleUi::isWledOutId(const juce::String& id) noexcept     { return id.startsWithIgnoreCase("vis-wled-out"); }
+bool VisualModuleUi::isArtNetOutId(const juce::String& id) noexcept   { return id.startsWithIgnoreCase("vis-artnet-out"); }
 bool VisualModuleUi::isHandledId(const juce::String& id) noexcept
 {
     return isCameraInId(id) || isFolderDeckId(id) || isIsfShaderId(id) || isBeatPulseId(id)
+        || isSynthGenId(id) || isColorPaletteId(id) || isLayerMixerId(id)
         || isStageOutId(id) || isWledOutId(id) || isArtNetOutId(id);
 }
 
@@ -240,7 +322,7 @@ void VisualModuleUi::syncStageProjectorFromGraph(MainComponent& comp)
 
     for (auto& n : comp.nodes)
     {
-        if (isIsfShaderId(n.id))
+        if (isIsfShaderId(n.id) || isSynthGenId(n.id))
         {
             n.visualPulseValue = engine.consumeNodePulse(n.id, 0.08f);
         }
@@ -264,19 +346,65 @@ void VisualModuleUi::syncStageProjectorFromGraph(MainComponent& comp)
         }
     }
 
+    bool anyStageOutHandled = false;
+    bool anyActiveWled = false;
+    bool anyActiveArtNet = false;
+    bool appliedTint = false;
+
     for (const auto& n : comp.nodes)
     {
-        if (isStageOutId(n.id))
+        if (isStageOutId(n.id) && !anyStageOutHandled)
         {
             auto spec = resolveUpstreamPipeline(comp, n.id, false);
             if (n.isBypassed)
                 spec.sourceBypassed = true;
             mimo::visual::StageOutputRouter::instance().updateProjectorPipeline(spec);
-            return;
+            anyStageOutHandled = true;
+        }
+        else if (isWledOutId(n.id))
+        {
+            const bool active = n.visualOutputEnabled && !n.isBypassed;
+            if (active)
+            {
+                anyActiveWled = true;
+                const auto spec = resolveUpstreamPipeline(comp, n.id, false);
+                if (spec.hasPaletteTint && !appliedTint)
+                {
+                    mimo::visual::StageOutputRouter::instance().setColorTintOverride(
+                        true, spec.palettePrimary, spec.paletteSecondary, spec.paletteSat, spec.paletteBright);
+                    appliedTint = true;
+                }
+                mimo::visual::StageOutputRouter::instance().configureWled(
+                    true, n.visualTargetIp, findParamVal(n, "brightness", 0.85f));
+            }
+        }
+        else if (isArtNetOutId(n.id))
+        {
+            const bool active = n.visualOutputEnabled && !n.isBypassed;
+            if (active)
+            {
+                anyActiveArtNet = true;
+                const auto spec = resolveUpstreamPipeline(comp, n.id, false);
+                if (spec.hasPaletteTint && !appliedTint)
+                {
+                    mimo::visual::StageOutputRouter::instance().setColorTintOverride(
+                        true, spec.palettePrimary, spec.paletteSecondary, spec.paletteSat, spec.paletteBright);
+                    appliedTint = true;
+                }
+                mimo::visual::StageOutputRouter::instance().configureArtNet(
+                    true, n.visualTargetIp, n.visualUniverse, findParamVal(n, "dimmer", 0.90f));
+            }
         }
     }
 
-    if (mimo::visual::StageOutputRouter::instance().isProjectorOpen())
+    if (!anyActiveWled)
+        mimo::visual::StageOutputRouter::instance().configureWled(false, {}, 0.85f);
+    if (!anyActiveArtNet)
+        mimo::visual::StageOutputRouter::instance().configureArtNet(false, {}, 0, 0.90f);
+    if (!appliedTint)
+        mimo::visual::StageOutputRouter::instance().setColorTintOverride(false, juce::Colours::white, juce::Colours::white);
+
+    if (!anyStageOutHandled && mimo::visual::StageOutputRouter::instance().isProjectorOpen())
         mimo::visual::StageOutputRouter::instance().updateProjectorPipeline({});
 }
 
@@ -493,6 +621,114 @@ void VisualModuleUi::paintIfHandled(juce::Graphics& g,
         g.setColour(juce::Colour(0xFFFF7A18).withAlpha(0.45f + node.visualPulseValue * 0.50f));
         g.drawRoundedRectangle(pulseBox, 5.0f, 1.2f);
     }
+    else if (isSynthGenId(node.id))
+    {
+        const auto styles = mimo::visual::VisualEffectProcessor::getGeneratorStyleNames();
+        const int sIdx = juce::jlimit(0, std::max(0, styles.size() - 1), node.visualPresetIdx);
+        const juce::String styleLabel = styles.isEmpty() ? juce::String("Aurora Ondosa") : styles[sIdx];
+
+        g.setColour(MiMOLookAndFeel::inkMuted);
+        g.setFont(juce::Font(10.0f, juce::Font::plain));
+        g.drawText("Generatore MiMO: " + styleLabel,
+                   static_cast<int>(box.getX() + 26), static_cast<int>(box.getY() + 23),
+                   static_cast<int>(box.getWidth() - 78), 14, juce::Justification::centredLeft, true);
+
+        const float ledAlpha = juce::jlimit(0.18f, 1.0f, 0.18f + node.visualPulseValue * 0.82f);
+        g.setColour(visCol.withAlpha(ledAlpha));
+        g.fillEllipse(box.getRight() - 40.0f, box.getY() + 12.0f, 9.0f, 9.0f);
+
+        const juce::Rectangle<float> prevBtn(box.getX() + 14.0f, box.getY() + 44.0f, 22.0f, 20.0f);
+        const juce::Rectangle<float> styleBtn(prevBtn.getRight() + 4.0f, box.getY() + 44.0f, box.getWidth() - 80.0f, 20.0f);
+        const juce::Rectangle<float> nextBtn(styleBtn.getRight() + 4.0f, box.getY() + 44.0f, 22.0f, 20.0f);
+        const juce::Rectangle<float> genBox(box.getX() + 14.0f, box.getY() + 69.0f, box.getWidth() - 28.0f, 64.0f);
+
+        MiMOLookAndFeel::drawSketchBox(g, prevBtn, seed + 71, MiMOLookAndFeel::paperBg, 0.72f);
+        MiMOLookAndFeel::drawSketchBox(g, styleBtn, seed + 72, visCol, 0.30f);
+        MiMOLookAndFeel::drawSketchBox(g, nextBtn, seed + 73, MiMOLookAndFeel::paperBg, 0.72f);
+
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(9.5f, juce::Font::bold));
+        g.drawText("<", prevBtn.toNearestInt(), juce::Justification::centred);
+        g.drawText(styleLabel + "  v", styleBtn.reduced(4.0f, 0.0f).toNearestInt(), juce::Justification::centred, true);
+        g.drawText(">", nextBtn.toNearestInt(), juce::Justification::centred);
+
+        auto genSpec = resolveUpstreamPipeline(comp, node.id, true);
+        mimo::visual::VisualEffectProcessor::renderPipeline(g, genBox, genSpec, frame, false);
+        g.setColour(visCol.withAlpha(0.75f));
+        g.drawRoundedRectangle(genBox, 5.0f, 1.0f);
+    }
+    else if (isColorPaletteId(node.id))
+    {
+        const auto pals = mimo::visual::VisualEffectProcessor::getPaletteNames();
+        const int pIdx = juce::jlimit(0, std::max(0, pals.size() - 1), node.visualPresetIdx);
+        const juce::String palLabel = pals.isEmpty() ? juce::String("Notte Nordica") : pals[pIdx];
+        const float hueShift = findParamVal(node, "hue", 0.0f) / 100.0f;
+        const auto cols = mimo::visual::VisualEffectProcessor::getPaletteColours(pIdx, hueShift);
+
+        g.setColour(MiMOLookAndFeel::inkMuted);
+        g.setFont(juce::Font(10.0f, juce::Font::plain));
+        g.drawText("Palette: " + palLabel,
+                   static_cast<int>(box.getX() + 26), static_cast<int>(box.getY() + 23),
+                   static_cast<int>(box.getWidth() - 62), 14, juce::Justification::centredLeft, true);
+
+        const juce::Rectangle<float> prevBtn(box.getX() + 14.0f, box.getY() + 44.0f, 22.0f, 20.0f);
+        const juce::Rectangle<float> palBtn(prevBtn.getRight() + 4.0f, box.getY() + 44.0f, box.getWidth() - 80.0f, 20.0f);
+        const juce::Rectangle<float> nextBtn(palBtn.getRight() + 4.0f, box.getY() + 44.0f, 22.0f, 20.0f);
+        const juce::Rectangle<float> palPreview(box.getX() + 14.0f, box.getY() + 69.0f, box.getWidth() - 28.0f, 64.0f);
+
+        MiMOLookAndFeel::drawSketchBox(g, prevBtn, seed + 81, MiMOLookAndFeel::paperBg, 0.72f);
+        MiMOLookAndFeel::drawSketchBox(g, palBtn, seed + 82, visCol, 0.30f);
+        MiMOLookAndFeel::drawSketchBox(g, nextBtn, seed + 83, MiMOLookAndFeel::paperBg, 0.72f);
+
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(9.5f, juce::Font::bold));
+        g.drawText("<", prevBtn.toNearestInt(), juce::Justification::centred);
+        g.drawText(palLabel + "  v", palBtn.reduced(4.0f, 0.0f).toNearestInt(), juce::Justification::centred, true);
+        g.drawText(">", nextBtn.toNearestInt(), juce::Justification::centred);
+
+        auto palSpec = resolveUpstreamPipeline(comp, node.id, true);
+        if (palSpec.sourceKind != mimo::visual::VisualSourceKind::None && !palSpec.sourceBypassed)
+        {
+            mimo::visual::VisualEffectProcessor::renderPipeline(g, palPreview, palSpec, frame, false);
+        }
+        else
+        {
+            juce::ColourGradient grad(cols.first, palPreview.getX(), palPreview.getY(),
+                                        cols.second, palPreview.getRight(), palPreview.getBottom(), false);
+            g.setGradientFill(grad);
+            g.fillRoundedRectangle(palPreview, 5.0f);
+            g.setColour(juce::Colours::white.withAlpha(0.85f));
+            g.setFont(juce::Font(9.5f, juce::Font::bold));
+            g.drawText("Tinta per Video, WLED e DMX", palPreview.toNearestInt(), juce::Justification::centred, true);
+        }
+        g.setColour(cols.second.withAlpha(0.85f));
+        g.drawRoundedRectangle(palPreview, 5.0f, 1.2f);
+    }
+    else if (isLayerMixerId(node.id))
+    {
+        const auto modes = mimo::visual::VisualEffectProcessor::getBlendModeNames();
+        const int mIdx = juce::jlimit(0, std::max(0, modes.size() - 1), node.visualPresetIdx);
+        const juce::String modeLabel = modes.isEmpty() ? juce::String("Mix") : modes[mIdx];
+
+        g.setColour(MiMOLookAndFeel::inkMuted);
+        g.setFont(juce::Font(10.0f, juce::Font::plain));
+        g.drawText("Video Mixer A/B — " + modeLabel,
+                   static_cast<int>(box.getX() + 26), static_cast<int>(box.getY() + 23),
+                   static_cast<int>(box.getWidth() - 62), 14, juce::Justification::centredLeft, true);
+
+        const juce::Rectangle<float> modeBtn(box.getX() + 14.0f, box.getY() + 44.0f, box.getWidth() - 28.0f, 20.0f);
+        const juce::Rectangle<float> mixBox(box.getX() + 14.0f, box.getY() + 69.0f, box.getWidth() - 28.0f, 64.0f);
+
+        MiMOLookAndFeel::drawSketchBox(g, modeBtn, seed + 91, visCol, 0.30f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(9.5f, juce::Font::bold));
+        g.drawText("Fusione: " + modeLabel + "  v", modeBtn.toNearestInt(), juce::Justification::centred, true);
+
+        auto mixSpec = resolveUpstreamPipeline(comp, node.id, true);
+        mimo::visual::VisualEffectProcessor::renderPipeline(g, mixBox, mixSpec, frame, false);
+        g.setColour(visCol.withAlpha(0.75f));
+        g.drawRoundedRectangle(mixBox, 5.0f, 1.0f);
+    }
     else if (isStageOutId(node.id))
     {
         auto stageSpec = resolveUpstreamPipeline(comp, node.id, false);
@@ -552,12 +788,14 @@ void VisualModuleUi::paintIfHandled(juce::Graphics& g,
         MiMOLookAndFeel::drawSketchBox(g, ipBtn, seed + 41, MiMOLookAndFeel::paperBg, 0.72f);
         g.drawText("IP: " + node.visualTargetIp + " >", ipBtn.toNearestInt(), juce::Justification::centred, true);
 
+        const auto ledSpec = resolveUpstreamPipeline(comp, node.id, false);
+        const auto ledFrame = mimo::visual::VisualEffectProcessor::applyPaletteToFrame(frame, ledSpec);
         g.setColour(juce::Colour(0xFF10131A));
         g.fillRoundedRectangle(ledStrip, 5.0f);
         for (int led = 0; led < 16; ++led)
         {
             const float lx = ledStrip.getX() + 6.0f + static_cast<float>(led) * ((ledStrip.getWidth() - 12.0f) / 16.0f);
-            const auto lc = juce::Colour::fromFloatRGBA(frame.r, frame.g, frame.b, node.visualOutputEnabled ? 0.95f : 0.35f);
+            const auto lc = juce::Colour::fromFloatRGBA(ledFrame.r, ledFrame.g, ledFrame.b, node.visualOutputEnabled ? 0.95f : 0.35f);
             g.setColour(lc);
             g.fillEllipse(lx + 2.0f, ledStrip.getCentreY() - 5.0f, 10.0f, 10.0f);
         }
@@ -586,9 +824,11 @@ void VisualModuleUi::paintIfHandled(juce::Graphics& g,
         MiMOLookAndFeel::drawSketchBox(g, uniBtn, seed + 51, visCol, 0.30f);
         g.drawText("Universo: " + juce::String(node.visualUniverse) + " >", uniBtn.toNearestInt(), juce::Justification::centred);
 
+        const auto dmxSpec = resolveUpstreamPipeline(comp, node.id, false);
+        const auto dmxFrame = mimo::visual::VisualEffectProcessor::applyPaletteToFrame(frame, dmxSpec);
         g.setColour(juce::Colour(0xFF10131A));
         g.fillRoundedRectangle(dmxBars, 5.0f);
-        const float chVals[6] = { frame.brightness, frame.r, frame.g, frame.b, frame.strobe ? 1.0f : 0.0f, frame.energy };
+        const float chVals[6] = { dmxFrame.brightness, dmxFrame.r, dmxFrame.g, dmxFrame.b, dmxFrame.strobe ? 1.0f : 0.0f, dmxFrame.energy };
         const float bw = (dmxBars.getWidth() - 16.0f) / 6.0f;
         for (int c = 0; c < 6; ++c)
         {
@@ -860,6 +1100,106 @@ bool VisualModuleUi::handleMouseDownIfHandled(MainComponent& comp,
             node.visualPulseValue = 1.0f;
             syncStageProjectorFromGraph(comp);
             comp.repaint();
+            return true;
+        }
+        return false;
+    }
+
+    if (isSynthGenId(node.id))
+    {
+        const juce::Rectangle<float> prevBtn(box.getX() + 14.0f, box.getY() + 44.0f, 22.0f, 20.0f);
+        const juce::Rectangle<float> styleBtn(prevBtn.getRight() + 4.0f, box.getY() + 44.0f, box.getWidth() - 80.0f, 20.0f);
+        const juce::Rectangle<float> nextBtn(styleBtn.getRight() + 4.0f, box.getY() + 44.0f, 22.0f, 20.0f);
+        const auto styles = mimo::visual::VisualEffectProcessor::getGeneratorStyleNames();
+        const int cnt = std::max(1, styles.size());
+        if (prevBtn.contains(worldPt))
+        {
+            node.visualPresetIdx = (node.visualPresetIdx - 1 + cnt) % cnt;
+            syncStageProjectorFromGraph(comp);
+            comp.repaint();
+            return true;
+        }
+        if (nextBtn.contains(worldPt))
+        {
+            node.visualPresetIdx = (node.visualPresetIdx + 1) % cnt;
+            syncStageProjectorFromGraph(comp);
+            comp.repaint();
+            return true;
+        }
+        if (styleBtn.contains(worldPt))
+        {
+            juce::PopupMenu menu;
+            for (int i = 0; i < styles.size(); ++i)
+                menu.addItem(100 + i, styles[i], true, i == node.visualPresetIdx);
+            const juce::String targetId = node.id;
+            menu.showMenuAsync(juce::PopupMenu::Options(), [&comp, targetId, cnt](int choice)
+            {
+                const int picked = choice - 100;
+                if (picked < 0 || picked >= cnt) return;
+                for (auto& n : comp.nodes)
+                    if (n.id == targetId) { n.visualPresetIdx = picked; syncStageProjectorFromGraph(comp); comp.repaint(); break; }
+            });
+            return true;
+        }
+        return false;
+    }
+
+    if (isColorPaletteId(node.id))
+    {
+        const juce::Rectangle<float> prevBtn(box.getX() + 14.0f, box.getY() + 44.0f, 22.0f, 20.0f);
+        const juce::Rectangle<float> palBtn(prevBtn.getRight() + 4.0f, box.getY() + 44.0f, box.getWidth() - 80.0f, 20.0f);
+        const juce::Rectangle<float> nextBtn(palBtn.getRight() + 4.0f, box.getY() + 44.0f, 22.0f, 20.0f);
+        const auto pals = mimo::visual::VisualEffectProcessor::getPaletteNames();
+        const int cnt = std::max(1, pals.size());
+        if (prevBtn.contains(worldPt))
+        {
+            node.visualPresetIdx = (node.visualPresetIdx - 1 + cnt) % cnt;
+            syncStageProjectorFromGraph(comp);
+            comp.repaint();
+            return true;
+        }
+        if (nextBtn.contains(worldPt))
+        {
+            node.visualPresetIdx = (node.visualPresetIdx + 1) % cnt;
+            syncStageProjectorFromGraph(comp);
+            comp.repaint();
+            return true;
+        }
+        if (palBtn.contains(worldPt))
+        {
+            juce::PopupMenu menu;
+            for (int i = 0; i < pals.size(); ++i)
+                menu.addItem(100 + i, pals[i], true, i == node.visualPresetIdx);
+            const juce::String targetId = node.id;
+            menu.showMenuAsync(juce::PopupMenu::Options(), [&comp, targetId, cnt](int choice)
+            {
+                const int picked = choice - 100;
+                if (picked < 0 || picked >= cnt) return;
+                for (auto& n : comp.nodes)
+                    if (n.id == targetId) { n.visualPresetIdx = picked; syncStageProjectorFromGraph(comp); comp.repaint(); break; }
+            });
+            return true;
+        }
+        return false;
+    }
+
+    if (isLayerMixerId(node.id))
+    {
+        const juce::Rectangle<float> modeBtn(box.getX() + 14.0f, box.getY() + 44.0f, box.getWidth() - 28.0f, 20.0f);
+        if (modeBtn.contains(worldPt))
+        {
+            const auto modes = mimo::visual::VisualEffectProcessor::getBlendModeNames();
+            juce::PopupMenu menu;
+            for (int i = 0; i < modes.size(); ++i)
+                menu.addItem(100 + i, modes[i], true, i == node.visualPresetIdx);
+            const juce::String targetId = node.id;
+            menu.showMenuAsync(juce::PopupMenu::Options(), [&comp, targetId, modes](int choice)
+            {
+                const int picked = choice - 100;
+                if (picked < 0 || picked >= modes.size()) return;
+                for (auto& n : comp.nodes)
+                    if (n.id == targetId) { n.visualPresetIdx = picked; syncStageProjectorFromGraph(comp); comp.repaint(); break; }
+            });
             return true;
         }
         return false;

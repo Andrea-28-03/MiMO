@@ -65,17 +65,25 @@ void MidiGroovePlayerNode::processBlock(float* /*left*/, float* /*right*/, int n
     if (numSamples <= 0 || !transportRunning.load(std::memory_order_acquire) || isSequencerClockSuppressed())
         return;
 
+    static constexpr std::array<int, 16> kDefaultGroove = {
+        60, 64, 67, 71, 60, 64, 67, 72,
+        62, 65, 69, 72, 67, 71, 74, 72
+    };
+
     const float curBpm = std::max(30.0f, bpm.load(std::memory_order_relaxed));
     const double samplesPer16th = (60.0 / static_cast<double>(curBpm) / 4.0) * hostSampleRate;
     sampleCursor += static_cast<double>(numSamples);
-    if (sampleCursor >= samplesPer16th)
+    while (sampleCursor >= samplesPer16th)
     {
         sampleCursor -= samplesPer16th;
         stepIndex = (stepIndex + 1) % 16;
         const int pCnt = patternCount.load(std::memory_order_acquire);
         const int pIdx = patternIdx.load(std::memory_order_acquire);
+        int note = kDefaultGroove[static_cast<size_t>(stepIndex)];
         if (pCnt > 0 && pIdx >= 0 && pIdx < pCnt && pIdx < static_cast<int>(cachedStepNotes.size()))
-            currentMidiNote.store(cachedStepNotes[static_cast<size_t>(pIdx)][static_cast<size_t>(stepIndex)], std::memory_order_release);
+            note = cachedStepNotes[static_cast<size_t>(pIdx)][static_cast<size_t>(stepIndex)];
+        currentMidiNote.store(note, std::memory_order_release);
+        pendingStepTrigger.store(true, std::memory_order_release);
     }
 }
 

@@ -1,4 +1,5 @@
 #include "CanvasAnimation.h"
+#include "BuddyBandUi.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
 #include "QwertyKeyboardController.h"
@@ -930,11 +931,16 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
         if (!suppressLiveHandInTimeline)
         {
             comp.audioEngine.setHand3D(comp.latestEyeState.palmX, comp.latestEyeState.palmY, comp.latestEyeState.palmZ, true);
+            comp.audioEngine.setHandFingers(comp.latestEyeState.fingerFlex,
+                                            comp.latestEyeState.fist,
+                                            comp.latestEyeState.handTilt,
+                                            true);
             sHandWasActive = true;
         }
         else if (!timelineDrivingHand && sHandWasActive)
         {
             comp.audioEngine.setHand3D(0.5f, 0.5f, 0.5f, false);
+            comp.audioEngine.setHandFingers({ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, 0.0f, 0.5f, false);
             sHandWasActive = false;
         }
 
@@ -979,6 +985,7 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
     else if (!timelineDrivingHand && sHandWasActive)
     {
         comp.audioEngine.setHand3D(0.5f, 0.5f, 0.5f, false);
+        comp.audioEngine.setHandFingers({ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, 0.0f, 0.5f, false);
         sHandWasActive = false;
     }
 
@@ -1055,6 +1062,61 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
         tSnap.panicFlash > 0.02f || comp.audioEngine.getMasterPeak() > 0.01f)
     {
         needsRepaint = true;
+    }
+
+    if (!needsRepaint && comp.activeTab == MainComponent::ActiveTab::Studio)
+    {
+        for (const auto& n : comp.nodes)
+        {
+            if ((n.id.startsWithIgnoreCase("ins-wind-theremin")
+                 || n.id.startsWithIgnoreCase("ins-aeolian-harp")
+                 || n.id.startsWithIgnoreCase("ins-wind-hybrid")
+                 || BuddyBandUi::isHandledId(n.id))
+                && !n.isBypassed)
+            {
+                needsRepaint = true;
+                break;
+            }
+        }
+    }
+
+    if (!comp.timeline.sections.empty())
+    {
+        const double beatPos = comp.audioEngine.getGlobalTransport().getContinuousBeatPos();
+        const double bpb = static_cast<double>(std::max(1, tSnap.timeSigNum));
+        const auto* curSec = comp.timeline.findSectionAtBeat(beatPos);
+        if (curSec == nullptr) curSec = &comp.timeline.sections.front();
+
+        const mimo::data::TimelineSection* nextSec = curSec;
+        for (size_t i = 0; i < comp.timeline.sections.size(); ++i)
+        {
+            if (&comp.timeline.sections[i] == curSec)
+            {
+                nextSec = &comp.timeline.sections[(i + 1) % comp.timeline.sections.size()];
+                break;
+            }
+        }
+
+        const int barInSec = std::max(0, static_cast<int>(std::floor((beatPos - curSec->startBeat) / bpb)));
+        const int secBars  = std::max(1, static_cast<int>(std::lround(curSec->lengthBeats / bpb)));
+        int secType = 1;
+        if (curSec->name.containsIgnoreCase("intro")) secType = 0;
+        else if (curSec->name.containsIgnoreCase("pre")) secType = 2;
+        else if (curSec->name.containsIgnoreCase("rit") || curSec->name.containsIgnoreCase("chorus")) secType = 3;
+        else if (curSec->name.containsIgnoreCase("bridge")) secType = 4;
+        else if (curSec->name.containsIgnoreCase("solo")) secType = 5;
+        else if (curSec->name.containsIgnoreCase("break")) secType = 6;
+        else if (curSec->name.containsIgnoreCase("outro")) secType = 7;
+
+        for (const auto& gn : comp.audioEngine.getGraphNodesSnapshot())
+        {
+            if (auto* sd = dynamic_cast<dsp::BuddyStyleDirectorNode*>(gn->processor.get()))
+            {
+                sd->setSongMapState(barInSec, secBars, secType,
+                                    curSec->chordRoot, curSec->chordType,
+                                    nextSec->chordRoot, nextSec->chordType);
+            }
+        }
     }
 
     const float pulse = comp.triggerPulseAlpha.load();

@@ -81,6 +81,7 @@ public:
 
     void configureWled(bool enabled, const juce::String& targetIp, float brightness = 1.0f);
     void configureArtNet(bool enabled, const juce::String& targetIp, int universe, float dimmer = 1.0f);
+    void setColorTintOverride(bool enabled, juce::Colour primary, juce::Colour secondary, float saturation = 1.0f, float brightness = 1.0f);
     void shutdownAll();
 
 private:
@@ -101,6 +102,12 @@ private:
     juce::String artNetIp = "255.255.255.255";
     int artNetUniverse = 0;
     float artNetDimmer = 1.0f;
+
+    bool tintOverrideEnabled = false;
+    juce::Colour tintPrimary { 0xFF4BA3C7 };
+    juce::Colour tintSecondary { 0xFF8B5CF6 };
+    float tintSat = 1.0f;
+    float tintBright = 1.0f;
 
     std::atomic<uint64_t> lastNetworkTxFrame { 0 };
 };

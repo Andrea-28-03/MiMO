@@ -2,6 +2,7 @@
 #include "../GUI/MainComponent.h"
 #include "../GUI/CanvasGraph.h"
 #include "../Audio/GlobalTransport.h"
+#include "../Audio/AudioDSP.h"
 #include <cmath>
 
 namespace mimo::data
@@ -594,6 +595,92 @@ bool SongProjectManager::saveSong(mimo::MainComponent& comp, const juce::File& f
     root->setProperty("live", juce::var(liveObj));
     root->setProperty("timeline", comp.timeline.toVar());
 
+    // Salva stato dettagliato Band Buddy (progressioni custom, modo, scale, Pin Lock degli step)
+    {
+        auto* bbObj = new juce::DynamicObject();
+        for (const auto& gn : comp.audioEngine.getGraphNodesSnapshot())
+        {
+            if (gn->processor == nullptr) continue;
+            if (auto* sd = dynamic_cast<mimo::dsp::BuddyStyleDirectorNode*>(gn->processor.get()))
+            {
+                auto* o = new juce::DynamicObject();
+                o->setProperty("kind", "director");
+                o->setProperty("style", sd->getStyleIdx());
+                o->setProperty("root", sd->getBaseRoot());
+                o->setProperty("scale", sd->getScaleIdx());
+                o->setProperty("mode", sd->getModeIdx());
+                o->setProperty("phraseBars", sd->getPhraseBars());
+                o->setProperty("turnaround", sd->isTurnaroundEnabled());
+                o->setProperty("swing", sd->getSwing());
+                juce::Array<juce::var> offArr, typArr;
+                for (int i = 0; i < 4; ++i) { offArr.add(sd->getProgSlotOffset(i)); typArr.add(sd->getProgSlotType(i)); }
+                o->setProperty("progOffsets", offArr);
+                o->setProperty("progTypes", typArr);
+                bbObj->setProperty(gn->id, juce::var(o));
+            }
+            else if (auto* dr = dynamic_cast<mimo::dsp::BuddyDrummerNode*>(gn->processor.get()))
+            {
+                auto* o = new juce::DynamicObject();
+                o->setProperty("kind", "drummer");
+                o->setProperty("follow", dr->getFollowStyle());
+                o->setProperty("locked", dr->isPatternLocked());
+                juce::Array<juce::var> gArr, lArr;
+                for (int t = 0; t < 5; ++t) { gArr.add(static_cast<int>(dr->getTrackGridMask(t))); lArr.add(static_cast<int>(dr->getTrackLockMask(t))); }
+                o->setProperty("grid", gArr);
+                o->setProperty("locks", lArr);
+                bbObj->setProperty(gn->id, juce::var(o));
+            }
+            else if (auto* ba = dynamic_cast<mimo::dsp::BuddyBassistNode*>(gn->processor.get()))
+            {
+                auto* o = new juce::DynamicObject();
+                o->setProperty("kind", "bassist");
+                o->setProperty("follow", ba->getFollowStyle());
+                o->setProperty("locked", ba->isPatternLocked());
+                o->setProperty("lockMask", static_cast<int>(ba->getStepLockMask()));
+                juce::Array<juce::var> dArr;
+                for (const int d : ba->getStepDegreesSnapshot()) dArr.add(d);
+                o->setProperty("steps", dArr);
+                bbObj->setProperty(gn->id, juce::var(o));
+            }
+            else if (auto* pi = dynamic_cast<mimo::dsp::BuddyPianoNode*>(gn->processor.get()))
+            {
+                auto* o = new juce::DynamicObject();
+                o->setProperty("kind", "piano");
+                o->setProperty("follow", pi->getFollowStyle());
+                o->setProperty("locked", pi->isPatternLocked());
+                o->setProperty("lhBass", pi->getLhBassMode());
+                o->setProperty("gridMask", static_cast<int>(pi->getRhythmMask()));
+                o->setProperty("lockMask", static_cast<int>(pi->getStepLockMask()));
+                bbObj->setProperty(gn->id, juce::var(o));
+            }
+            else if (auto* gu = dynamic_cast<mimo::dsp::BuddyGuitaristNode*>(gn->processor.get()))
+            {
+                auto* o = new juce::DynamicObject();
+                o->setProperty("kind", "guitarist");
+                o->setProperty("follow", gu->getFollowStyle());
+                o->setProperty("locked", gu->isPatternLocked());
+                o->setProperty("lockMask", static_cast<int>(gu->getStepLockMask()));
+                juce::Array<juce::var> sArr;
+                for (const int s : gu->getStepsSnapshot()) sArr.add(s);
+                o->setProperty("steps", sArr);
+                bbObj->setProperty(gn->id, juce::var(o));
+            }
+            else if (auto* me = dynamic_cast<mimo::dsp::BuddyMelodistNode*>(gn->processor.get()))
+            {
+                auto* o = new juce::DynamicObject();
+                o->setProperty("kind", "melodist");
+                o->setProperty("follow", me->getFollowStyle());
+                o->setProperty("locked", me->isPatternLocked());
+                o->setProperty("lockMask", static_cast<int>(me->getStepLockMask()));
+                juce::Array<juce::var> mArr;
+                for (const int m : me->getStepMidiSnapshot()) mArr.add(m);
+                o->setProperty("steps", mArr);
+                bbObj->setProperty(gn->id, juce::var(o));
+            }
+        }
+        root->setProperty("buddyBandState", juce::var(bbObj));
+    }
+
     file.getParentDirectory().createDirectory();
     const juce::String json = juce::JSON::toString(juce::var(root), true);
     if (!file.replaceWithText(json))
@@ -714,6 +801,76 @@ bool SongProjectManager::loadSong(mimo::MainComponent& comp, const juce::File& f
 
     comp.lastKnownTransportRev = comp.audioEngine.getGlobalTransport().getSyncRevision();
     comp.syncAudioRoutes();
+
+    if (auto* bb = root->getProperty("buddyBandState").getDynamicObject())
+    {
+        for (const auto& gn : comp.audioEngine.getGraphNodesSnapshot())
+        {
+            if (gn->processor == nullptr || !bb->hasProperty(gn->id)) continue;
+            auto* o = bb->getProperty(gn->id).getDynamicObject();
+            if (o == nullptr) continue;
+
+            if (auto* sd = dynamic_cast<mimo::dsp::BuddyStyleDirectorNode*>(gn->processor.get()))
+            {
+                sd->setStyleIdx(static_cast<int>(o->getProperty("style")), false);
+                sd->setBaseRoot(static_cast<int>(o->getProperty("root")));
+                sd->setScaleIdx(static_cast<int>(o->getProperty("scale")));
+                sd->setModeIdx(static_cast<int>(o->getProperty("mode")));
+                sd->setPhraseBars(static_cast<int>(o->getProperty("phraseBars")));
+                sd->setTurnaroundEnabled(static_cast<bool>(o->getProperty("turnaround")));
+                sd->setSwing(static_cast<float>(o->getProperty("swing")));
+                if (auto* offArr = o->getProperty("progOffsets").getArray())
+                    if (auto* typArr = o->getProperty("progTypes").getArray())
+                        for (int i = 0; i < std::min(4, std::min(offArr->size(), typArr->size())); ++i)
+                            sd->setProgSlot(i, static_cast<int>((*offArr)[i]), static_cast<int>((*typArr)[i]));
+            }
+            else if (auto* dr = dynamic_cast<mimo::dsp::BuddyDrummerNode*>(gn->processor.get()))
+            {
+                dr->setFollowStyle(static_cast<bool>(o->getProperty("follow")));
+                dr->setPatternLocked(static_cast<bool>(o->getProperty("locked")));
+                if (auto* gArr = o->getProperty("grid").getArray())
+                    if (auto* lArr = o->getProperty("locks").getArray())
+                        for (int t = 0; t < std::min(5, std::min(gArr->size(), lArr->size())); ++t)
+                            dr->restoreUserStepsAndLocks(t, static_cast<uint16_t>(static_cast<int>((*gArr)[t])),
+                                                         static_cast<uint16_t>(static_cast<int>((*lArr)[t])));
+            }
+            else if (auto* ba = dynamic_cast<mimo::dsp::BuddyBassistNode*>(gn->processor.get()))
+            {
+                ba->setFollowStyle(static_cast<bool>(o->getProperty("follow")));
+                ba->setPatternLocked(static_cast<bool>(o->getProperty("locked")));
+                std::array<int, 16> degs {};
+                if (auto* dArr = o->getProperty("steps").getArray())
+                    for (int i = 0; i < std::min(16, dArr->size()); ++i) degs[static_cast<size_t>(i)] = static_cast<int>((*dArr)[i]);
+                ba->restoreUserStepsAndLocks(degs, static_cast<uint16_t>(static_cast<int>(o->getProperty("lockMask"))));
+            }
+            else if (auto* pi = dynamic_cast<mimo::dsp::BuddyPianoNode*>(gn->processor.get()))
+            {
+                pi->setFollowStyle(static_cast<bool>(o->getProperty("follow")));
+                pi->setPatternLocked(static_cast<bool>(o->getProperty("locked")));
+                pi->setParameter("lh_bass", static_cast<float>(static_cast<int>(o->getProperty("lhBass"))));
+                pi->restoreUserStepsAndLocks(static_cast<uint16_t>(static_cast<int>(o->getProperty("gridMask"))),
+                                             static_cast<uint16_t>(static_cast<int>(o->getProperty("lockMask"))));
+            }
+            else if (auto* gu = dynamic_cast<mimo::dsp::BuddyGuitaristNode*>(gn->processor.get()))
+            {
+                gu->setFollowStyle(static_cast<bool>(o->getProperty("follow")));
+                gu->setPatternLocked(static_cast<bool>(o->getProperty("locked")));
+                std::array<int, 16> st {};
+                if (auto* sArr = o->getProperty("steps").getArray())
+                    for (int i = 0; i < std::min(16, sArr->size()); ++i) st[static_cast<size_t>(i)] = static_cast<int>((*sArr)[i]);
+                gu->restoreUserStepsAndLocks(st, static_cast<uint16_t>(static_cast<int>(o->getProperty("lockMask"))));
+            }
+            else if (auto* me = dynamic_cast<mimo::dsp::BuddyMelodistNode*>(gn->processor.get()))
+            {
+                me->setFollowStyle(static_cast<bool>(o->getProperty("follow")));
+                me->setPatternLocked(static_cast<bool>(o->getProperty("locked")));
+                std::array<int, 16> notes {};
+                if (auto* mArr = o->getProperty("steps").getArray())
+                    for (int i = 0; i < std::min(16, mArr->size()); ++i) notes[static_cast<size_t>(i)] = static_cast<int>((*mArr)[i]);
+                me->restoreUserStepsAndLocks(notes, static_cast<uint16_t>(static_cast<int>(o->getProperty("lockMask"))));
+            }
+        }
+    }
     comp.updateHardwareDeviceStates();
     comp.showProjectToast(isRecoveryLoad ? "Sessione precedente ripristinata" : ("Caricato: " + comp.currentProjectName));
     comp.repaint();

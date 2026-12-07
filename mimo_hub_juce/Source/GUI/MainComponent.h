@@ -63,6 +63,8 @@ public:
     friend class MixingEffectsUi;
     friend class VisualModuleUi;
     friend class RhythmSeqModuleUi;
+    friend class WindModuleUi;
+    friend class BuddyBandUi;
 friend class VocalSketchModuleUi;
     friend class RockPiMacroBridge;
     friend class HardwareConsoleController;
@@ -191,6 +193,7 @@ private:
     bool drumVoicesDropdownOpen = false;
     bool effectsSectionOpen = false;
     bool utilitiesSectionOpen = false;
+    bool visualSectionOpen = false;
     bool settingsOpen = false;
     bool shortcutsModalOpen = false;
     bool colorLegendModalOpen = false;
@@ -236,6 +239,7 @@ private:
     std::vector<CatalogItem> instrumentCatalog;
     std::vector<CatalogItem> effectCatalog;
     std::vector<CatalogItem> utilityCatalog;
+    std::vector<CatalogItem> visualCatalog;
     float sidebarScrollY = 0.0f;
     juce::String sidebarSearchQuery;
     bool sidebarSearchFocused = false;
@@ -256,8 +260,18 @@ private:
     juce::CriticalSection micInfoLock;
     juce::String micStatusText;
     juce::String micDeviceName;
+    juce::String preferredMicName;
     juce::StringArray micDeviceList;
     std::atomic<int> micDeviceIndex { -1 };
+    std::atomic<int> micInputChannelMode { 0 }; // 0=Auto, 1=Ch1, 2=Ch2, 3=Mix
+    std::atomic<float> micInputGainDb { 0.0f }; // -12 .. +24 dB
+    std::atomic<bool> micInCanvasAtomic { false };
+    std::atomic<bool> micConsumerPresentAtomic { false };
+    std::atomic<bool> inTimelineTabAtomic { false };
+    std::atomic<uint64_t> micCallbackCounter { 0 };
+    std::atomic<bool> micSilentWarning { false };
+    std::atomic<bool> micLowQualityWarning { false };
+    std::array<float, 3> beatboxCalibCentroids { 320.0f, 1850.0f, 5200.0f };
     bool isMicRecording = false;
     float lastDrawnMicLevel = -1.0f;
     std::atomic<float> realMicLevel { 0.0f };
@@ -816,6 +830,8 @@ private:
     juce::Rectangle<float> getEffectsBodyBounds() const { return SidebarComponent::getEffectsBodyBounds(*this); }
     juce::Rectangle<float> getUtilitiesHeaderBounds() const { return SidebarComponent::getUtilitiesHeaderBounds(*this); }
     juce::Rectangle<float> getUtilitiesBodyBounds() const { return SidebarComponent::getUtilitiesBodyBounds(*this); }
+    juce::Rectangle<float> getVisualHeaderBounds() const { return SidebarComponent::getVisualHeaderBounds(*this); }
+    juce::Rectangle<float> getVisualBodyBounds() const { return SidebarComponent::getVisualBodyBounds(*this); }
     float getSidebarContentHeight() const { return SidebarComponent::getSidebarContentHeight(*this); }
     float getSidebarMaxScroll() const { return SidebarComponent::getSidebarMaxScroll(getHeight(), getSidebarContentHeight()); }
     juce::Rectangle<float> getSidebarViewportBounds() const { return SidebarComponent::getSidebarViewportBounds(getWidth(), getHeight()); }

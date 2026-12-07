@@ -436,7 +436,10 @@ struct CanvasGraphHelper
                nodeId.containsIgnoreCase("grids") || nodeId.containsIgnoreCase("marbles") ||
                nodeId.containsIgnoreCase("stochas") || nodeId.containsIgnoreCase("parsimonious") ||
                nodeId.containsIgnoreCase("harmonic-brain") || nodeId.containsIgnoreCase("clocked-master") ||
-               nodeId.containsIgnoreCase("master-clock") || nodeId.containsIgnoreCase("phrase-director");
+               nodeId.containsIgnoreCase("master-clock") || nodeId.containsIgnoreCase("phrase-director") ||
+               nodeId.startsWithIgnoreCase("buddy-drummer") || nodeId.startsWithIgnoreCase("buddy-bass") ||
+               nodeId.startsWithIgnoreCase("buddy-piano") || nodeId.startsWithIgnoreCase("buddy-guitar") ||
+               nodeId.startsWithIgnoreCase("buddy-melody");
     }
 
     static inline bool isVisualNodeId(const juce::String& nodeId) noexcept

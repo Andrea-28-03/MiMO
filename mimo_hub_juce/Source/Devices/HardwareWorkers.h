@@ -42,10 +42,9 @@ int scoreMicDeviceName(const juce::String& name);
 bool isSkinPixel(int r, int g, int b);
 
 // =============================================================================
-// MicWorker: gestisce microfono WASAPI e sintesi su thread dedicato (0 ms blocco UI)
+// MicWorker: gestisce cattura microfono WASAPI su thread dedicato (0 ms blocco UI)
 // =============================================================================
-class MicWorker : public juce::Thread,
-                  private juce::AudioIODeviceCallback
+class MicWorker : public juce::Thread
 {
 public:
     explicit MicWorker(MainComponent& o);
@@ -56,22 +55,12 @@ public:
     void run() override;
 
 private:
-    void audioDeviceIOCallbackWithContext(const float* const* inputChannelData,
-                                          int numInputChannels,
-                                          float* const* outputChannelData,
-                                          int numOutputChannels,
-                                          int numSamples,
-                                          const juce::AudioIODeviceCallbackContext& context) override;
-    void audioDeviceAboutToStart(juce::AudioIODevice* dev) override;
-    void audioDeviceStopped() override;
-
     void openDevices();
     void closeDevices();
 
     MainComponent& owner;
     std::unique_ptr<juce::AudioIODeviceType> wasapiType;
     std::unique_ptr<juce::AudioIODevice> inDevice;
-    std::unique_ptr<juce::AudioIODevice> outDevice;
     std::atomic<bool> wanted { false };
     std::atomic<int> reopenGen { 0 };
 };

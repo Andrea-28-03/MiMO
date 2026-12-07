@@ -171,6 +171,8 @@ std::vector<CatalogItem> SidebarComponent::collectFilteredSidebarItems(const Mai
         if (matchesQuery(it)) matches.push_back(it);
     for (const auto& it : comp.utilityCatalog)
         if (matchesQuery(it)) matches.push_back(it);
+    for (const auto& it : comp.visualCatalog)
+        if (matchesQuery(it)) matches.push_back(it);
 
     for (const auto& d : mimo::dsp::PluginHostManager::instance().getKnownPlugins())
     {
@@ -419,13 +421,33 @@ juce::Rectangle<float> SidebarComponent::getUtilitiesBodyBounds(int compWidth, i
     return { header.getX(), header.getBottom() + kSidebarBodyTopGap, header.getWidth(), h };
 }
 
+juce::Rectangle<float> SidebarComponent::getVisualHeaderBounds(const MainComponent& comp)
+{
+    const auto utilH = getUtilitiesHeaderBounds(comp);
+    float y = utilH.getBottom();
+    if (comp.utilitiesSectionOpen)
+    {
+        const auto utilB = getUtilitiesBodyBounds(comp);
+        y = utilB.getBottom();
+    }
+    y += kSidebarSectionGap;
+    return { utilH.getX(), y, 284.0f, kSidebarMacroHeaderH };
+}
+
+juce::Rectangle<float> SidebarComponent::getVisualBodyBounds(const MainComponent& comp)
+{
+    const auto header = getVisualHeaderBounds(comp);
+    const float h = getCategoryBodyHeight(comp.visualCatalog, comp, false);
+    return { header.getX(), header.getBottom() + kSidebarBodyTopGap, header.getWidth(), h };
+}
+
 float SidebarComponent::getSidebarContentHeight(const MainComponent& comp)
 {
-    const float utilBottom = comp.utilitiesSectionOpen
-        ? (getUtilitiesBodyBounds(comp).getBottom() + comp.sidebarScrollY)
-        : (getUtilitiesHeaderBounds(comp).getBottom() + comp.sidebarScrollY);
-    // Span esatto dal top della prima sezione (y=90) al fondo dell'ultima sezione + margine inferiore generoso
-    return std::max(0.0f, (utilBottom - 90.0f) + 40.0f);
+    const float visualBottom = comp.visualSectionOpen
+        ? (getVisualBodyBounds(comp).getBottom() + comp.sidebarScrollY)
+        : (getVisualHeaderBounds(comp).getBottom() + comp.sidebarScrollY);
+    // Span esatto dal top della prima sezione (y=90) al fondo della 5a sezione + margine inferiore generoso
+    return std::max(0.0f, (visualBottom - 90.0f) + 40.0f);
 }
 
 float SidebarComponent::getSidebarContentHeight(bool integratedOpen, bool cameraSettingsOpen, bool instOpen, size_t instCount, bool fxOpen, size_t fxCount, bool utilOpen, size_t utilCount)
@@ -897,11 +919,11 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
         }
     };
 
-    // Sezione 0: Hardware, Vision AI & MIDI (unificata con le altre sezioni a cartelle/sottocartelle)
+    // Sezione 0: Input & Controllo
     {
         const auto hdr = getIntegratedHeaderBounds(w, h, comp.sidebarScrollY);
         const auto& hwCatalog = PresetCatalog::getHardwareCatalog();
-        paintMacroHeader(hdr, 310, MiMOLookAndFeel::familyInput, comp.integratedSectionOpen, "HARDWARE & INPUT", static_cast<int>(hwCatalog.size()));
+        paintMacroHeader(hdr, 310, MiMOLookAndFeel::familyInput, comp.integratedSectionOpen, "INPUT & CONTROLLO", static_cast<int>(hwCatalog.size()));
 
         if (comp.integratedSectionOpen)
         {
@@ -910,10 +932,10 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
         }
     }
 
-    // Sezione 1: Catalogo Strumenti Sonori
+    // Sezione 1: Strumenti
     {
         const auto hdr = getInstrumentsHeaderBounds(comp);
-        paintMacroHeader(hdr, 330, MiMOLookAndFeel::familyInstrument, comp.instrumentsSectionOpen, "STRUMENTI SONORI", static_cast<int>(comp.instrumentCatalog.size()));
+        paintMacroHeader(hdr, 330, MiMOLookAndFeel::familyInstrument, comp.instrumentsSectionOpen, "STRUMENTI", static_cast<int>(comp.instrumentCatalog.size()));
 
         if (comp.instrumentsSectionOpen)
         {
@@ -922,10 +944,10 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
         }
     }
 
-    // Sezione 2: Catalogo Effetti & Filtri
+    // Sezione 2: Effetti
     {
         const auto hdr = getEffectsHeaderBounds(comp);
-        paintMacroHeader(hdr, 340, MiMOLookAndFeel::familyEffect, comp.effectsSectionOpen, "EFFETTI & FILTRI", static_cast<int>(comp.effectCatalog.size()));
+        paintMacroHeader(hdr, 340, MiMOLookAndFeel::familyEffect, comp.effectsSectionOpen, "EFFETTI", static_cast<int>(comp.effectCatalog.size()));
 
         if (comp.effectsSectionOpen)
         {
@@ -934,15 +956,27 @@ void SidebarComponent::paintRightSidebar(juce::Graphics& g, MainComponent& comp)
         }
     }
 
-    // Sezione 3: Catalogo Buddy & Utility
+    // Sezione 3: Ritmo, Armonia & Mix
     {
         const auto hdr = getUtilitiesHeaderBounds(comp);
-        paintMacroHeader(hdr, 350, MiMOLookAndFeel::familyTempo, comp.utilitiesSectionOpen, "BUDDY & UTILITY", static_cast<int>(comp.utilityCatalog.size()));
+        paintMacroHeader(hdr, 350, MiMOLookAndFeel::familyTempo, comp.utilitiesSectionOpen, "RITMO, ARMONIA & MIX", static_cast<int>(comp.utilityCatalog.size()));
 
         if (comp.utilitiesSectionOpen)
         {
             const auto body = getUtilitiesBodyBounds(comp);
             paintCatalogSection(comp.utilityCatalog, body, false, 351, MiMOLookAndFeel::familyTempo);
+        }
+    }
+
+    // Sezione 4: Visual & Luci (5a Macro-Sezione dedicata)
+    {
+        const auto hdr = getVisualHeaderBounds(comp);
+        paintMacroHeader(hdr, 360, MiMOLookAndFeel::familyVisual, comp.visualSectionOpen, "VISUAL & LUCI", static_cast<int>(comp.visualCatalog.size()));
+
+        if (comp.visualSectionOpen)
+        {
+            const auto body = getVisualBodyBounds(comp);
+            paintCatalogSection(comp.visualCatalog, body, false, 361, MiMOLookAndFeel::familyVisual);
         }
     }
 
@@ -1563,6 +1597,21 @@ bool SidebarComponent::handleMouseDown(MainComponent& comp, const juce::Point<fl
     if (comp.utilitiesSectionOpen)
     {
         if (handleCatalogClick(comp.utilityCatalog, getUtilitiesBodyBounds(comp), false))
+            return true;
+    }
+
+    // 9. Header e Catalogo Visual & Luci
+    if (getVisualHeaderBounds(comp).contains(pt))
+    {
+        comp.visualSectionOpen = !comp.visualSectionOpen;
+        clampSidebarScroll(comp);
+        comp.repaint();
+        return true;
+    }
+
+    if (comp.visualSectionOpen)
+    {
+        if (handleCatalogClick(comp.visualCatalog, getVisualBodyBounds(comp), false))
             return true;
     }
 

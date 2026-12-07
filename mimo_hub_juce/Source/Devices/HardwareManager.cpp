@@ -134,7 +134,11 @@ void HardwareManager::updateHardwareDeviceStates(MainComponent& comp)
             || n.id.startsWithIgnoreCase("ins-granular-cloud")
             || n.id.startsWithIgnoreCase("inst-vocal-track");
     });
-    const bool micInCanvas = comp.isMicInCanvas()
+    const bool micInCanvasNow = comp.isMicInCanvas();
+    comp.micInCanvasAtomic.store(micInCanvasNow, std::memory_order_release);
+    comp.micConsumerPresentAtomic.store(micConsumerInCanvas, std::memory_order_release);
+
+    const bool micInCanvas = micInCanvasNow
                           || comp.samplerRecordingActive.load(std::memory_order_relaxed)
                           || comp.audioStudioModalOpen
                           || micConsumerInCanvas;
@@ -185,6 +189,7 @@ void HardwareManager::cycleMicDevice(MainComponent& comp)
 
     const int nextIdx = (std::max(0, comp.micDeviceIndex.load()) + 1) % list.size();
     comp.micDeviceIndex.store(nextIdx);
+    comp.preferredMicName = list[nextIdx];
     {
         const juce::ScopedLock sl(comp.micInfoLock);
         comp.micDeviceName = list[nextIdx];
