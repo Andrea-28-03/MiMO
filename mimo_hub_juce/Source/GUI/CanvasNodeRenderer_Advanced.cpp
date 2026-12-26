@@ -1,6 +1,7 @@
 #include "CanvasNodeRenderer_Advanced.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
+#include "QwertyKeyboardController.h"
 #include "../Audio/Modules/Utilities/AdvancedSequencerUnits.h"
 #include "../Audio/Modules/Utilities/BuddyBpmNode.h"
 #include <cmath>
@@ -54,11 +55,29 @@ void CanvasNodeRenderer_Advanced::paintMidiKeyboardNode(juce::Graphics& g, MainC
     g.setFont(juce::Font(10.0f, juce::Font::bold));
     g.drawText("X", closeBtn.toNearestInt(), juce::Justification::centred);
 
-    // Sezione Stato Connessione MIDI
+    // Sezione Stato Connessione MIDI / Tastiera PC
+    const bool pcConnected = node.pcKeyboardMode && QwertyKeyboardController::isMidiKeyboardConnectedToMixer(comp, node.id);
     juce::Colour statusCol = MiMOLookAndFeel::inkMuted;
-    if (comp.midiConnState == MainComponent::MidiConnState::Connected) statusCol = MiMOLookAndFeel::crayonSage;
-    else if (comp.midiConnState == MainComponent::MidiConnState::Connecting) statusCol = MiMOLookAndFeel::crayonOchre;
-    else if (comp.midiConnState == MainComponent::MidiConnState::Error) statusCol = MiMOLookAndFeel::crayonCherry;
+    juce::String statusLabel = "Stato: " + comp.midiStatusText;
+    if (node.pcKeyboardMode)
+    {
+        if (pcConnected)
+        {
+            statusCol = MiMOLookAndFeel::crayonSage;
+            statusLabel = juce::String::fromUTF8("Tastiera PC attiva (A-P \xc2\xb7 Z/X C") + juce::String(comp.qwertyOctave) + ")";
+        }
+        else
+        {
+            statusCol = MiMOLookAndFeel::crayonOchre;
+            statusLabel = "Collega al Mixer per suonare";
+        }
+    }
+    else
+    {
+        if (comp.midiConnState == MainComponent::MidiConnState::Connected) statusCol = MiMOLookAndFeel::crayonSage;
+        else if (comp.midiConnState == MainComponent::MidiConnState::Connecting) statusCol = MiMOLookAndFeel::crayonOchre;
+        else if (comp.midiConnState == MainComponent::MidiConnState::Error) statusCol = MiMOLookAndFeel::crayonCherry;
+    }
 
     juce::Rectangle<float> statusRow(box.getX() + 12.0f, box.getY() + 42.0f, box.getWidth() - 52.0f, 18.0f);
     g.setColour(statusCol.withAlpha(0.14f));
@@ -68,7 +87,7 @@ void CanvasNodeRenderer_Advanced::paintMidiKeyboardNode(juce::Graphics& g, MainC
     g.fillEllipse(statusRow.getX() + 6.0f, statusRow.getCentreY() - 3.5f, 7.0f, 7.0f);
     g.setColour(MiMOLookAndFeel::fountainInk);
     g.setFont(juce::Font(9.5f, juce::Font::bold));
-    g.drawText("Stato: " + comp.midiStatusText,
+    g.drawText(statusLabel,
                static_cast<int>(statusRow.getX() + 17.0f), static_cast<int>(statusRow.getY()),
                static_cast<int>(statusRow.getWidth() - 22.0f), static_cast<int>(statusRow.getHeight()),
                juce::Justification::centredLeft, true);
@@ -76,10 +95,20 @@ void CanvasNodeRenderer_Advanced::paintMidiKeyboardNode(juce::Graphics& g, MainC
     // Tendina Selezione Modulo / Dispositivo MIDI
     juce::Rectangle<float> dropdownBox(box.getX() + 12.0f, box.getY() + 64.0f, box.getWidth() - 52.0f, 22.0f);
     MiMOLookAndFeel::drawSketchBox(g, dropdownBox, seed + 17, MiMOLookAndFeel::crayonLilac, 0.25f, juce::Colours::transparentBlack, 1.3f, false, MiMOLookAndFeel::paperBg);
-    const juce::String devLabel = comp.selectedMidiDeviceName.isNotEmpty()
-                                  ? comp.selectedMidiDeviceName
-                                  : "Seleziona dispositivo MIDI...";
-    g.setColour(comp.selectedMidiDeviceName.isNotEmpty() ? MiMOLookAndFeel::fountainInk : MiMOLookAndFeel::inkMuted);
+    juce::String devLabel;
+    if (node.pcKeyboardMode)
+    {
+        devLabel = comp.selectedMidiDeviceName.isNotEmpty()
+            ? ("Tastiera PC + " + comp.selectedMidiDeviceName)
+            : "Tastiera PC (QWERTY)";
+    }
+    else
+    {
+        devLabel = comp.selectedMidiDeviceName.isNotEmpty()
+            ? comp.selectedMidiDeviceName
+            : "Seleziona dispositivo MIDI...";
+    }
+    g.setColour((node.pcKeyboardMode || comp.selectedMidiDeviceName.isNotEmpty()) ? MiMOLookAndFeel::fountainInk : MiMOLookAndFeel::inkMuted);
     g.setFont(juce::Font(10.0f, juce::Font::bold));
     g.drawText(devLabel, static_cast<int>(dropdownBox.getX() + 8.0f), static_cast<int>(dropdownBox.getY()),
                static_cast<int>(dropdownBox.getWidth() - 26.0f), static_cast<int>(dropdownBox.getHeight()),
@@ -100,6 +129,17 @@ void CanvasNodeRenderer_Advanced::paintMidiKeyboardNode(juce::Graphics& g, MainC
             activeVelPct = juce::roundToInt(node.directParams[2].value * 100.0f);
     }
     const int activeSemi = midiNote % 12;
+    auto isSemitoneHeldOnPc = [&](int semi) -> bool
+    {
+        if (!pcConnected)
+            return false;
+        for (int qi = 0; qi < 16; ++qi)
+        {
+            if (comp.qwertyActiveNotes[qi] >= 0 && (comp.qwertyActiveNotes[qi] % 12) == semi)
+                return true;
+        }
+        return false;
+    };
     const int octave = (midiNote / 12) - 1;
     static const char* noteNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
     const juce::String dispTxt = "NOTA: " + juce::String(noteNames[activeSemi]) + juce::String(octave) + " (" + juce::String(midiNote)
@@ -124,7 +164,7 @@ void CanvasNodeRenderer_Advanced::paintMidiKeyboardNode(juce::Graphics& g, MainC
     // Tasti bianchi
     for (int w = 0; w < 7; ++w)
     {
-        const bool isActiveKey = (activeSemi == whiteSemitones[w]);
+        const bool isActiveKey = (activeSemi == whiteSemitones[w]) || isSemitoneHeldOnPc(whiteSemitones[w]);
         juce::Rectangle<float> wk(kbdX + static_cast<float>(w) * whiteW, kbdY, whiteW - 1.0f, kbdH);
         g.setColour(isActiveKey ? MiMOLookAndFeel::crayonCyan : MiMOLookAndFeel::polaroidWhite);
         g.fillRoundedRectangle(wk, 2.5f);
@@ -139,7 +179,7 @@ void CanvasNodeRenderer_Advanced::paintMidiKeyboardNode(juce::Graphics& g, MainC
     for (int bIdx = 0; bIdx < 5; ++bIdx)
     {
         const int bi = blackIndices[bIdx];
-        const bool isActiveKey = (activeSemi == blackSemitones[bIdx]);
+        const bool isActiveKey = (activeSemi == blackSemitones[bIdx]) || isSemitoneHeldOnPc(blackSemitones[bIdx]);
         const float bx = kbdX + static_cast<float>(bi + 1) * whiteW - blackW * 0.5f;
         juce::Rectangle<float> bk(bx, kbdY, blackW, blackH);
         g.setColour(isActiveKey ? MiMOLookAndFeel::crayonCherry : juce::Colour(0xFF22252C));
@@ -1234,10 +1274,20 @@ void CanvasNodeRenderer_Advanced::paintSongMixerNode(juce::Graphics& g, MainComp
 
         // Riquadro Strip Canale Pastello
         juce::Rectangle<float> stripBox(cx, box.getY() + 38.0f, chW, box.getHeight() - 48.0f);
-        g.setColour(ch.isAutoMimo ? MiMOLookAndFeel::paperBg.darker(0.03f) : MiMOLookAndFeel::paperBg);
-        g.fillRoundedRectangle(stripBox, 4.0f);
-        g.setColour((ch.isAutoMimo ? MiMOLookAndFeel::crayonSage : MiMOLookAndFeel::inkMuted).withAlpha(0.65f));
-        g.drawRoundedRectangle(stripBox, 4.0f, 1.0f);
+        if (MiMOLookAndFeel::isComicStyle)
+        {
+            g.setColour(MiMOLookAndFeel::paperBg.withAlpha(0.92f));
+            g.fillRoundedRectangle(stripBox, 8.0f);
+            g.setColour(MiMOLookAndFeel::comicInkColour());
+            g.drawRoundedRectangle(stripBox, 8.0f, 1.8f);
+        }
+        else
+        {
+            g.setColour(ch.isAutoMimo ? MiMOLookAndFeel::paperBg.darker(0.03f) : MiMOLookAndFeel::paperBg);
+            g.fillRoundedRectangle(stripBox, 4.0f);
+            g.setColour((ch.isAutoMimo ? MiMOLookAndFeel::crayonSage : MiMOLookAndFeel::inkMuted).withAlpha(0.65f));
+            g.drawRoundedRectangle(stripBox, 4.0f, 1.0f);
+        }
 
         // Etichetta testuale modificabile (Song Part / Modulo MiMO Label)
         juce::Rectangle<float> lblBox(cx + 4.0f, box.getY() + 42.0f, chW - 8.0f, 18.0f);
@@ -1337,10 +1387,20 @@ void CanvasNodeRenderer_Advanced::paintSongMixerNode(juce::Graphics& g, MainComp
     const float mx = box.getX() + 10.0f + static_cast<float>(numChannels) * (chW + 6.0f) + 4.0f;
     const float mstW = 86.0f;
     juce::Rectangle<float> mstStrip(mx, box.getY() + 38.0f, mstW, box.getHeight() - 48.0f);
-    g.setColour(MiMOLookAndFeel::paperBg);
-    g.fillRoundedRectangle(mstStrip, 4.0f);
-    g.setColour(MiMOLookAndFeel::inkMuted.withAlpha(0.7f));
-    g.drawRoundedRectangle(mstStrip, 4.0f, 1.2f);
+    if (MiMOLookAndFeel::isComicStyle)
+    {
+        g.setColour(MiMOLookAndFeel::paperBg.withAlpha(0.92f));
+        g.fillRoundedRectangle(mstStrip, 8.0f);
+        g.setColour(MiMOLookAndFeel::comicInkColour());
+        g.drawRoundedRectangle(mstStrip, 8.0f, 1.8f);
+    }
+    else
+    {
+        g.setColour(MiMOLookAndFeel::paperBg);
+        g.fillRoundedRectangle(mstStrip, 4.0f);
+        g.setColour(MiMOLookAndFeel::inkMuted.withAlpha(0.7f));
+        g.drawRoundedRectangle(mstStrip, 4.0f, 1.2f);
+    }
 
     juce::Rectangle<float> mstLbl(mx + 4.0f, box.getY() + 42.0f, mstW - 8.0f, 18.0f);
     MiMOLookAndFeel::drawSketchBox(g, mstLbl, seed + 800, MiMOLookAndFeel::crayonSage, 0.40f);

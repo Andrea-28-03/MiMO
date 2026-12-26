@@ -141,6 +141,7 @@ target_sources(MiMOHub PRIVATE
     Source/Audio/Modules/Utilities/MusicStylePresets.h
     Source/Audio/Modules/Utilities/BuddyStyleDirectorNode.h
     Source/Audio/Modules/Utilities/BuddyBandBase.h
+    Source/Audio/Modules/Utilities/BuddyBandCasiotoneMap.h
     Source/Audio/Modules/Utilities/BuddyDrummerNode.h
     Source/Audio/Modules/Utilities/BuddyBassistNode.h
     Source/Audio/Modules/Utilities/BuddyPianoNode.h
@@ -234,6 +235,8 @@ target_sources(MiMOHub PRIVATE
     Source/Data/SongProjectManager.h
     Source/Data/SongProjectManager.cpp
     Source/Data/SongExporter.h
+    Source/Data/BadgeProgressStore.h
+    Source/Data/BadgeProgressStore.cpp
     Source/Data/SongExporter.cpp
     Source/Data/TimelineModel.h
     Source/Data/TimelineModel.cpp
@@ -264,6 +267,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/DesignWorkbenchLayoutEngine.cpp
     Source/GUI/DesignWorkbenchToolbar.h
     Source/GUI/DesignWorkbenchToolbar.cpp
+    Source/GUI/DesignWorkbenchHandEditor.h
+    Source/GUI/DesignWorkbenchHandEditor.cpp
     Source/GUI/ScopeLockWidget.h
     Source/GUI/ScopeLockWidget.cpp
     Source/GUI/SamplerModuleUi.h
@@ -282,6 +287,24 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/CanvasUndoManager.cpp
     Source/GUI/CanvasContextMenu.h
     Source/GUI/CanvasContextMenu.cpp
+    Source/GUI/CanvasLayoutSolver.h
+    Source/GUI/CanvasLayoutSolver.cpp
+    Source/GUI/MimeHandCompanion.h
+    Source/GUI/MimeHandCompanion.cpp
+    Source/GUI/MiMOMascotChat.h
+    Source/GUI/MiMOMascotChat.cpp
+    Source/GUI/ManifestoCrayonRenderer.h
+    Source/GUI/ManifestoCrayonRenderer.cpp
+    Source/GUI/ManifestoPosterView.h
+    Source/GUI/ManifestoPosterView.cpp
+    Source/GUI/OnboardingModel.h
+    Source/GUI/OnboardingController.h
+    Source/GUI/OnboardingController.cpp
+    Source/GUI/OnboardingRecovery.cpp
+    Source/GUI/OnboardingOverlay.h
+    Source/GUI/OnboardingOverlay.cpp
+    Source/GUI/BadgeShowcaseOverlay.h
+    Source/GUI/BadgeShowcaseOverlay.cpp
     Source/GUI/ShortcutsModal.h
     Source/GUI/ShortcutsModal.cpp
     Source/GUI/ColorLegendModal.h
@@ -361,4 +384,5 @@ target_link_libraries(MiMOHub PRIVATE
     juce::juce_dsp
     juce::juce_osc
     juce::juce_video
+    juce::juce_opengl
 )

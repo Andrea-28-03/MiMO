@@ -20,7 +20,7 @@ class MarblesMelodyNode : public mimo::audio::NodeAudioProcessor
 public:
     MarblesMelodyNode()
     {
-        shiftRegister.resize(16, 0.5f);
+        shiftRegister.resize(64, 0.5f);
         for (size_t i = 0; i < shiftRegister.size(); ++i)
             shiftRegister[i] = static_cast<float>(rand()) / static_cast<float>(RAND_MAX);
     }
@@ -66,6 +66,8 @@ public:
 
     void setBpm(float newBpm) override { bpmParam.store(juce::jlimit(30.0f, 300.0f, newBpm)); }
     float getBpm() const noexcept override { return bpmParam.load(); }
+    void setSteps(int newSteps) override { lengthParam.store(juce::jlimit(1, 64, newSteps)); }
+    int getSteps() const noexcept override { return lengthParam.load(); }
 
     void setTransportPlaying(bool isPlaying) noexcept override
     {
@@ -114,8 +116,8 @@ public:
         }
         else if (paramKey == "length" || paramKey == "steps")
         {
-            lengthParam.store(static_cast<int>(std::round(normalizedValue > 1.0f ? juce::jlimit(1.0f, 16.0f, normalizedValue)
-                                                                                 : 1.0f + normalizedValue * 15.0f)));
+            lengthParam.store(static_cast<int>(std::round(normalizedValue > 1.0f ? juce::jlimit(1.0f, 64.0f, normalizedValue)
+                                                                                 : 1.0f + normalizedValue * 63.0f)));
         }
         else if (paramKey == "spread" || paramKey == "octaves")
         {

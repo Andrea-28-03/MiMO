@@ -273,6 +273,12 @@ public:
     int getBarInPhrase() const noexcept { return barInPhrase.load(std::memory_order_acquire); }
     float getTargetBpm() const noexcept { return targetBpm.load(std::memory_order_acquire); }
     int getTargetSteps() const noexcept { return targetSteps.load(std::memory_order_acquire); }
+    int getSteps() const noexcept override { return getTargetSteps(); }
+    void setSteps(int newSteps) override
+    {
+        targetSteps.store(juce::jlimit(4, 64, newSteps), std::memory_order_release);
+        stepsDirty.store(true, std::memory_order_release);
+    }
 
     styles::StyleContextSnapshot getStyleContextSnapshot() const noexcept
     {
@@ -415,10 +421,17 @@ public:
         return outVarCv.load(std::memory_order_acquire);
     }
 
+    // AUTO-TIMBRO: i timbri Casiotone collegati seguono lo stile (gestito dal thread UI)
+    bool isAutoTimbreEnabled() const noexcept { return autoTimbreEnabled.load(std::memory_order_acquire); }
+    void setAutoTimbreEnabled(bool on) noexcept { autoTimbreEnabled.store(on, std::memory_order_release); }
+    uint32_t getStyleChangeSerial() const noexcept { return styleChangeSerial.load(std::memory_order_acquire); }
+
 private:
     void loadStyleDefaults(int idx, bool syncTempo) noexcept
     {
         const auto& desc = styles::getStyleDescriptor(idx);
+        if (styleIdx.load(std::memory_order_acquire) != idx)
+            styleChangeSerial.fetch_add(1u, std::memory_order_acq_rel);
         styleIdx.store(idx, std::memory_order_release);
         scaleIdx.store(desc.defaultScaleIdx, std::memory_order_release);
         phraseBars.store(desc.defaultPhraseBars, std::memory_order_release);
@@ -526,6 +539,8 @@ private:
     std::atomic<int> beatsPerBar { 4 };
     std::atomic<int> modeIdx { 0 }; // 0=AutoBar, 1=SongMap, 2=Hand3D
     std::atomic<int> styleIdx { 0 };
+    std::atomic<bool> autoTimbreEnabled { true };
+    std::atomic<uint32_t> styleChangeSerial { 0u };
     std::atomic<int> baseRoot { 0 };
     std::atomic<int> scaleIdx { 3 };
     std::atomic<int> phraseBars { 4 };

@@ -6,6 +6,7 @@
  #define JUCE_USE_CAMERA 1
 #endif
 #include <juce_video/juce_video.h>
+#include <juce_opengl/juce_opengl.h>
 #include "MiMOLookAndFeel.h"
 #include "CanvasGraph.h"
 #include "CanvasGraphEditor.h"
@@ -27,6 +28,10 @@
 #include "../Audio/AudioEngine.h"
 #include "../Audio/PitchDetector.h"
 #include "../Data/TimelineModel.h"
+#include "../Data/BadgeProgressStore.h"
+#include "ManifestoPosterView.h"
+#include "OnboardingModel.h"
+#include "BadgeShowcaseOverlay.h"
 #include <vector>
 #include <atomic>
 #include <memory>
@@ -97,6 +102,12 @@ friend class VocalSketchModuleUi;
     friend class AudioTrackModuleUi;
     friend class InputChipWidget;
     friend class QwertyKeyboardController;
+    friend class ManifestoPosterView;
+    friend class OnboardingController;
+    friend class OnboardingOverlay;
+    friend class BadgeShowcaseOverlay;
+    friend class CanvasLayoutSolver;
+    friend class MimeHandCompanion;
     friend class mimo::data::SongProjectManager;
     friend class mimo::data::SongExporter;
     friend struct MiMOEyeDrawerAccess;
@@ -163,12 +174,23 @@ friend class VocalSketchModuleUi;
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override;
     void mouseMagnify(const juce::MouseEvent& e, float scaleFactor) override;
     bool keyPressed(const juce::KeyPress& key) override;
+    void visibilityChanged() override;
 
 private:
     void timerCallback() override;
 
     MiMOLookAndFeel lookAndFeel;
+    juce::OpenGLContext openGLContext;
     juce::Image paperTextureCache;
+    juce::File cachedTakesDir;
+    juce::String lastTakesProjPath;
+    juce::String lastTakesProjName;
+    size_t lastTimelineSyncNodes = 0;
+    size_t lastTimelineSyncCables = 0;
+    size_t lastTimelineSyncGroups = 0;
+    bool timelineTracksDirty = true;
+    mutable std::vector<PinHit> cachedAllPins;
+    mutable uint64_t cachedPinsSig = 0;
 
     // Stato Attivo dell'Applicazione
     ActiveTab activeTab = ActiveTab::Studio;
@@ -224,6 +246,11 @@ private:
     bool sidebarAuditionEnabled = true;
     juce::String qwertyTargetNodeId;
     int qwertyActiveNotes[16] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+    int pendingOnboardingNoteEvents = 0;
+    mimo::data::BadgeProgressStore badgeStore;
+    ManifestoPosterState manifestoPoster;
+    OnboardingState onboarding;
+    BadgeShowcaseState badgeShowcase;
     bool libraryModalOpen = false;
     bool libraryWizardOpen = false;
     int selectedLibraryKindIdx = 0;
@@ -714,7 +741,7 @@ private:
     void connectMidiInputDevice(const juce::String& deviceId, const juce::String& deviceName);
     void disconnectMidiInputDevice();
     void syncMidiStatusSummary();
-    void showMidiDeviceDropdown(const juce::Rectangle<float>& screenRect);
+    void showMidiDeviceDropdown(const juce::Rectangle<float>& screenRect, const juce::String& targetNodeId = {});
     void routeIncomingMidi(MidiDeviceRole role, const juce::MidiMessage& message);
     void handleIncomingMidiMessage(juce::MidiInput* source, const juce::MidiMessage& message) override;
 
@@ -730,6 +757,7 @@ private:
         return CanvasGraphHelper::createInstrumentNodeFromCatalog(item, worldPos, uniqueSeed);
     }
     void syncAudioRoutes();
+    juce::String addChannelToSongMixer(CanvasNode& mixerNode, const juce::String& name, float volume = 1.0f, float pan = 0.0f);
 
     juce::Point<float> screenToWorld(juce::Point<float> screenPt) const noexcept
     {
@@ -748,9 +776,30 @@ private:
     {
         return CanvasGeometry::getNodeCalculatedHeight(node);
     }
-    std::vector<PinHit> collectAllPins() const
+    const std::vector<PinHit>& collectAllPins() const
     {
-        return CanvasGeometry::collectAllPins(nodes);
+        uint64_t sig = static_cast<uint64_t>(nodes.size()) * 14695981039346656037ULL;
+        for (const auto& n : nodes)
+        {
+            auto mix = [&](uint64_t v) noexcept { sig ^= v; sig *= 1099511628211ULL; };
+            mix(static_cast<uint64_t>(n.id.hashCode()));
+            mix(static_cast<uint64_t>(juce::roundToInt(n.pos.x * 2.0f)));
+            mix(static_cast<uint64_t>(juce::roundToInt(n.pos.y * 2.0f)));
+            mix(static_cast<uint64_t>(juce::roundToInt(n.size.x * 2.0f)));
+            mix(static_cast<uint64_t>(juce::roundToInt(n.size.y * 2.0f)));
+            mix(static_cast<uint64_t>(n.mixerChannels.size()));
+            mix(static_cast<uint64_t>(n.innerBlocks.size()));
+            mix(static_cast<uint64_t>(n.hasHardwareInstLink ? 1 : 0) |
+                (static_cast<uint64_t>(n.outputGroups.size()) << 2));
+            for (const auto& og : n.outputGroups)
+                mix(static_cast<uint64_t>(og.isExpanded ? 1 : 0));
+        }
+        if (sig != cachedPinsSig || cachedAllPins.empty())
+        {
+            cachedAllPins = CanvasGeometry::collectAllPins(nodes);
+            cachedPinsSig = sig;
+        }
+        return cachedAllPins;
     }
     juce::Point<float> getPinWorldPos(const juce::String& nodeId, const juce::String& pinId) const
     {
@@ -814,7 +863,7 @@ private:
     juce::Rectangle<float> getSettingsVol100BtnBounds() const { return SidebarComponent::getSettingsVol100BtnBounds(getWidth(), getHeight()); }
     juce::Rectangle<float> getSettingsVol150BtnBounds() const { return SidebarComponent::getSettingsVol150BtnBounds(getWidth(), getHeight()); }
     juce::Rectangle<float> getSettingsVolUpBtnBounds() const { return SidebarComponent::getSettingsVolUpBtnBounds(getWidth(), getHeight()); }
-    juce::Rectangle<float> getIntegratedHeaderBounds() const { return SidebarComponent::getIntegratedHeaderBounds(getWidth(), getHeight(), sidebarScrollY); }
+    juce::Rectangle<float> getIntegratedHeaderBounds() const { return SidebarComponent::getIntegratedHeaderBounds(*this); }
     juce::Rectangle<float> getIntegratedBodyBounds() const { return SidebarComponent::getIntegratedBodyBounds(getWidth(), getHeight(), sidebarScrollY, cameraSettingsOpen); }
     juce::Rectangle<float> getDrumSwitchBounds() const { return SidebarComponent::getDrumSwitchBounds(getWidth(), getHeight(), sidebarScrollY, cameraSettingsOpen); }
     juce::Rectangle<float> getMicSwitchBounds() const { return SidebarComponent::getMicSwitchBounds(getWidth(), getHeight(), sidebarScrollY, cameraSettingsOpen); }
@@ -837,11 +886,16 @@ private:
     juce::Rectangle<float> getSidebarViewportBounds() const { return SidebarComponent::getSidebarViewportBounds(getWidth(), getHeight()); }
     juce::Rectangle<float> getPolaroidCardBounds() const { return { static_cast<float>(getWidth()) * 0.5f - 168.0f, static_cast<float>(getHeight()) * 0.5f - 208.0f, 336.0f, 412.0f }; }
 
-    // Gestione Modalità Notte
+    // Gestione Modalità Notte, Stile Tema & Accelerazione GPU OpenGL
     bool isDarkMode = true;
+    bool userChoseVisualStyle = false;
+    bool openGlEnabled = true;
     static bool detectSystemDarkMode();
     void setDarkMode(bool dark);
     void toggleDarkMode();
+    void setVisualThemeId(const juce::String& themeId, bool markUserChoice = true);
+    void setOpenGlEnabled(bool enabled, bool persist = true);
+    void syncOpenGlAttachment();
 
     int fxCounter = 2;
     juce::Image mimoImage;

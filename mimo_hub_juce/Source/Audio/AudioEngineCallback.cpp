@@ -701,6 +701,18 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
             {
                 node->realtimePeak.store(0.0f);
                 releasePreviousMidiNotes(*node);
+                if (auto* bp = dynamic_cast<dsp::BuddyBandPlayerBase*>(node->processor.get()))
+                {
+                    if (bp->hasSentActiveNotes())
+                    {
+                        bp->allNotesOffPanic();
+                        int mNote = 60;
+                        float mVel = 0.0f;
+                        bool mOn = false;
+                        while (bp->pullPendingMidiEvent(mNote, mVel, mOn))
+                            dispatchSingleMidiEventToTargets(*node, mNote, mVel, mOn);
+                    }
+                }
                 continue;
             }
 
@@ -721,6 +733,12 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
 
             node->processor->processNode(node->bufferL.data(), node->bufferR.data(), safeSamples, true);
             node->realtimePeak.store(node->processor->getPeakLevel());
+
+            if (auto* bp = dynamic_cast<dsp::BuddyBandPlayerBase*>(node->processor.get()))
+            {
+                if ((!transportIsPlaying || node->isBypassed.load(std::memory_order_relaxed)) && bp->hasSentActiveNotes())
+                    bp->allNotesOffPanic();
+            }
 
             const bool recOwnMidi = globalRecActive && transportIsPlaying && hasOutgoingAudioRoute(node->id);
             auto recordOwnMidiHit = [&](int pitch, float vel) noexcept
@@ -1122,6 +1140,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         }
         } // end if (!isolateCanvasInTimeline) StepSequencerNode
 
+        bool anyInstSummedIntoHw = false;
         for (size_t instIdx = 0; instIdx < graphNodes.size(); ++instIdx)
         {
             auto& inst = graphNodes[instIdx];
@@ -1146,6 +1165,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
             {
                 juce::FloatVectorOperations::add(hw->bufferL.data(), inst->bufferL.data(), safeSamples);
                 juce::FloatVectorOperations::add(hw->bufferR.data(), inst->bufferR.data(), safeSamples);
+                anyInstSummedIntoHw = true;
                 if (instIdx < kMaxTrackedNodes) instSummedIntoHw[instIdx] = true;
                 continue;
             }
@@ -1173,6 +1193,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                     fx->realtimePeak.store(fx->processor->getPeakLevel());
                     juce::FloatVectorOperations::add(hw->bufferL.data(), fx->bufferL.data(), safeSamples);
                     juce::FloatVectorOperations::add(hw->bufferR.data(), fx->bufferR.data(), safeSamples);
+                    anyInstSummedIntoHw = true;
                     if (instIdx < kMaxTrackedNodes) instSummedIntoHw[instIdx] = true;
                     break;
                 }
@@ -1257,19 +1278,28 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         }
         else if (hw->id.startsWithIgnoreCase("hw-midi-keyboard") && hw->processor != nullptr)
         {
-            bool hasAudioOut = false;
-            for (const auto& r : activeRoutes)
+            if (anyInstSummedIntoHw)
             {
-                if (r.sourceNodeId == hw->id && r.sourcePinId == "audio:out")
-                {
-                    hasAudioOut = true;
-                    break;
-                }
+                const float pkL = juce::FloatVectorOperations::findMaximum(hw->bufferL.data(), safeSamples);
+                const float pkR = juce::FloatVectorOperations::findMaximum(hw->bufferR.data(), safeSamples);
+                hw->realtimePeak.store(std::max(std::abs(pkL), std::abs(pkR)));
             }
-            if (hasAudioOut)
+            else
             {
-                hw->processor->processNode(hw->bufferL.data(), hw->bufferR.data(), safeSamples, false);
-                hw->realtimePeak.store(hw->processor->getPeakLevel());
+                bool hasAudioOut = false;
+                for (const auto& r : activeRoutes)
+                {
+                    if (r.sourceNodeId == hw->id && r.sourcePinId == "audio:out")
+                    {
+                        hasAudioOut = true;
+                        break;
+                    }
+                }
+                if (hasAudioOut)
+                {
+                    hw->processor->processNode(hw->bufferL.data(), hw->bufferR.data(), safeSamples, false);
+                    hw->realtimePeak.store(hw->processor->getPeakLevel());
+                }
             }
         }
         if (hasOutgoingAudioRoute(hw->id))

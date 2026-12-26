@@ -17,7 +17,7 @@ class GlobalTransport
 public:
     struct TransportSnapshot
     {
-        bool playing = true;
+        bool playing = false;
         bool recording = false;
         bool loopEnabled = false;
         int loopStartBar = 1;
@@ -110,7 +110,7 @@ private:
     float clickPhase = 0.0f;
     float clickFreqHz = 880.0f;
 
-    std::atomic<bool> playing { true };
+    std::atomic<bool> playing { false };
     std::atomic<bool> recording { false };
     std::atomic<bool> loopEnabled { false };
     std::atomic<int> loopStartBar { 1 };

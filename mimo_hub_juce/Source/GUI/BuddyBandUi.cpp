@@ -8,6 +8,7 @@
 #include "../Audio/Modules/Utilities/BuddyPianoNode.h"
 #include "../Audio/Modules/Utilities/BuddyGuitaristNode.h"
 #include "../Audio/Modules/Utilities/BuddyMelodistNode.h"
+#include "../Audio/Modules/Utilities/BuddyBandCasiotoneMap.h"
 #include <unordered_map>
 #include <algorithm>
 #include <cmath>
@@ -108,6 +109,16 @@ juce::Rectangle<float> getPlayerPanelRect(const juce::Rectangle<float>& box) noe
 juce::Rectangle<float> getQuickInstBtnRect(const juce::Rectangle<float>& panel) noexcept
 {
     return { panel.getRight() - 118.0f, panel.getBottom() - 22.0f, 112.0f, 18.0f };
+}
+
+juce::Rectangle<float> getCreaBandBtnRect(const juce::Rectangle<float>& box) noexcept
+{
+    return { box.getX() + 14.0f, box.getY() + 161.0f, 150.0f, 22.0f };
+}
+
+juce::Rectangle<float> getAutoTimbreBtnRect(const juce::Rectangle<float>& box) noexcept
+{
+    return { box.getX() + 170.0f, box.getY() + 161.0f, 114.0f, 22.0f };
 }
 
 const char* bassStyleName(int i) noexcept
@@ -318,12 +329,29 @@ void BuddyBandUi::syncParamFromProcessor(CanvasNode& node, const juce::String& k
 
 void BuddyBandUi::createPairedInstrument(MainComponent& comp, CanvasNode& node)
 {
-    juce::String targetCatId = "ins-synth-va";
-    if (isDrummerId(node.id))       targetCatId = "ins-drum-analog";
-    else if (isPianoId(node.id))    targetCatId = "ins-felt-piano";
-    else if (isGuitaristId(node.id)) targetCatId = "ins-karplus-pluck";
-    else if (isBassistId(node.id))  targetCatId = "ins-synth-va";
-    else if (isMelodistId(node.id)) targetCatId = "ins-synth-va";
+    using namespace dsp::styles;
+    BandRole role = BandRole::Melodist;
+    if (isDrummerId(node.id))        role = BandRole::Drummer;
+    else if (isBassistId(node.id))   role = BandRole::Bassist;
+    else if (isPianoId(node.id))     role = BandRole::Piano;
+    else if (isGuitaristId(node.id)) role = BandRole::Guitarist;
+
+    // Cerca lo stile attivo da un Director eventualmente gia' collegato al Buddy
+    int activeStyleIdx = 6; // Pop neutro come fallback se nessun Director e' collegato
+    for (const auto& c : comp.cables)
+    {
+        if (c.targetNodeId == node.id && c.targetPinId == "sync:style")
+        {
+            if (auto* sd = findDirectorProc(comp, c.sourceNodeId))
+            {
+                activeStyleIdx = sd->getStyleIdx();
+                break;
+            }
+        }
+    }
+
+    const auto preset = getBandCasiotonePreset(activeStyleIdx, role);
+    const juce::String targetCatId = getCatalogIdForCategory(preset.categoryId);
 
     const CatalogItem* foundItem = nullptr;
     for (const auto& item : comp.instrumentCatalog)
@@ -334,49 +362,23 @@ void BuddyBandUi::createPairedInstrument(MainComponent& comp, CanvasNode& node)
         return;
 
     const juce::Point<float> spawnPos(node.pos.x + node.size.x + 54.0f, node.pos.y);
-    auto instNode = CanvasGraphHelper::createInstrumentNodeFromCatalog(*foundItem, spawnPos, static_cast<int>(comp.nodes.size() * 17 + 9));
-    instNode.id = foundItem->id + "-band-" + juce::String(comp.nodes.size() + 1);
+    auto instNode = CanvasGraphHelper::createInstrumentNodeFromCatalog(*foundItem, spawnPos, ++comp.fxCounter);
+    instNode.id = foundItem->id + "-band-" + juce::String(++comp.fxCounter);
+    instNode.catalogSourceId = foundItem->id;
 
-    if (isBassistId(node.id))
-    {
-        instNode.label = "Bass Synth (Buddy)";
-        for (auto& b : instNode.innerBlocks)
-            for (auto& p : b.params)
-                if (p.key == "cutoff") p.value = 880.0f;
-        for (auto& p : instNode.directParams)
-            if (p.key == "cutoff") p.value = 880.0f;
-    }
-    else if (isMelodistId(node.id))
-    {
-        instNode.label = "Lead Synth (Buddy)";
-    }
-
+    const juce::String srcBuddyId = node.id;
+    const juce::String srcBuddyLabel = node.label;
     const juce::String instId = instNode.id;
+    const juce::Colour instColour = instNode.crayonColour;
+
     comp.pushUndoSnapshot();
     comp.nodes.push_back(std::move(instNode));
 
-    if (isDrummerId(node.id))
-    {
-        static const char* pins[5] = { "trigger:kick", "trigger:snare", "trigger:clap", "trigger:hat", "trigger:perc" };
-        static const char* dstPins[5] = { "trigger:kick", "trigger:snare", "trigger:clap", "trigger:hat", "trigger:tom" };
-        for (int i = 0; i < 5; ++i)
-        {
-            CanvasCable c;
-            c.id = "cab-band-" + juce::String(comp.cables.size() + 1);
-            c.sourceNodeId = node.id;
-            c.sourcePinId = pins[i];
-            c.targetNodeId = instId;
-            c.targetPinId = dstPins[i];
-            c.isTrigger = true;
-            c.colour = juce::Colour(0xFFFF7A18);
-            comp.cables.push_back(std::move(c));
-        }
-    }
-
+    // Cavo singolo MIDI pulito (evita doppi trigger su Drummer SF2)
     {
         CanvasCable mc;
-        mc.id = "cab-band-midi-" + juce::String(comp.cables.size() + 1);
-        mc.sourceNodeId = node.id;
+        mc.id = "cab-band-midi-" + juce::String(++comp.fxCounter);
+        mc.sourceNodeId = srcBuddyId;
         mc.sourcePinId = "midi:out";
         mc.targetNodeId = instId;
         mc.targetPinId = "midi:in";
@@ -384,9 +386,528 @@ void BuddyBandUi::createPairedInstrument(MainComponent& comp, CanvasNode& node)
         comp.cables.push_back(std::move(mc));
     }
 
+    // Collega audio:out a una nuova linea del SongMixer se presente, altrimenti al MasterOut
+    juce::String mixerId;
+    juce::String mixerPin;
+    for (auto& mn : comp.nodes)
+    {
+        if (mn.type == NodeType::SongMixer)
+        {
+            mixerPin = comp.addChannelToSongMixer(mn, preset.roleLabel, preset.mixerVolume, preset.mixerPan);
+            if (mixerPin.isNotEmpty())
+                mixerId = mn.id;
+            break;
+        }
+    }
+    if (mixerId.isNotEmpty() && mixerPin.isNotEmpty())
+    {
+        CanvasCable ac;
+        ac.id = "cab-band-aud-" + juce::String(++comp.fxCounter);
+        ac.sourceNodeId = instId;
+        ac.sourcePinId = "audio:out";
+        ac.targetNodeId = mixerId;
+        ac.targetPinId = mixerPin;
+        ac.colour = instColour;
+        comp.cables.push_back(std::move(ac));
+    }
+    else
+    {
+        for (const auto& mn : comp.nodes)
+        {
+            if (mn.type == NodeType::MasterOut)
+            {
+                CanvasCable ac;
+                ac.id = "cab-band-aud-" + juce::String(++comp.fxCounter);
+                ac.sourceNodeId = instId;
+                ac.sourcePinId = "audio:out";
+                ac.targetNodeId = mn.id;
+                ac.targetPinId = "audio:in";
+                ac.colour = instColour;
+                comp.cables.push_back(std::move(ac));
+                break;
+            }
+        }
+    }
+
     comp.syncAudioRoutes();
+    comp.applyCt200ToneToNode(instId, preset.localPreset1Based, true, false);
     comp.syncTimelineTracksWithStudio();
-    comp.showProjectToast("Strumento collegato automaticamente a " + node.label + "!");
+    comp.showProjectToast("Casiotone (" + juce::String(preset.roleLabel) + ") collegato a " + srcBuddyLabel + "!");
+    comp.repaint();
+}
+
+int BuddyBandUi::countLinkedBandBuddies(const MainComponent& comp, const juce::String& directorId) noexcept
+{
+    int count = 0;
+    for (const auto& c : comp.cables)
+    {
+        if (c.sourceNodeId == directorId && c.sourcePinId == "sync:style")
+        {
+            if (isDrummerId(c.targetNodeId) || isBassistId(c.targetNodeId)
+                || isPianoId(c.targetNodeId) || isGuitaristId(c.targetNodeId)
+                || isMelodistId(c.targetNodeId))
+            {
+                ++count;
+            }
+        }
+    }
+    return count;
+}
+
+void BuddyBandUi::applyStyleTimbreToInstrumentNode(MainComponent& comp,
+                                                  const juce::String& instNodeId,
+                                                  int targetCatId,
+                                                  int localPreset1Based)
+{
+    if (!instNodeId.startsWithIgnoreCase("ins-cat-"))
+        return; // Preserva eventuali synth/VST diversi scelti manualmente dall'utente
+
+    int nodeIdx = -1;
+    for (int i = 0; i < static_cast<int>(comp.nodes.size()); ++i)
+    {
+        if (comp.nodes[static_cast<size_t>(i)].id == instNodeId)
+        {
+            nodeIdx = i;
+            break;
+        }
+    }
+    if (nodeIdx < 0)
+        return;
+
+    auto& node = comp.nodes[static_cast<size_t>(nodeIdx)];
+    const int curCatId = CanvasGraphHelper::getLockedCategoryId(node);
+    if (curCatId == targetCatId)
+    {
+        comp.applyCt200ToneToNode(node.id, localPreset1Based, true, false);
+        return;
+    }
+
+    // Cambio categoria Casiotone in-place (es. Pop Piano ins-cat-01 -> Lo-Fi Rhodes ins-cat-02)
+    const juce::String targetCatStr = dsp::styles::getCatalogIdForCategory(targetCatId);
+    const CatalogItem* catItem = nullptr;
+    for (const auto& item : comp.instrumentCatalog)
+    {
+        if (item.id == targetCatStr)
+        {
+            catItem = &item;
+            break;
+        }
+    }
+
+    const juce::String oldId = node.id;
+    const juce::String newId = targetCatStr + "-band-" + juce::String(++comp.fxCounter);
+    node.id = newId;
+    node.catalogSourceId = targetCatStr;
+    if (catItem != nullptr)
+        node.crayonColour = catItem->colour;
+    node.size.x = (targetCatId == 1) ? 403.0f : 352.0f;
+
+    // Aggiorna pitch_bend se entriamo/usciamo da Cat 01 Piano
+    bool hasPitch = false;
+    for (const auto& dp : node.directParams)
+        if (dp.key == "pitch_bend") { hasPitch = true; break; }
+    if (targetCatId == 1 && !hasPitch)
+        node.directParams.push_back({ "pitch_bend", "Pitch", -2.0f, 2.0f, 0.0f, 0.0f, " st", true });
+    else if (targetCatId != 1 && hasPitch)
+    {
+        node.directParams.erase(std::remove_if(node.directParams.begin(), node.directParams.end(),
+            [](const KnobParam& p) { return p.key == "pitch_bend"; }), node.directParams.end());
+    }
+
+    for (auto& c : comp.cables)
+    {
+        if (c.sourceNodeId == oldId) c.sourceNodeId = newId;
+        if (c.targetNodeId == oldId) c.targetNodeId = newId;
+    }
+    for (auto& trk : comp.timeline.tracks)
+    {
+        if (trk.nodeId == oldId) trk.nodeId = newId;
+        for (auto& aid : trk.attachedInstrumentIds)
+            if (aid == oldId) aid = newId;
+    }
+    if (comp.selectedNodeId == oldId) comp.selectedNodeId = newId;
+    for (auto& sid : comp.selectedNodeIds)
+        if (sid == oldId) sid = newId;
+    for (auto& grp : comp.groups)
+    {
+        for (auto& mid : grp.memberNodeIds)
+            if (mid == oldId) mid = newId;
+        for (auto& mid : grp.nodeIds)
+            if (mid == oldId) mid = newId;
+    }
+
+    comp.syncAudioRoutes();
+    comp.applyCt200ToneToNode(newId, localPreset1Based, true, false);
+}
+
+void BuddyBandUi::applyAutoTimbresForDirector(MainComponent& comp,
+                                              const juce::String& directorId,
+                                              int styleIdx,
+                                              bool forceEvenIfAutoOff)
+{
+    auto* sd = findDirectorProc(comp, directorId);
+    if (sd == nullptr)
+        return;
+    if (!forceEvenIfAutoOff && !sd->isAutoTimbreEnabled())
+        return;
+
+    struct PendingUpdate { juce::String instId; dsp::styles::BandRole role; };
+    std::vector<PendingUpdate> updates;
+
+    for (const auto& c : comp.cables)
+    {
+        if (c.sourceNodeId != directorId || c.sourcePinId != "sync:style")
+            continue;
+
+        dsp::styles::BandRole role = dsp::styles::BandRole::Melodist;
+        if (isDrummerId(c.targetNodeId))        role = dsp::styles::BandRole::Drummer;
+        else if (isBassistId(c.targetNodeId))   role = dsp::styles::BandRole::Bassist;
+        else if (isPianoId(c.targetNodeId))     role = dsp::styles::BandRole::Piano;
+        else if (isGuitaristId(c.targetNodeId)) role = dsp::styles::BandRole::Guitarist;
+        else if (isMelodistId(c.targetNodeId))  role = dsp::styles::BandRole::Melodist;
+        else continue;
+
+        for (const auto& mc : comp.cables)
+        {
+            if (mc.sourceNodeId == c.targetNodeId && mc.sourcePinId == "midi:out"
+                && mc.targetPinId == "midi:in" && mc.targetNodeId.startsWithIgnoreCase("ins-cat-"))
+            {
+                updates.push_back({ mc.targetNodeId, role });
+                break;
+            }
+        }
+    }
+
+    if (updates.empty())
+        return;
+
+    for (const auto& u : updates)
+    {
+        const auto preset = dsp::styles::getBandCasiotonePreset(styleIdx, u.role);
+        applyStyleTimbreToInstrumentNode(comp, u.instId, preset.categoryId, preset.localPreset1Based);
+    }
+
+    comp.syncTimelineTracksWithStudio();
+    comp.repaint();
+}
+
+void BuddyBandUi::pollAutoTimbreUpdates(MainComponent& comp)
+{
+    static std::unordered_map<std::string, uint32_t> lastSeenSerial;
+    for (size_t i = 0; i < comp.nodes.size(); ++i)
+    {
+        const juce::String nodeId = comp.nodes[i].id;
+        if (!isStyleDirectorId(nodeId))
+            continue;
+        auto* sd = findDirectorProc(comp, nodeId);
+        if (sd == nullptr)
+            continue;
+
+        const uint32_t curSerial = sd->getStyleChangeSerial();
+        const std::string key = nodeId.toStdString();
+        auto it = lastSeenSerial.find(key);
+        if (it == lastSeenSerial.end())
+        {
+            lastSeenSerial[key] = curSerial;
+            continue;
+        }
+        if (it->second != curSerial)
+        {
+            it->second = curSerial;
+            syncParamFromProcessor(comp.nodes[i], "style", static_cast<float>(sd->getStyleIdx()));
+            if (sd->isAutoTimbreEnabled())
+                applyAutoTimbresForDirector(comp, nodeId, sd->getStyleIdx(), false);
+        }
+    }
+}
+
+void BuddyBandUi::realignBandLayout(MainComponent& comp, const juce::String& directorId)
+{
+    juce::Point<float> dirPos { 0.0f, 0.0f };
+    juce::Point<float> dirSz { 350.0f, 284.0f };
+    bool foundDir = false;
+    for (const auto& n : comp.nodes)
+    {
+        if (n.id == directorId)
+        {
+            dirPos = n.pos;
+            dirSz = n.size;
+            foundDir = true;
+            break;
+        }
+    }
+    if (!foundDir) return;
+
+    struct LinkedPair { juce::String buddyId; juce::String instId; int roleOrder = 4; };
+    std::vector<LinkedPair> pairs;
+
+    for (const auto& c : comp.cables)
+    {
+        if (c.sourceNodeId != directorId || c.sourcePinId != "sync:style")
+            continue;
+        int order = -1;
+        if (isDrummerId(c.targetNodeId))        order = 0;
+        else if (isBassistId(c.targetNodeId))   order = 1;
+        else if (isPianoId(c.targetNodeId))     order = 2;
+        else if (isGuitaristId(c.targetNodeId)) order = 3;
+        else if (isMelodistId(c.targetNodeId))  order = 4;
+        if (order < 0) continue;
+
+        juce::String instId;
+        for (const auto& mc : comp.cables)
+        {
+            if (mc.sourceNodeId == c.targetNodeId && mc.sourcePinId == "midi:out")
+            {
+                instId = mc.targetNodeId;
+                break;
+            }
+        }
+        pairs.push_back({ c.targetNodeId, instId, order });
+    }
+    if (pairs.empty()) return;
+
+    std::sort(pairs.begin(), pairs.end(), [](const LinkedPair& a, const LinkedPair& b) {
+        return a.roleOrder < b.roleOrder;
+    });
+
+    comp.pushUndoSnapshot();
+    const float col1X = dirPos.x + dirSz.x + 64.0f;
+    const float col2X = col1X + 356.0f + 56.0f;
+    float curY = dirPos.y;
+
+    for (const auto& pr : pairs)
+    {
+        float rowH = 294.0f;
+        for (auto& n : comp.nodes)
+        {
+            if (n.id == pr.buddyId)
+            {
+                n.pos = { col1X, curY };
+                n.targetPos = n.pos;
+                n.isAnimatingPos = false;
+                rowH = std::max(rowH, n.size.y);
+            }
+            else if (pr.instId.isNotEmpty() && n.id == pr.instId)
+            {
+                n.pos = { col2X, curY };
+                n.targetPos = n.pos;
+                n.isAnimatingPos = false;
+                rowH = std::max(rowH, n.size.y);
+            }
+        }
+        curY += rowH + 22.0f;
+    }
+    comp.repaint();
+}
+
+void BuddyBandUi::createFullBandFromDirector(MainComponent& comp,
+                                             const juce::String& directorId,
+                                             int mode,
+                                             bool addMissingOnly)
+{
+    using namespace dsp::styles;
+    auto* sd = findDirectorProc(comp, directorId);
+    const int styleIdx = sd != nullptr ? sd->getStyleIdx() : 0;
+
+    juce::Point<float> dirPos { 0.0f, 0.0f };
+    juce::Point<float> dirSz { 350.0f, 284.0f };
+    for (const auto& n : comp.nodes)
+    {
+        if (n.id == directorId)
+        {
+            dirPos = n.pos;
+            dirSz = n.size;
+            break;
+        }
+    }
+
+    std::vector<BandRole> roles;
+    if (mode == 2)      roles = { BandRole::Drummer, BandRole::Bassist };
+    else if (mode == 1) roles = { BandRole::Drummer, BandRole::Bassist, BandRole::Piano };
+    else                roles = { BandRole::Drummer, BandRole::Bassist, BandRole::Piano, BandRole::Guitarist, BandRole::Melodist };
+
+    if (addMissingOnly)
+    {
+        std::array<bool, kNumBandRoles> hasRole {};
+        for (const auto& c : comp.cables)
+        {
+            if (c.sourceNodeId != directorId || c.sourcePinId != "sync:style")
+                continue;
+            if (isDrummerId(c.targetNodeId))        hasRole[0] = true;
+            else if (isBassistId(c.targetNodeId))   hasRole[1] = true;
+            else if (isPianoId(c.targetNodeId))     hasRole[2] = true;
+            else if (isGuitaristId(c.targetNodeId)) hasRole[3] = true;
+            else if (isMelodistId(c.targetNodeId))  hasRole[4] = true;
+        }
+        roles.erase(std::remove_if(roles.begin(), roles.end(), [&](BandRole r) {
+            return hasRole[static_cast<size_t>(r)];
+        }), roles.end());
+        if (roles.empty())
+        {
+            comp.showProjectToast("Tutti i Buddy della band sono gia' collegati!");
+            return;
+        }
+    }
+
+    auto findCatalog = [](const std::vector<CatalogItem>& cat, const juce::String& id) -> const CatalogItem*
+    {
+        for (const auto& item : cat)
+            if (item.id == id) return &item;
+        return nullptr;
+    };
+
+    comp.pushUndoSnapshot();
+
+    const float col1X = dirPos.x + dirSz.x + 64.0f;
+    const float col2X = col1X + 356.0f + 56.0f;
+    const float col3X = col2X + 410.0f + 64.0f;
+
+    float curY = dirPos.y;
+    if (addMissingOnly)
+    {
+        for (const auto& c : comp.cables)
+        {
+            if (c.sourceNodeId == directorId && c.sourcePinId == "sync:style")
+            {
+                for (const auto& n : comp.nodes)
+                    if (n.id == c.targetNodeId)
+                        curY = std::max(curY, n.pos.y + n.size.y + 22.0f);
+            }
+        }
+    }
+
+    // Trova un SongMixer esistente o creane uno dedicato a destra della colonna strumenti
+    juce::String mixerId;
+    for (const auto& mn : comp.nodes)
+    {
+        if (mn.type == NodeType::SongMixer)
+        {
+            mixerId = mn.id;
+            break;
+        }
+    }
+
+    if (mixerId.isEmpty())
+    {
+        CanvasNode mixerNode;
+        mixerNode.id = "song-mixer-band-" + juce::String(++comp.fxCounter);
+        mixerNode.type = NodeType::SongMixer;
+        mixerNode.label = "Song Part Mixer";
+        mixerNode.subtitle = "Band Casiotone & Sommatore";
+        mixerNode.pos = { col3X, dirPos.y };
+        mixerNode.targetPos = mixerNode.pos;
+        mixerNode.isAnimatingPos = false;
+        mixerNode.crayonColour = MiMOLookAndFeel::familyMix;
+        mixerNode.hasInstrument = false;
+        mixerNode.size = { 210.0f, 496.0f };
+        mixerNode.directParams = { { "vol", "Master Vol", 0.0f, 1.5f, 1.0f, 1.0f, "", true } };
+        mixerId = mixerNode.id;
+        comp.nodes.push_back(std::move(mixerNode));
+
+        for (const auto& mn : comp.nodes)
+        {
+            if (mn.type == NodeType::MasterOut)
+            {
+                CanvasCable mc;
+                mc.id = "cab-band-mixmaster-" + juce::String(++comp.fxCounter);
+                mc.sourceNodeId = mixerId;
+                mc.sourcePinId = "audio:out";
+                mc.targetNodeId = mn.id;
+                mc.targetPinId = "audio:in";
+                mc.colour = MiMOLookAndFeel::familyMix;
+                comp.cables.push_back(std::move(mc));
+                break;
+            }
+        }
+    }
+
+    struct CreatedInstInfo { juce::String instId; int localPreset1Based = 1; };
+    std::vector<CreatedInstInfo> createdInsts;
+    int createdCount = 0;
+
+    for (const BandRole role : roles)
+    {
+        const CatalogItem* buddyCat = findCatalog(comp.utilityCatalog, getBandRoleBuddyCatalogId(role));
+        if (buddyCat == nullptr)
+            buddyCat = findCatalog(comp.instrumentCatalog, getBandRoleBuddyCatalogId(role));
+        if (buddyCat == nullptr)
+            continue;
+
+        const auto preset = getBandCasiotonePreset(styleIdx, role);
+        const CatalogItem* instCat = findCatalog(comp.instrumentCatalog, getCatalogIdForCategory(preset.categoryId));
+        if (instCat == nullptr)
+            continue;
+
+        auto buddyNode = CanvasGraphHelper::createInstrumentNodeFromCatalog(*buddyCat, { col1X, curY }, ++comp.fxCounter);
+        const juce::String buddyId = buddyNode.id;
+        const float buddyH = buddyNode.size.y;
+
+        auto instNode = CanvasGraphHelper::createInstrumentNodeFromCatalog(*instCat, { col2X, curY }, ++comp.fxCounter);
+        instNode.id = instCat->id + "-band-" + juce::String(++comp.fxCounter);
+        instNode.catalogSourceId = instCat->id;
+        const juce::String instId = instNode.id;
+        const juce::Colour instColour = instNode.crayonColour;
+        const float instH = instNode.size.y;
+
+        comp.nodes.push_back(std::move(buddyNode));
+        comp.nodes.push_back(std::move(instNode));
+        createdInsts.push_back({ instId, preset.localPreset1Based });
+        ++createdCount;
+
+        // 1. Style Director -> Buddy (sync:style porta BPM, accordi, battuta, energia e stile)
+        {
+            CanvasCable sc;
+            sc.id = "cab-band-sty-" + juce::String(++comp.fxCounter);
+            sc.sourceNodeId = directorId;
+            sc.sourcePinId = "sync:style";
+            sc.targetNodeId = buddyId;
+            sc.targetPinId = "sync:style";
+            sc.colour = juce::Colour(0xFFE07A22);
+            comp.cables.push_back(std::move(sc));
+        }
+
+        // 2. Buddy -> Strumento Casiotone (cavo singolo MIDI pulito)
+        {
+            CanvasCable mc;
+            mc.id = "cab-band-midi-" + juce::String(++comp.fxCounter);
+            mc.sourceNodeId = buddyId;
+            mc.sourcePinId = "midi:out";
+            mc.targetNodeId = instId;
+            mc.targetPinId = "midi:in";
+            mc.colour = MiMOLookAndFeel::crayonLilac;
+            comp.cables.push_back(std::move(mc));
+        }
+
+        // 3. Strumento Casiotone -> Nuova linea dedicata nel SongMixer
+        for (auto& mn : comp.nodes)
+        {
+            if (mn.id == mixerId)
+            {
+                const juce::String chPin = comp.addChannelToSongMixer(mn, preset.roleLabel, preset.mixerVolume, preset.mixerPan);
+                if (chPin.isNotEmpty())
+                {
+                    CanvasCable ac;
+                    ac.id = "cab-band-aud-" + juce::String(++comp.fxCounter);
+                    ac.sourceNodeId = instId;
+                    ac.sourcePinId = "audio:out";
+                    ac.targetNodeId = mixerId;
+                    ac.targetPinId = chPin;
+                    ac.colour = instColour;
+                    comp.cables.push_back(std::move(ac));
+                }
+                break;
+            }
+        }
+
+        curY += std::max(buddyH, instH) + 22.0f;
+    }
+
+    comp.syncAudioRoutes();
+    for (const auto& ci : createdInsts)
+        comp.applyCt200ToneToNode(ci.instId, ci.localPreset1Based, true, false);
+    comp.syncTimelineTracksWithStudio();
+    comp.markProjectDirty();
+    comp.showProjectToast("Band Casiotone (" + juce::String(createdCount) + " Buddy + linee Mixer) pronta! Premi Play");
     comp.repaint();
 }
 
@@ -713,6 +1234,17 @@ bool BuddyBandUi::paintIfHandled(juce::Graphics& g,
         }
         const juce::Rectangle<float> variaBtn(box.getX() + 18.0f + 4.0f * (cw + 2.0f), box.getY() + 130.0f, 44.0f, 26.0f);
         drawDarkPill(g, variaBtn, "VARIA", false, MiMOLookAndFeel::crayonCyan);
+
+        // Barra azioni Band & Auto-Timbro Casiotone (y+161..183, sopra la fila di manopole a y+190)
+        const int linkedBuddies = countLinkedBandBuddies(comp, node.id);
+        const bool autoTimbreOn = (sd != nullptr) ? sd->isAutoTimbreEnabled() : true;
+        const auto bandBtn = getCreaBandBtnRect(box);
+        const auto autoTBtn = getAutoTimbreBtnRect(box);
+        if (linkedBuddies == 0)
+            drawPillButton(g, bandBtn, "+ CREA BAND", true, stCol, 8.6f);
+        else
+            drawPillButton(g, bandBtn, "BAND " + juce::String(linkedBuddies) + "/5 v", true, MiMOLookAndFeel::crayonSage, 8.6f);
+        drawDarkPill(g, autoTBtn, autoTimbreOn ? "AUTO-TIMBRO ON" : "AUTO-TIMBRO OFF", autoTimbreOn, MiMOLookAndFeel::crayonCyan);
 
         // Pin Labels destra allineati ai pin CanvasGraph
         g.setFont(juce::Font(7.8f, juce::Font::bold));
@@ -1193,6 +1725,53 @@ bool BuddyBandUi::handleMouseDownIfHandled(MainComponent& comp,
         auto* sd = findDirectorProc(comp, node.id);
         const int sIdx = sd != nullptr ? sd->getStyleIdx() : 0;
 
+        const auto autoTBtn = getAutoTimbreBtnRect(box);
+        if (autoTBtn.contains(worldPt) && sd != nullptr)
+        {
+            const bool next = !sd->isAutoTimbreEnabled();
+            sd->setAutoTimbreEnabled(next);
+            comp.showProjectToast(next ? "Auto-Timbro ON: i timbri Casiotone seguono lo stile"
+                                       : "Auto-Timbro OFF: timbri manuali mantenuti");
+            comp.repaint();
+            return true;
+        }
+
+        const auto bandBtn = getCreaBandBtnRect(box);
+        if (bandBtn.contains(worldPt))
+        {
+            const int linked = countLinkedBandBuddies(comp, node.id);
+            if (linked == 0 && !e.mods.isRightButtonDown())
+            {
+                createFullBandFromDirector(comp, node.id, 0, false);
+                return true;
+            }
+            juce::PopupMenu menu;
+            menu.addSectionHeader("Band Casiotone & Mixer");
+            if (linked > 0 && linked < 5)
+                menu.addItem(1, "Completa Band (aggiungi Buddy mancanti)");
+            if (linked > 0)
+            {
+                menu.addItem(2, "Adatta Timbri allo Stile corrente");
+                menu.addItem(3, "Riordina Layout Band");
+                menu.addSeparator();
+            }
+            menu.addItem(10, "Crea Band Completa (5 strumenti)");
+            menu.addItem(11, "Crea Base Ritmica (Drums + Bass + Keys)");
+            menu.addItem(12, "Crea Solo Groove (Drums + Bass)");
+            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&comp),
+                               [&comp, nodeId = node.id](int res)
+            {
+                auto* proc = findDirectorProc(comp, nodeId);
+                if (res == 1)      createFullBandFromDirector(comp, nodeId, 0, true);
+                else if (res == 2) applyAutoTimbresForDirector(comp, nodeId, proc ? proc->getStyleIdx() : 0, true);
+                else if (res == 3) realignBandLayout(comp, nodeId);
+                else if (res == 10) createFullBandFromDirector(comp, nodeId, 0, false);
+                else if (res == 11) createFullBandFromDirector(comp, nodeId, 1, false);
+                else if (res == 12) createFullBandFromDirector(comp, nodeId, 2, false);
+            });
+            return true;
+        }
+
         // Pill DNA
         const juce::Rectangle<float> dnaPill(box.getRight() - 72.0f, box.getY() + 8.0f, 42.0f, 17.0f);
         if (dnaPill.contains(worldPt))
@@ -1262,10 +1841,16 @@ bool BuddyBandUi::handleMouseDownIfHandled(MainComponent& comp,
             {
                 if (res <= 0) return;
                 const int nextIdx = res - 1;
+                bool autoTimbre = false;
                 if (auto* proc = findDirectorProc(comp, nodeId))
+                {
                     proc->setStyleIdx(nextIdx, true);
+                    autoTimbre = proc->isAutoTimbreEnabled();
+                }
                 for (auto& n : comp.nodes)
                     if (n.id == nodeId) syncParamFromProcessor(n, "style", static_cast<float>(nextIdx));
+                if (autoTimbre)
+                    applyAutoTimbresForDirector(comp, nodeId, nextIdx, false);
                 comp.pushUndoSnapshot();
                 comp.repaint();
             });

@@ -317,6 +317,7 @@ void AudioEngine::syncGraph(const std::vector<NodeGraphDescriptor>& descriptors,
         }
     }
     const std::lock_guard<std::mutex> lock(graphMutex);
+    panicRemovedMidiTargetsLocked(routes);
     graphNodes = std::move(newNodes);
     activeRoutes = routes;
     int pdcSum = 0;
@@ -398,10 +399,56 @@ void AudioEngine::syncGraph(const std::vector<NodeGraphDescriptor>& descriptors,
 
 void AudioEngine::syncGraphRoutes(const std::vector<NodeAudioRoute>& routes)
 {
+    std::vector<NodeAudioRoute> sanitized;
+    sanitized.reserve(routes.size());
+    for (const auto& r : routes)
+    {
+        const bool srcIsMidi = r.sourcePinId.startsWith("midi:") || r.sourcePinId.startsWith("note:");
+        const bool dstIsMidi = r.targetPinId.startsWith("midi:") || r.targetPinId.startsWith("note:");
+        const bool srcIsInst = r.sourcePinId.startsWith("inst:");
+        const bool dstIsInst = r.targetPinId.startsWith("inst:");
+        if ((srcIsMidi && dstIsInst) || (dstIsMidi && srcIsInst))
+            continue;
+        sanitized.push_back(r);
+    }
+
     const std::lock_guard<std::mutex> lock(graphMutex);
-    activeRoutes = routes;
+    panicRemovedMidiTargetsLocked(sanitized);
+    activeRoutes = std::move(sanitized);
     updateExplicitSyncFlagsLocked();
     applyAmbientSyncLocked(false, false, true);
+}
+
+void AudioEngine::panicRemovedMidiTargetsLocked(const std::vector<NodeAudioRoute>& newRoutes) noexcept
+{
+    for (const auto& oldR : activeRoutes)
+    {
+        const bool isMidiRoute = (oldR.targetPinId == "midi:in" || oldR.sourcePinId == "midi:out");
+        if (!isMidiRoute)
+            continue;
+
+        bool stillConnected = false;
+        for (const auto& nr : newRoutes)
+        {
+            if (nr.sourceNodeId == oldR.sourceNodeId && nr.targetNodeId == oldR.targetNodeId
+                && nr.sourcePinId == oldR.sourcePinId && nr.targetPinId == oldR.targetPinId)
+            {
+                stillConnected = true;
+                break;
+            }
+        }
+        if (!stillConnected)
+        {
+            for (auto& gn : graphNodes)
+            {
+                if (gn->id == oldR.targetNodeId && gn->processor != nullptr)
+                {
+                    gn->processor->allNotesOffPanic();
+                    break;
+                }
+            }
+        }
+    }
 }
 
 void AudioEngine::updateExplicitSyncFlagsLocked() noexcept

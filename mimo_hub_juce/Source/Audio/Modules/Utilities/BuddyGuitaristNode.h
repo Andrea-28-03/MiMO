@@ -82,7 +82,7 @@ public:
 
     void allNotesOffPanic() noexcept override
     {
-        midiQueue.clear();
+        midiQueue.flushAllActiveToNoteOff();
         releaseAllSounding();
         lastStrumDir.store(0, std::memory_order_release);
     }

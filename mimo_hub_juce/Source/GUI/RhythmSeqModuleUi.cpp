@@ -346,14 +346,20 @@ bool RhythmSeqModuleUi::paintIfHandled(juce::Graphics& g,
     {
         auto* ds = findProc<dsp::DrumGridSequencerNode>(comp, node.id);
         const int curGlobal = ds != nullptr ? ds->getCurrentStep() : 0;
-        const int page = juce::jlimit(0, 1, node.drumPage);
-        const int stepOff = page * 16;
+        const int globalSteps = juce::jlimit(1, 64, ds != nullptr ? ds->getSteps() : 16);
+        int maxTrkSteps = globalSteps;
+        if (ds != nullptr)
+            for (int t = 0; t < 4; ++t)
+                maxTrkSteps = std::max(maxTrkSteps, ds->getTrackSteps(t));
+        const int visibleCols = (maxTrkSteps <= 32) ? juce::jlimit(1, 32, maxTrkSteps) : 32;
+        const int page = (maxTrkSteps > 32) ? juce::jlimit(0, 1, node.drumPage) : 0;
+        const int stepOff = page * 32;
         const int laneMode = juce::jlimit(0, 2, node.seqViewMode); // 0=VEL, 1=PROB, 2=ROLL
         const bool isFill = ds != nullptr ? ds->isFillMode() : node.drumFillHeld;
         const int selT = juce::jlimit(0, 3, node.seqSelectedTrack);
         const int styleIdx = ds != nullptr ? ds->getStyleIdx() : 0;
 
-        drawRhythmCardHeader(g, node, box, seed, seqCol, "Drum Machine Pro", true, true);
+        drawRhythmCardHeader(g, node, box, seed, seqCol, "Drum Machine Pro (" + juce::String(globalSteps) + " st)", true, true);
         if (isNodeSelected)
         {
             g.setColour(glow.withAlpha(0.55f));
@@ -377,7 +383,8 @@ bool RhythmSeqModuleUi::paintIfHandled(juce::Graphics& g,
         MiMOLookAndFeel::drawSketchBox(g, styleBtn, seed + 15, juce::Colour(0xFFE07A22), 0.72f);
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(8.5f, juce::Font::bold));
-        g.drawText(page == 0 ? "1-16" : "17-32", pageBtn.toNearestInt(), juce::Justification::centred);
+        g.drawText((maxTrkSteps > 32) ? (page == 0 ? "1-32" : "33-64") : (juce::String(globalSteps) + " STP"),
+                   pageBtn.toNearestInt(), juce::Justification::centred);
         g.drawText("FILL", fillBtn.toNearestInt(), juce::Justification::centred);
         g.drawText("LN:" + juce::String(kLanes[laneMode]), laneBtn.toNearestInt(), juce::Justification::centred);
         g.drawText("EUCL", eucBtn.toNearestInt(), juce::Justification::centred);
@@ -392,23 +399,27 @@ bool RhythmSeqModuleUi::paintIfHandled(juce::Graphics& g,
         };
         const float gridX = box.getX() + 122.0f;
         const float gridW = box.getRight() - 42.0f - gridX;
-        const float cellW = gridW / 16.0f;
+        const float cellW = gridW / static_cast<float>(visibleCols);
 
         for (int t = 0; t < 4; ++t)
         {
             const float ry = box.getY() + 60.0f + static_cast<float>(t) * 28.0f;
-            const int trkSteps = ds != nullptr ? ds->getTrackSteps(t) : 16;
+            const int trkSteps = ds != nullptr ? ds->getTrackSteps(t) : globalSteps;
             const int trkCur = ds != nullptr ? ds->getTrackCurrentStep(t) : curGlobal;
             const bool muted = ds != nullptr ? ds->isTrackMuted(t) : false;
             const bool soloed = ds != nullptr ? ds->isTrackSolo(t) : false;
 
+            const bool comic = MiMOLookAndFeel::isComicStyle;
+            const juce::Colour padWellBg = comic ? MiMOLookAndFeel::paperBg : juce::Colour(0xFF1A1E28);
+            const juce::Colour btnWellBg = comic ? MiMOLookAndFeel::paperCard : juce::Colour(0xFF232834);
+
             const juce::Rectangle<float> nameBox(box.getX() + 10.0f, ry, 34.0f, 22.0f);
-            g.setColour(t == selT ? kTrkCols[t].withAlpha(0.28f) : juce::Colour(0xFF1A1E28));
+            g.setColour(t == selT ? kTrkCols[t].withAlpha(comic ? 0.36f : 0.28f) : padWellBg);
             g.fillRoundedRectangle(nameBox, 4.0f);
-            if (t == selT)
+            if (t == selT || comic)
             {
-                g.setColour(kTrkCols[t]);
-                g.drawRoundedRectangle(nameBox, 4.0f, 1.2f);
+                g.setColour(t == selT ? kTrkCols[t] : MiMOLookAndFeel::comicInkColour());
+                g.drawRoundedRectangle(nameBox, 4.0f, t == selT ? 1.5f : 1.2f);
             }
             g.setColour(kTrkCols[t]);
             g.setFont(juce::Font(9.0f, juce::Font::bold));
@@ -419,22 +430,30 @@ bool RhythmSeqModuleUi::paintIfHandled(juce::Graphics& g,
             const juce::Rectangle<float> lenB(sBtn.getRight() + 2.0f, ry + 2.0f, 20.0f, 18.0f);
             const juce::Rectangle<float> shB(lenB.getRight() + 2.0f, ry + 2.0f, 16.0f, 18.0f);
 
-            g.setColour(muted ? MiMOLookAndFeel::crayonCherry : juce::Colour(0xFF232834));
+            g.setColour(muted ? MiMOLookAndFeel::crayonCherry : btnWellBg);
             g.fillRoundedRectangle(mBtn, 3.0f);
-            g.setColour(soloed ? MiMOLookAndFeel::crayonOchre : juce::Colour(0xFF232834));
+            g.setColour(soloed ? MiMOLookAndFeel::crayonOchre : btnWellBg);
             g.fillRoundedRectangle(sBtn, 3.0f);
-            g.setColour(juce::Colour(0xFF161A22));
+            g.setColour(padWellBg);
             g.fillRoundedRectangle(lenB, 3.0f);
-            g.setColour(juce::Colour(0xFF232834));
+            g.setColour(btnWellBg);
             g.fillRoundedRectangle(shB, 3.0f);
-            g.setColour(juce::Colours::white.withAlpha(0.88f));
+            if (comic)
+            {
+                g.setColour(MiMOLookAndFeel::comicInkColour());
+                g.drawRoundedRectangle(mBtn, 3.0f, 1.2f);
+                g.drawRoundedRectangle(sBtn, 3.0f, 1.2f);
+                g.drawRoundedRectangle(lenB, 3.0f, 1.2f);
+                g.drawRoundedRectangle(shB, 3.0f, 1.2f);
+            }
+            g.setColour(comic ? MiMOLookAndFeel::fountainInk : juce::Colours::white.withAlpha(0.88f));
             g.setFont(juce::Font(8.0f, juce::Font::bold));
             g.drawText("M", mBtn.toNearestInt(), juce::Justification::centred);
             g.drawText("S", sBtn.toNearestInt(), juce::Justification::centred);
             g.drawText(juce::String(trkSteps), lenB.toNearestInt(), juce::Justification::centred);
             g.drawText(">", shB.toNearestInt(), juce::Justification::centred);
 
-            for (int c = 0; c < 16; ++c)
+            for (int c = 0; c < visibleCols; ++c)
             {
                 const int s = stepOff + c;
                 const bool inRange = (s < trkSteps);
@@ -444,11 +463,20 @@ bool RhythmSeqModuleUi::paintIfHandled(juce::Graphics& g,
                 const bool isPlay = inRange && (s == trkCur);
                 const bool altGroup = ((c / 4) % 2) == 1;
 
-                const juce::Rectangle<float> pad(gridX + static_cast<float>(c) * cellW + 1.0f, ry, cellW - 2.0f, 22.0f);
-                g.setColour(!inRange ? juce::Colour(0xFF101319)
+                const juce::Rectangle<float> pad(gridX + static_cast<float>(c) * cellW + 1.0f, ry, std::max(3.0f, cellW - 2.0f), 22.0f);
+                const juce::Colour offPadCol = comic
+                    ? (altGroup ? MiMOLookAndFeel::paperCard : MiMOLookAndFeel::paperBg)
+                    : (altGroup ? juce::Colour(0xFF252B37) : juce::Colour(0xFF1B202B));
+                const juce::Colour outRangeCol = comic ? MiMOLookAndFeel::paperBg.withAlpha(0.45f) : juce::Colour(0xFF101319);
+                g.setColour(!inRange ? outRangeCol
                                      : (hit ? kTrkCols[t].withAlpha(muted ? 0.25f : (0.35f + 0.65f * vel))
-                                            : (altGroup ? juce::Colour(0xFF252B37) : juce::Colour(0xFF1B202B))));
-                g.fillRoundedRectangle(pad, 3.0f);
+                                            : offPadCol));
+                g.fillRoundedRectangle(pad, comic ? 4.0f : 3.0f);
+                if (comic && inRange)
+                {
+                    g.setColour(MiMOLookAndFeel::comicInkColour().withAlpha(hit ? 0.92f : 0.65f));
+                    g.drawRoundedRectangle(pad, 4.0f, 1.35f);
+                }
                 if (hit && ratch > 1)
                 {
                     g.setColour(juce::Colours::black.withAlpha(0.80f));
@@ -457,8 +485,8 @@ bool RhythmSeqModuleUi::paintIfHandled(juce::Graphics& g,
                 }
                 if (isPlay)
                 {
-                    g.setColour(juce::Colours::white);
-                    g.drawRoundedRectangle(pad, 3.0f, 1.6f);
+                    g.setColour(comic ? MiMOLookAndFeel::fountainInk : juce::Colours::white);
+                    g.drawRoundedRectangle(pad, comic ? 4.0f : 3.0f, 1.8f);
                 }
             }
 
@@ -470,15 +498,20 @@ bool RhythmSeqModuleUi::paintIfHandled(juce::Graphics& g,
 
         // Bottom Parameter Lane (y+178..258) for selected track
         const juce::Rectangle<float> laneRect(gridX, box.getY() + 178.0f, gridW, 76.0f);
-        g.setColour(juce::Colour(0xFF0E1118));
+        g.setColour(MiMOLookAndFeel::isComicStyle ? MiMOLookAndFeel::paperBg : juce::Colour(0xFF0E1118));
         g.fillRoundedRectangle(laneRect, 5.0f);
+        if (MiMOLookAndFeel::isComicStyle)
+        {
+            g.setColour(MiMOLookAndFeel::comicInkColour());
+            g.drawRoundedRectangle(laneRect, 5.0f, 1.5f);
+        }
         g.setColour(kTrkCols[selT].withAlpha(0.85f));
         g.setFont(juce::Font(8.5f, juce::Font::bold));
         g.drawText(juce::String(kTrkNames[selT]) + "\n" + juce::String(kLanes[laneMode]),
                    static_cast<int>(box.getX() + 10), static_cast<int>(laneRect.getY() + 18), 104, 36, juce::Justification::centredRight);
 
-        const int trkStepsSel = ds != nullptr ? ds->getTrackSteps(selT) : 16;
-        for (int c = 0; c < 16; ++c)
+        const int trkStepsSel = ds != nullptr ? ds->getTrackSteps(selT) : globalSteps;
+        for (int c = 0; c < visibleCols; ++c)
         {
             const int s = stepOff + c;
             const bool active = (s < trkStepsSel) && (ds != nullptr ? ds->isStepActive(selT, s) : false);
@@ -490,8 +523,8 @@ bool RhythmSeqModuleUi::paintIfHandled(juce::Graphics& g,
                 else frac = static_cast<float>(ds->getStepRatchet(selT, s)) / 4.0f;
             }
             const float bh = (laneRect.getHeight() - 10.0f) * juce::jlimit(0.08f, 1.0f, frac);
-            const juce::Rectangle<float> bar(gridX + static_cast<float>(c) * cellW + 2.0f,
-                                             laneRect.getBottom() - 5.0f - bh, cellW - 4.0f, bh);
+            const juce::Rectangle<float> bar(gridX + static_cast<float>(c) * cellW + 1.5f,
+                                             laneRect.getBottom() - 5.0f - bh, std::max(3.0f, cellW - 3.0f), bh);
             g.setColour(active ? kTrkCols[selT] : kTrkCols[selT].withAlpha(0.28f));
             g.fillRoundedRectangle(bar, 2.0f);
         }
@@ -684,7 +717,28 @@ bool RhythmSeqModuleUi::handleMouseDownIfHandled(MainComponent& comp,
             });
             return true;
         }
-        if (pageBtn.contains(worldPt)) { node.drumPage = 1 - juce::jlimit(0, 1, node.drumPage); comp.repaint(); return true; }
+        const int gStepsM = juce::jlimit(1, 64, ds != nullptr ? ds->getSteps() : 16);
+        int maxTrkM = gStepsM;
+        if (ds != nullptr) for (int t = 0; t < 4; ++t) maxTrkM = std::max(maxTrkM, ds->getTrackSteps(t));
+        const int visColsM = (maxTrkM <= 32) ? juce::jlimit(1, 32, maxTrkM) : 32;
+
+        if (pageBtn.contains(worldPt) && ds != nullptr)
+        {
+            if (maxTrkM > 32)
+                node.drumPage = 1 - juce::jlimit(0, 1, node.drumPage);
+            else
+            {
+                static constexpr int kGlobalLens[6] = { 8, 16, 24, 32, 48, 64 };
+                int nextS = 8;
+                for (int gl : kGlobalLens) if (gl > gStepsM) { nextS = gl; break; }
+                node.drumPage = 0;
+                ds->setSteps(nextS);
+                for (auto& p : node.directParams) if (p.key == "steps" || p.key == "length") p.value = static_cast<float>(nextS);
+                CanvasGraphHelper::syncSequencerNodeWidthForSteps(node, nextS);
+                comp.pushUndoSnapshot();
+            }
+            comp.repaint(); return true;
+        }
         if (fillBtn.contains(worldPt))
         {
             node.drumFillHeld = true;
@@ -698,20 +752,20 @@ bool RhythmSeqModuleUi::handleMouseDownIfHandled(MainComponent& comp,
         {
             const int t = juce::jlimit(0, 3, node.seqSelectedTrack);
             static constexpr int kEucK[4] = { 4, 3, 2, 7 };
-            ds->applyEuclideanToTrack(t, kEucK[t], 16, 0);
+            ds->applyEuclideanToTrack(t, kEucK[t], ds->getTrackSteps(t), 0);
             comp.pushUndoSnapshot(); comp.repaint(); return true;
         }
         if (clrBtn.contains(worldPt) && ds != nullptr)
         {
             const int t = juce::jlimit(0, 3, node.seqSelectedTrack);
-            for (int s = 0; s < 32; ++s) ds->setStepActive(t, s, false);
+            for (int s = 0; s < 64; ++s) ds->setStepActive(t, s, false);
             comp.pushUndoSnapshot(); comp.repaint(); return true;
         }
 
-        const int stepOff = juce::jlimit(0, 1, node.drumPage) * 16;
+        const int stepOff = (maxTrkM > 32 ? juce::jlimit(0, 1, node.drumPage) : 0) * 32;
         const float gridX = box.getX() + 122.0f;
         const float gridW = box.getRight() - 42.0f - gridX;
-        const float cellW = gridW / 16.0f;
+        const float cellW = gridW / static_cast<float>(visColsM);
 
         for (int t = 0; t < 4; ++t)
         {
@@ -728,7 +782,7 @@ bool RhythmSeqModuleUi::handleMouseDownIfHandled(MainComponent& comp,
             if (sBtn.contains(worldPt)) { ds->setTrackSolo(t, !ds->isTrackSolo(t)); comp.repaint(); return true; }
             if (lenB.contains(worldPt))
             {
-                static constexpr int kLens[6] = { 4, 8, 12, 16, 24, 32 };
+                static constexpr int kLens[8] = { 4, 8, 12, 16, 24, 32, 48, 64 };
                 const int curL = ds->getTrackSteps(t);
                 int nextL = 4;
                 for (int l : kLens) if (l > curL) { nextL = l; break; }
@@ -739,7 +793,7 @@ bool RhythmSeqModuleUi::handleMouseDownIfHandled(MainComponent& comp,
 
             if (worldPt.x >= gridX && worldPt.x <= gridX + gridW && worldPt.y >= ry && worldPt.y <= ry + 24.0f)
             {
-                const int c = juce::jlimit(0, 15, static_cast<int>((worldPt.x - gridX) / cellW));
+                const int c = juce::jlimit(0, visColsM - 1, static_cast<int>((worldPt.x - gridX) / cellW));
                 const int s = stepOff + c;
                 node.seqSelectedTrack = t;
                 ds->setStepActive(t, s, e.mods.isRightButtonDown() ? false : !ds->isStepActive(t, s));
@@ -752,7 +806,7 @@ bool RhythmSeqModuleUi::handleMouseDownIfHandled(MainComponent& comp,
         const juce::Rectangle<float> laneRect(gridX, box.getY() + 178.0f, gridW, 76.0f);
         if (laneRect.contains(worldPt) && ds != nullptr)
         {
-            const int c = juce::jlimit(0, 15, static_cast<int>((worldPt.x - gridX) / cellW));
+            const int c = juce::jlimit(0, visColsM - 1, static_cast<int>((worldPt.x - gridX) / cellW));
             const int s = stepOff + c;
             const int selT = juce::jlimit(0, 3, node.seqSelectedTrack);
             const float norm = juce::jlimit(0.05f, 1.0f, (laneRect.getBottom() - worldPt.y) / laneRect.getHeight());
@@ -786,11 +840,14 @@ bool RhythmSeqModuleUi::handleMouseDragIfHandled(MainComponent& comp,
     {
         auto* ds = findProc<dsp::DrumGridSequencerNode>(comp, node.id);
         if (ds == nullptr) return false;
-        const int stepOff = juce::jlimit(0, 1, node.drumPage) * 16;
+        int maxTrkD = juce::jlimit(1, 64, ds->getSteps());
+        for (int t = 0; t < 4; ++t) maxTrkD = std::max(maxTrkD, ds->getTrackSteps(t));
+        const int visColsD = (maxTrkD <= 32) ? juce::jlimit(1, 32, maxTrkD) : 32;
+        const int stepOff = (maxTrkD > 32 ? juce::jlimit(0, 1, node.drumPage) : 0) * 32;
         const float gridX = box.getX() + 122.0f;
         const float gridW = box.getRight() - 42.0f - gridX;
-        const float cellW = gridW / 16.0f;
-        const int c = juce::jlimit(0, 15, static_cast<int>((worldPt.x - gridX) / cellW));
+        const float cellW = gridW / static_cast<float>(visColsD);
+        const int c = juce::jlimit(0, visColsD - 1, static_cast<int>((worldPt.x - gridX) / cellW));
         const int s = stepOff + c;
 
         const juce::Rectangle<float> laneRect(gridX, box.getY() + 178.0f, gridW, 76.0f);

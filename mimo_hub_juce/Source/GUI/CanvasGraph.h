@@ -269,6 +269,9 @@ struct CanvasNode
     int activePatternVariant = 0;
     std::array<juce::String, 4> patternVariantSnapshots;
 
+    // Tastiera PC (QWERTY) integrata nel modulo Tastiera MIDI / PC
+    bool pcKeyboardMode = true;
+
     static constexpr float kVisionCamBoxHeight = 104.0f;
     static constexpr float kVisionOutputsTopOffset = 180.0f;
 
@@ -463,20 +466,20 @@ struct CanvasGraphHelper
 
     static inline void syncSequencerNodeWidthForSteps(CanvasNode& n, int activeSteps) noexcept
     {
-        const int clamped = juce::jlimit(1, 64, activeSteps);
+        const int visCols = juce::jlimit(4, 32, activeSteps);
         if (n.id.containsIgnoreCase("drum-grid") || n.id.containsIgnoreCase("drum_grid"))
         {
-            const float neededW = 95.0f + static_cast<float>(clamped) * 18.0f;
-            n.size.x = std::max(360.0f, neededW);
+            const float neededW = 168.0f + static_cast<float>(visCols) * 18.0f;
+            n.size.x = std::max(380.0f, neededW);
         }
         else if (n.id.containsIgnoreCase("piano-roll") || n.id.containsIgnoreCase("piano_roll"))
         {
-            const float neededW = 65.0f + static_cast<float>(clamped) * 18.5f;
+            const float neededW = 100.0f + static_cast<float>(visCols) * 18.5f;
             n.size.x = std::max(360.0f, neededW);
         }
         else if (n.id.containsIgnoreCase("sequencer") && !n.id.containsIgnoreCase("circle") && !n.id.containsIgnoreCase("stochas"))
         {
-            const float neededW = 24.0f + static_cast<float>(clamped) * 20.0f;
+            const float neededW = 36.0f + static_cast<float>(visCols) * 19.0f;
             n.size.x = std::max(295.0f, neededW);
         }
     }

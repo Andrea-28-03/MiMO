@@ -63,6 +63,9 @@ public:
                                            CanvasNode& node,
                                            const juce::Point<float>& worldPt);
 
+    // Sincronizzazione automatica timbri Casiotone quando cambia stile su un Director
+    static void pollAutoTimbreUpdates(MainComponent& comp);
+
 private:
     static dsp::BuddyStyleDirectorNode* findDirectorProc(MainComponent& comp, const juce::String& nodeId) noexcept;
     static dsp::BuddyDrummerNode* findDrummerProc(MainComponent& comp, const juce::String& nodeId) noexcept;
@@ -72,6 +75,14 @@ private:
     static dsp::BuddyMelodistNode* findMelodistProc(MainComponent& comp, const juce::String& nodeId) noexcept;
 
     static bool hasOutgoingConnection(MainComponent& comp, const juce::String& nodeId) noexcept;
+    static int countLinkedBandBuddies(const MainComponent& comp, const juce::String& directorId) noexcept;
+    static void applyStyleTimbreToInstrumentNode(MainComponent& comp, const juce::String& instNodeId,
+                                                   int targetCatId, int localPreset1Based);
+    static void applyAutoTimbresForDirector(MainComponent& comp, const juce::String& directorId,
+                                            int styleIdx, bool forceEvenIfAutoOff);
+    static void createFullBandFromDirector(MainComponent& comp, const juce::String& directorId,
+                                           int mode, bool addMissingOnly);
+    static void realignBandLayout(MainComponent& comp, const juce::String& directorId);
     static void createPairedInstrument(MainComponent& comp, CanvasNode& node);
     static void freezePatternToTimeline(MainComponent& comp, const CanvasNode& node);
     static void drawKnobRow(juce::Graphics& g, MainComponent& comp, const CanvasNode& node, juce::Colour accent);

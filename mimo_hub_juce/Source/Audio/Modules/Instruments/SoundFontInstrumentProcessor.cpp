@@ -486,9 +486,10 @@ void SoundFontInstrumentProcessor::applyTonePresetLocked(bool applyDefaultEnvelo
         }
         const auto& slot = fastPresets[static_cast<size_t>(juce::jlimit(0, fastPresetCount - 1, gIdx - 1))];
 
+        if (applyDefaultEnvelope || !userTouchedCutoff.load(std::memory_order_acquire))
+            macroCutoffHz = slot.defaultCutoffHz;
         if (applyDefaultEnvelope)
         {
-            macroCutoffHz = slot.defaultCutoffHz;
             macroDecaySec = slot.defaultDecaySec;
             decayNormalized = juce::jlimit(0.0f, 1.0f, (macroDecaySec - 0.05f) / 4.15f);
         }
@@ -525,9 +526,10 @@ void SoundFontInstrumentProcessor::applyTonePresetLocked(bool applyDefaultEnvelo
         drumKit.reset(sr);
         lastAppliedFallbackTone = tone.toneNumber;
     }
+    if (applyDefaultEnvelope || !userTouchedCutoff.load(std::memory_order_acquire))
+        macroCutoffHz = tone.defaultCutoffHz;
     if (applyDefaultEnvelope)
     {
-        macroCutoffHz = tone.defaultCutoffHz;
         macroResonance = tone.defaultResonance;
         macroDecaySec = tone.defaultDecaySec;
         timbreMorph = tone.defaultMorph;
@@ -657,14 +659,16 @@ void SoundFontInstrumentProcessor::setParameter(const juce::String& paramKey, fl
 {
     const float norm = juce::jlimit(0.0f, 1.0f, normalizedValue);
 
-    if (paramKey == "vol" || paramKey == "gain")
+    if (paramKey == "vol" || paramKey == "volume" || paramKey == "gain")
     {
-        masterGain = norm * 1.5f;
+        // Il volume finale del nodo e' gia' gestito in modo lineare da NodeAudioProcessor::outputGain
+        // (AudioEngine::setModulation applica v * 1.5f). Manteniamo masterGain calibrato per headroom pulito.
         return;
     }
 
     if (paramKey == "cutoff" || paramKey == "brightness" || paramKey == "tone_freq")
     {
+        userTouchedCutoff.store(true, std::memory_order_release);
         macroCutoffHz = 80.0f * std::pow(14000.0f / 80.0f, norm);
         return;
     }
@@ -804,11 +808,48 @@ void SoundFontInstrumentProcessor::setParameter(const juce::String& paramKey, fl
     }
 }
 
+bool SoundFontInstrumentProcessor::isActivePresetDrumKit() const noexcept
+{
+    if (customUserSf2.load(std::memory_order_acquire))
+        return lockedCategoryId.load(std::memory_order_acquire) == 12;
+
+    if (useCuratedMiMOBank && fastPresetCount > 0)
+    {
+        const int catId = currentCategoryId.load(std::memory_order_acquire);
+        const int localIdx = currentLocalIndex.load(std::memory_order_acquire);
+        for (int i = 0; i < fastCategoryCount; ++i)
+        {
+            if (fastCategories[static_cast<size_t>(i)].id == catId)
+            {
+                const int gIdx = fastCategories[static_cast<size_t>(i)].firstGlobalIndex
+                               + juce::jlimit(0, juce::jmax(1, fastCategories[static_cast<size_t>(i)].presetCount) - 1, localIdx);
+                return fastPresets[static_cast<size_t>(juce::jlimit(0, fastPresetCount - 1, gIdx - 1))].isDrumKit;
+            }
+        }
+        return catId == 12;
+    }
+
+    return ct200::findTone(currentToneNumber.load(std::memory_order_acquire)).isDrumKit;
+}
+
 void SoundFontInstrumentProcessor::noteOnVoiceInternal(int midiNote, float velocity, float autoGateSec) noexcept
 {
     const int clamped = juce::jlimit(21, 108, midiNote);
     const float vel = juce::jlimit(0.05f, 1.0f, velocity);
     lastTriggeredNote = clamped;
+
+    const bool isDrum = isActivePresetDrumKit();
+
+    // Evita che un Note-Off pendente cancellato tardi uccida una nota appena suonata
+    if (clamped < 64)
+        pendingNoteOffLow.fetch_and(~(uint64_t(1) << static_cast<uint32_t>(clamped)), std::memory_order_acq_rel);
+    else
+        pendingNoteOffHigh.fetch_and(~(uint64_t(1) << static_cast<uint32_t>(clamped - 64)), std::memory_order_acq_rel);
+
+    // Guardia anti-doppio trigger sullo stesso blocco audio (es. se cablati sia trigger:* che midi:in su batteria)
+    if (isDrum && lastNoteOnBlock[static_cast<size_t>(clamped)] == blockCounter && blockCounter > 0)
+        return;
+    lastNoteOnBlock[static_cast<size_t>(clamped)] = blockCounter;
 
     // 1. Percorso primario TinySoundFont reale (.sf2)
     {
@@ -817,11 +858,19 @@ void SoundFontInstrumentProcessor::noteOnVoiceInternal(int midiNote, float veloc
         {
             if (tsf* h = getActiveSfHandleLocked())
             {
-                if (autoGateSec > 0.0f && sfAutoGateRemainingSec[static_cast<size_t>(clamped)] > 0.0f)
+                if (isDrum && (clamped == 42 || clamped == 44))
+                {
+                    // Hi-Hat Choke realistico: Closed/Pedal Hat spegne l'Open Hat (46)
+                    tsf_channel_note_off(h, 0, 46);
+                    sfAutoGateRemainingSec[46] = 0.0f;
+                }
+
+                const float sfGateSec = isDrum ? 0.0f : autoGateSec;
+                if (sfGateSec > 0.0f && sfAutoGateRemainingSec[static_cast<size_t>(clamped)] > 0.0f)
                     tsf_channel_note_off(h, 0, clamped);
                 tsf_channel_note_on(h, 0, clamped, vel);
-                // Fix critico: gestisce autoGateSec anche su campioni loopati (.sf2 organi/fiati/pad)
-                sfAutoGateRemainingSec[static_cast<size_t>(clamped)] = autoGateSec > 0.0f ? autoGateSec : 0.0f;
+                // Fix critico: gestisce autoGateSec su campioni melodici loopati; one-shot naturali per i kit Drum
+                sfAutoGateRemainingSec[static_cast<size_t>(clamped)] = sfGateSec > 0.0f ? sfGateSec : 0.0f;
                 return;
             }
         }
@@ -872,34 +921,16 @@ void SoundFontInstrumentProcessor::trigger(int subVoice, float velocity) noexcep
         hasCustomPitch = false;
     }
 
-    bool isDrum = false;
-    if (useCuratedMiMOBank && fastPresetCount > 0 && !customUserSf2.load(std::memory_order_acquire))
-    {
-        const int catId = currentCategoryId.load(std::memory_order_acquire);
-        const int localIdx = currentLocalIndex.load(std::memory_order_acquire);
-        for (int i = 0; i < fastCategoryCount; ++i)
-        {
-            if (fastCategories[static_cast<size_t>(i)].id == catId)
-            {
-                const int gIdx = fastCategories[static_cast<size_t>(i)].firstGlobalIndex
-                               + juce::jlimit(0, juce::jmax(1, fastCategories[static_cast<size_t>(i)].presetCount) - 1, localIdx);
-                isDrum = fastPresets[static_cast<size_t>(juce::jlimit(0, fastPresetCount - 1, gIdx - 1))].isDrumKit;
-                break;
-            }
-        }
-    }
-    else
-    {
-        isDrum = ct200::findTone(currentToneNumber.load(std::memory_order_acquire)).isDrumKit;
-    }
+    const bool isDrum = isActivePresetDrumKit();
 
     if (isDrum)
     {
-        static constexpr int kDrumSubMap[8] = { 36, 38, 42, 46, 45, 49, 39, 51 };
+        // Mappa unificata MiMO: 0=Kick, 1=Snare, 2=ClosedHat, 3=Tom/Perc, 4=Clap, 5=OpenHat, 6=Crash, 7=Ride
+        static constexpr int kDrumSubMap[8] = { 36, 38, 42, 48, 39, 46, 49, 51 };
         midiNote = kDrumSubMap[juce::jlimit(0, 7, subVoice)];
     }
 
-    const float gateSec = isDrum ? 0.35f : juce::jlimit(0.24f, 0.90f, macroDecaySec * 0.28f);
+    const float gateSec = isDrum ? 0.0f : juce::jlimit(0.24f, 0.90f, macroDecaySec * 0.28f);
     noteOnVoiceInternal(midiNote, velocity, gateSec);
 }
 
@@ -912,11 +943,42 @@ void SoundFontInstrumentProcessor::noteOff() noexcept
             if (tsf* h = getActiveSfHandleLocked())
                 tsf_channel_note_off_all(h, 0);
             sfAutoGateRemainingSec.fill(0.0f);
+            pendingNoteOffLow.store(0u, std::memory_order_release);
+            pendingNoteOffHigh.store(0u, std::memory_order_release);
+            pendingPanicAll.store(false, std::memory_order_release);
+        }
+        else
+        {
+            pendingPanicAll.store(true, std::memory_order_release);
         }
     }
 
     for (auto& v : voices)
         v.noteOffVoice();
+}
+
+void SoundFontInstrumentProcessor::allNotesOffPanic() noexcept
+{
+    {
+        std::unique_lock<std::mutex> sfLock(sfSwapMutex, std::try_to_lock);
+        if (sfLock.owns_lock())
+        {
+            if (tsf* h = getActiveSfHandleLocked())
+                tsf_channel_sounds_off_all(h, 0);
+            sfAutoGateRemainingSec.fill(0.0f);
+            pendingNoteOffLow.store(0u, std::memory_order_release);
+            pendingNoteOffHigh.store(0u, std::memory_order_release);
+            pendingPanicAll.store(false, std::memory_order_release);
+        }
+        else
+        {
+            pendingPanicAll.store(true, std::memory_order_release);
+        }
+    }
+
+    for (auto& v : voices)
+        v.noteOffVoice();
+    drumKit.reset(sr);
 }
 
 void SoundFontInstrumentProcessor::triggerMidiNote(int midiNote, float velocity) noexcept
@@ -926,6 +988,11 @@ void SoundFontInstrumentProcessor::triggerMidiNote(int midiNote, float velocity)
 
 void SoundFontInstrumentProcessor::releaseMidiNote(int midiNote) noexcept
 {
+    // I kit di batteria suonano one-shot naturali: il Note-Off breve dei sequencer non deve tagliare piatti/808/tom.
+    // Lo Stop/Panic del trasporto usa allNotesOffPanic()/noteOff() per silenziarli in modo pulito.
+    if (isActivePresetDrumKit())
+        return;
+
     const int clamped = juce::jlimit(21, 108, midiNote);
 
     {
@@ -935,6 +1002,13 @@ void SoundFontInstrumentProcessor::releaseMidiNote(int midiNote) noexcept
             sfAutoGateRemainingSec[static_cast<size_t>(clamped)] = 0.0f;
             if (tsf* h = getActiveSfHandleLocked())
                 tsf_channel_note_off(h, 0, clamped);
+        }
+        else
+        {
+            if (clamped < 64)
+                pendingNoteOffLow.fetch_or(uint64_t(1) << static_cast<uint32_t>(clamped), std::memory_order_acq_rel);
+            else
+                pendingNoteOffHigh.fetch_or(uint64_t(1) << static_cast<uint32_t>(clamped - 64), std::memory_order_acq_rel);
         }
     }
 
@@ -963,6 +1037,7 @@ void SoundFontInstrumentProcessor::processBlock(float* left, float* right, int n
     if (numSamples <= 0)
         return;
 
+    ++blockCounter;
     std::fill(left, left + numSamples, 0.0f);
     std::fill(right, right + numSamples, 0.0f);
 
@@ -974,6 +1049,38 @@ void SoundFontInstrumentProcessor::processBlock(float* left, float* right, int n
             if (tsf* activeHandle = getActiveSfHandleLocked())
             {
                 renderedViaSf2 = true;
+
+                // Drena eventuale panic o note-off accodati durante cambio preset (zero note appese)
+                if (pendingPanicAll.exchange(false, std::memory_order_acq_rel))
+                {
+                    tsf_channel_note_off_all(activeHandle, 0);
+                    sfAutoGateRemainingSec.fill(0.0f);
+                    pendingNoteOffLow.store(0u, std::memory_order_release);
+                    pendingNoteOffHigh.store(0u, std::memory_order_release);
+                }
+                else
+                {
+                    const uint64_t lo = pendingNoteOffLow.exchange(0u, std::memory_order_acq_rel);
+                    const uint64_t hi = pendingNoteOffHigh.exchange(0u, std::memory_order_acq_rel);
+                    if (lo != 0u)
+                    {
+                        for (int k = 21; k < 64; ++k)
+                            if ((lo & (uint64_t(1) << static_cast<uint32_t>(k))) != 0u)
+                            {
+                                sfAutoGateRemainingSec[static_cast<size_t>(k)] = 0.0f;
+                                tsf_channel_note_off(activeHandle, 0, k);
+                            }
+                    }
+                    if (hi != 0u)
+                    {
+                        for (int k = 64; k <= 108; ++k)
+                            if ((hi & (uint64_t(1) << static_cast<uint32_t>(k - 64))) != 0u)
+                            {
+                                sfAutoGateRemainingSec[static_cast<size_t>(k)] = 0.0f;
+                                tsf_channel_note_off(activeHandle, 0, k);
+                            }
+                    }
+                }
 
                 const int targetPitchWheel = currentPitchWheel14Bit.load(std::memory_order_acquire);
                 if (targetPitchWheel != appliedPitchWheel14Bit)

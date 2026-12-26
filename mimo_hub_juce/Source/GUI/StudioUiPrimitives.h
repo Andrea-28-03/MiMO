@@ -44,6 +44,32 @@ inline void drawStudioPanel(juce::Graphics& g,
                             float elevation = 1.0f)
 {
     const bool dark = MiMOLookAndFeel::isDarkMode;
+    if (MiMOLookAndFeel::isComicStyle)
+    {
+        if (r.getWidth() >= 110.0f && r.getHeight() >= 32.0f)
+        {
+            MiMOLookAndFeel::drawCachedComicPanel(g, r, radius, tint, tintAlpha, borderOverride, borderWidth, elevation);
+            return;
+        }
+
+        const juce::Colour inkCol = MiMOLookAndFeel::comicInkColour();
+        const float rClamped = juce::jmin(radius, r.getWidth() * 0.45f, r.getHeight() * 0.45f);
+        if (elevation > 0.05f)
+        {
+            g.setColour(MiMOLookAndFeel::comicShadowColour().withAlpha(dark ? 0.48f : 0.20f));
+            g.fillRoundedRectangle(r.translated(2.0f, 2.8f), rClamped);
+        }
+        const juce::Colour cardCol = (!tint.isTransparent() && tintAlpha > 0.005f)
+            ? MiMOLookAndFeel::paperCard.interpolatedWith(tint, juce::jlimit(0.0f, 0.58f, tintAlpha * 1.15f))
+            : MiMOLookAndFeel::paperCard;
+        g.setColour(cardCol);
+        g.fillRoundedRectangle(r, rClamped);
+        const bool useAccentBorder = !borderOverride.isTransparent() && (borderOverride != MiMOLookAndFeel::borderSubtle);
+        g.setColour(useAccentBorder ? borderOverride : inkCol);
+        g.drawRoundedRectangle(r, rClamped, juce::jmax(1.8f, borderWidth));
+        return;
+    }
+
     drawAmbientShadow(g, r, radius, elevation);
 
     const juce::Colour topBase = dark ? MiMOLookAndFeel::paperCard.brighter(0.08f)
@@ -80,6 +106,14 @@ inline void drawRecessedRail(juce::Graphics& g, juce::Rectangle<float> r, float 
                              juce::Colour borderCol = juce::Colours::transparentBlack, float borderW = 1.0f)
 {
     const bool dark = MiMOLookAndFeel::isDarkMode;
+    if (MiMOLookAndFeel::isComicStyle)
+    {
+        g.setColour(MiMOLookAndFeel::paperBg.withAlpha(dark ? 0.88f : 0.85f));
+        g.fillRoundedRectangle(r, radius);
+        g.setColour(borderCol.isTransparent() ? MiMOLookAndFeel::comicInkColour() : borderCol);
+        g.drawRoundedRectangle(r, radius, juce::jmax(1.8f, borderW));
+        return;
+    }
     g.setColour(MiMOLookAndFeel::paperBg.withAlpha(dark ? 0.68f : 0.62f));
     g.fillRoundedRectangle(r, radius);
     g.setColour(borderCol.isTransparent() ? MiMOLookAndFeel::borderSubtle.withAlpha(0.62f) : borderCol);
@@ -90,10 +124,22 @@ inline void drawRecessedRail(juce::Graphics& g, juce::Rectangle<float> r, float 
 inline void drawSlidingPill(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour accent, float radius = 8.0f)
 {
     const bool dark = MiMOLookAndFeel::isDarkMode;
-    g.setColour(accent.withAlpha(dark ? 0.24f : 0.30f));
-    g.fillRoundedRectangle(r, radius);
-    g.setColour(accent.withAlpha(dark ? 0.78f : 0.85f));
-    g.drawRoundedRectangle(r, radius, 1.25f);
+    if (MiMOLookAndFeel::isComicStyle)
+    {
+        g.setColour(MiMOLookAndFeel::comicShadowColour().withAlpha(0.32f));
+        g.fillRoundedRectangle(r.translated(1.6f, 2.2f), radius);
+        g.setColour(MiMOLookAndFeel::paperCard.interpolatedWith(accent, dark ? 0.55f : 0.45f));
+        g.fillRoundedRectangle(r, radius);
+        g.setColour(MiMOLookAndFeel::comicInkColour());
+        g.drawRoundedRectangle(r, radius, 2.0f);
+    }
+    else
+    {
+        g.setColour(accent.withAlpha(dark ? 0.24f : 0.30f));
+        g.fillRoundedRectangle(r, radius);
+        g.setColour(accent.withAlpha(dark ? 0.78f : 0.85f));
+        g.drawRoundedRectangle(r, radius, 1.25f);
+    }
 
     const float glowW = std::min(30.0f, r.getWidth() - 12.0f);
     if (glowW > 6.0f)
@@ -135,6 +181,24 @@ inline void drawFloatingTooltip(juce::Graphics& g, juce::Rectangle<float> anchor
 
     const juce::Rectangle<float> tipR(tipX, tipY, tipW, tipH);
     const bool dark = MiMOLookAndFeel::isDarkMode;
+    if (MiMOLookAndFeel::isComicStyle)
+    {
+        const juce::Colour inkCol = MiMOLookAndFeel::comicInkColour();
+        g.setColour(MiMOLookAndFeel::comicShadowColour().withAlpha(0.40f));
+        g.fillRoundedRectangle(tipR.translated(2.2f, 3.0f), 9.0f);
+        g.setColour(MiMOLookAndFeel::familyTempo.interpolatedWith(MiMOLookAndFeel::familyInstrument, 0.45f));
+        g.fillRoundedRectangle(tipR.translated(-2.0f, -2.5f), 9.0f);
+        g.setColour(inkCol);
+        g.drawRoundedRectangle(tipR.translated(-2.0f, -2.5f), 9.0f, 1.6f);
+        g.setColour(juce::Colour(0xFF125A9E));
+        g.fillRoundedRectangle(tipR, 9.0f);
+        g.setColour(inkCol);
+        g.drawRoundedRectangle(tipR, 9.0f, 2.0f);
+        g.setColour(juce::Colour(0xFFFFF8E8));
+        g.setFont(f);
+        g.drawText(text, tipR.reduced(6.0f, 0.0f).toNearestInt(), juce::Justification::centred, true);
+        return;
+    }
     g.setColour(juce::Colours::black.withAlpha(dark ? 0.34f : 0.16f));
     g.fillRoundedRectangle(tipR.translated(0.0f, 2.0f), 7.0f);
     g.setColour(dark ? juce::Colour(0xff1E2332) : juce::Colour(0xff1C2230));
@@ -160,8 +224,14 @@ inline void drawScrollbarThumb(juce::Graphics& g, juce::Rectangle<float> track, 
 
     g.setColour(MiMOLookAndFeel::borderSubtle.withAlpha(0.32f));
     g.fillRoundedRectangle(track, track.getWidth() * 0.5f);
-    g.setColour(MiMOLookAndFeel::inkMuted.withAlpha(0.55f));
+    g.setColour(MiMOLookAndFeel::isComicStyle ? MiMOLookAndFeel::familyTempo.withAlpha(0.75f)
+                                              : MiMOLookAndFeel::inkMuted.withAlpha(0.55f));
     g.fillRoundedRectangle(track.getX(), thumbY, track.getWidth(), thumbH, track.getWidth() * 0.5f);
+    if (MiMOLookAndFeel::isComicStyle)
+    {
+        g.setColour(MiMOLookAndFeel::comicInkColour());
+        g.drawRoundedRectangle(track.getX(), thumbY, track.getWidth(), thumbH, track.getWidth() * 0.5f, 1.3f);
+    }
 }
 
 // --- Icone Vettoriali Crisp (juce::Path, zero ASCII brackets) ---

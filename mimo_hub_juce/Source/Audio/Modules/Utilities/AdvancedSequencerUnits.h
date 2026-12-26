@@ -452,7 +452,7 @@ public:
     int getCurrentStep() const noexcept { return currentStep.load(); }
     int getTrackCurrentStep(int t) const noexcept { return (t >= 0 && t < 4) ? trackCurrentStep[t].load() : 0; }
     int getTrackSteps(int t) const noexcept { return (t >= 0 && t < 4) ? trackSteps[t].load() : stepCount.load(); }
-    void setTrackSteps(int t, int n) noexcept { if (t >= 0 && t < 4) trackSteps[t].store(juce::jlimit(1, 32, n)); }
+    void setTrackSteps(int t, int n) noexcept { if (t >= 0 && t < 4) trackSteps[t].store(juce::jlimit(1, 64, n)); }
 
     bool isTrackMuted(int t) const noexcept { return (t >= 0 && t < 4) ? trackMute[t].load() : false; }
     void setTrackMuted(int t, bool m) noexcept { if (t >= 0 && t < 4) trackMute[t].store(m); }
@@ -474,12 +474,12 @@ public:
     void shiftTrack(int t, int delta) noexcept
     {
         if (t < 0 || t >= 4) return;
-        const int n = juce::jlimit(1, 32, trackSteps[t].load());
+        const int n = juce::jlimit(1, 64, trackSteps[t].load());
         if (n <= 1) return;
-        bool gTmp[32] {};
-        float vTmp[32] {};
-        float pTmp[32] {};
-        int rTmp[32] {};
+        bool gTmp[64] {};
+        float vTmp[64] {};
+        float pTmp[64] {};
+        int rTmp[64] {};
         for (int s = 0; s < n; ++s)
         {
             gTmp[s] = grid[t][s].load();
@@ -550,7 +550,7 @@ public:
     void applyEuclideanToTrack(int track, int pulses, int steps, int rot = 0) noexcept
     {
         if (track < 0 || track >= 4) return;
-        const int n = juce::jlimit(1, 32, steps);
+        const int n = juce::jlimit(1, 64, steps);
         const int k = juce::jlimit(0, n, pulses);
         trackSteps[track].store(n);
         for (int s = 0; s < n; ++s)
@@ -608,7 +608,7 @@ public:
         const int s = juce::jlimit(1, 64, newSteps);
         stepCount.store(s);
         for (int t = 0; t < 4; ++t)
-            trackSteps[t].store(juce::jlimit(1, 32, s));
+            trackSteps[t].store(s);
     }
     int getSteps() const noexcept override { return stepCount.load(); }
 
@@ -661,7 +661,7 @@ public:
         if (paramKey == "bpm" || paramKey == "rate")
             bpm.store(40.0f + v * 200.0f);
         else if (paramKey == "steps")
-            setSteps(1 + juce::roundToInt(v * 31.0f));
+            setSteps(normalizedValue > 1.0f ? juce::jlimit(1, 64, juce::roundToInt(normalizedValue)) : (1 + juce::roundToInt(v * 63.0f)));
         else if (paramKey == "swing" || paramKey == "mod:swing")
             swing.store(v * 0.40f);
         else if (paramKey == "style" || paramKey == "mod:style")

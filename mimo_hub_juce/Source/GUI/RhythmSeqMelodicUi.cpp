@@ -37,14 +37,14 @@ bool RhythmSeqModuleUi::paintMelodicIfHandled(juce::Graphics& g,
     {
         auto* pr = findProc<dsp::PianoRollNode>(comp, node.id);
         const int curStep = pr != nullptr ? pr->getCurrentStep() : 0;
-        const int stepCount = juce::jlimit(1, 16, pr != nullptr ? pr->getSteps() : 16);
+        const int stepCount = juce::jlimit(1, 64, pr != nullptr ? pr->getSteps() : 16);
         const int oct = pr != nullptr ? pr->getOctaveOffset() : node.seqOctaveOffset;
         const int chordRoot = pr != nullptr ? pr->getChordRoot() : 0;
         const int chordType = pr != nullptr ? pr->getChordType() : 0;
         const bool foldOn = node.pianoScaleFold;
         const bool stampOn = (node.pianoChordStamp != 0);
 
-        drawRhythmCardHeader(g, node, box, seed, melCol, "Piano Roll Studio", true, true);
+        drawRhythmCardHeader(g, node, box, seed, melCol, "Piano Roll Studio (" + juce::String(stepCount) + " st)", true, true);
         if (isNodeSelected)
         {
             g.setColour(glow.withAlpha(0.55f));
@@ -184,14 +184,14 @@ bool RhythmSeqModuleUi::paintMelodicIfHandled(juce::Graphics& g,
     if (isStepSeqId(node.id))
     {
         auto* ss = findProc<dsp::StepSequencerNode>(comp, node.id);
-        const int numSteps = juce::jlimit(1, 16, ss != nullptr ? ss->getStepCount() : 8);
+        const int numSteps = juce::jlimit(1, 64, ss != nullptr ? ss->getStepCount() : 8);
         const int curStep = ss != nullptr ? ss->getCurrentStep() : 0;
         const int dir = ss != nullptr ? ss->getDirectionMode() : 0;
         const bool isPlay = ss != nullptr ? ss->isPlaying() : true;
         const bool isQuant = ss != nullptr ? ss->isQuantizeToChord() : true;
         const int editMode = juce::jlimit(0, 2, node.seqViewMode); // 0=PITCH, 1=VEL, 2=PROB
 
-        drawRhythmCardHeader(g, node, box, seed, melCol, "Step Sequencer Pro", true, true);
+        drawRhythmCardHeader(g, node, box, seed, melCol, "Step Sequencer (" + juce::String(numSteps) + " st)", true, true);
         if (isNodeSelected)
         {
             g.setColour(glow.withAlpha(0.55f));
@@ -370,7 +370,7 @@ bool RhythmSeqModuleUi::handleMelodicMouseDown(MainComponent& comp,
             return true;
         }
 
-        const int stepCount = juce::jlimit(1, 16, pr != nullptr ? pr->getSteps() : 16);
+        const int stepCount = juce::jlimit(1, 64, pr != nullptr ? pr->getSteps() : 16);
         const juce::Rectangle<float> gridBox(box.getX() + 44.0f, box.getY() + 58.0f, box.getWidth() - 90.0f, 144.0f);
         if (gridBox.contains(worldPt) && pr != nullptr)
         {
@@ -430,11 +430,11 @@ bool RhythmSeqModuleUi::handleMelodicMouseDown(MainComponent& comp,
         if (mutBtn.contains(worldPt) && ss != nullptr)   { ss->mutatePattern(0.15f); comp.pushUndoSnapshot(); comp.repaint(); return true; }
         if (clrBtn.contains(worldPt) && ss != nullptr)
         {
-            for (int s = 0; s < 16; ++s) ss->setStepValue(s, 0.5f, false);
+            for (int s = 0; s < 64; ++s) ss->setStepValue(s, 0.5f, false);
             comp.pushUndoSnapshot(); comp.repaint(); return true;
         }
 
-        const int numSteps = juce::jlimit(1, 16, ss != nullptr ? ss->getStepCount() : 8);
+        const int numSteps = juce::jlimit(1, 64, ss != nullptr ? ss->getStepCount() : 8);
         const juce::Rectangle<float> barArea(box.getX() + 14.0f, box.getY() + 58.0f, box.getWidth() - 28.0f, 78.0f);
         const float bw = (barArea.getWidth() - 8.0f) / static_cast<float>(numSteps);
         if (barArea.contains(worldPt) && ss != nullptr)
@@ -520,7 +520,7 @@ bool RhythmSeqModuleUi::handleMelodicMouseDrag(MainComponent& comp,
     {
         auto* pr = findProc<dsp::PianoRollNode>(comp, node.id);
         if (pr == nullptr) return false;
-        const int stepCount = juce::jlimit(1, 16, pr->getSteps());
+        const int stepCount = juce::jlimit(1, 64, pr->getSteps());
         const juce::Rectangle<float> gridBox(box.getX() + 44.0f, box.getY() + 58.0f, box.getWidth() - 90.0f, 144.0f);
         const juce::Rectangle<float> velRect(gridBox.getX(), box.getY() + 208.0f, gridBox.getWidth(), 56.0f);
 
@@ -543,7 +543,7 @@ bool RhythmSeqModuleUi::handleMelodicMouseDrag(MainComponent& comp,
     {
         auto* ss = findProc<dsp::StepSequencerNode>(comp, node.id);
         if (ss == nullptr) return false;
-        const int numSteps = juce::jlimit(1, 16, ss->getStepCount());
+        const int numSteps = juce::jlimit(1, 64, ss->getStepCount());
         const juce::Rectangle<float> barArea(box.getX() + 14.0f, box.getY() + 58.0f, box.getWidth() - 28.0f, 78.0f);
         const float bw = (barArea.getWidth() - 8.0f) / static_cast<float>(numSteps);
         const int s = juce::jlimit(0, numSteps - 1, static_cast<int>((worldPt.x - (barArea.getX() + 4.0f)) / bw));

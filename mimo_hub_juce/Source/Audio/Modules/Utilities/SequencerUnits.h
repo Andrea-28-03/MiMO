@@ -246,7 +246,7 @@ public:
         if (paramKey == "bpm" || paramKey == "rate")
             bpm.store(40.0f + v * 200.0f);
         else if (paramKey == "steps")
-            stepCount.store(v > 0.5f ? 16 : 8);
+            stepCount.store(normalizedValue > 1.0f ? juce::jlimit(1, 64, juce::roundToInt(normalizedValue)) : (1 + juce::roundToInt(v * 63.0f)));
         else if (paramKey == "swing")
             swingAmount.store(v * 0.45f);
         else if (paramKey == "gate")
@@ -363,13 +363,17 @@ public:
         rhythmIdx = 0;
         arpTriggered.store(false);
     }
+    void setSteps(int newSteps) override { rhythmSteps.store(juce::jlimit(1, 16, newSteps), std::memory_order_release); }
+    int getSteps() const noexcept override { return rhythmSteps.load(std::memory_order_acquire); }
+
     void syncToTransportBeat(double beatPos, float newBpm) noexcept override
     {
         setBpm(newBpm);
+        const int rLen = std::max(1, rhythmSteps.load(std::memory_order_acquire));
         const double rHz = static_cast<double>(std::max(0.5f, rateHz.load()));
         const double stepFloat = std::max(0.0, beatPos) * (rHz * 60.0 / static_cast<double>(std::max(30.0f, bpmVal.load())));
         const long long totalSteps = static_cast<long long>(std::floor(stepFloat + 1e-9));
-        rhythmIdx = static_cast<int>(totalSteps % 16);
+        rhythmIdx = static_cast<int>(totalSteps % rLen);
         const double intervalSamples = sr / rHz;
         samplesElapsed = (stepFloat - std::floor(stepFloat)) * intervalSamples;
         arpTriggered.store(false);
@@ -488,10 +492,11 @@ public:
 private:
     void stepArp() noexcept
     {
-        const int rStep = rhythmIdx % 16;
+        const int rLen = std::max(1, rhythmSteps.load(std::memory_order_acquire));
+        const int rStep = rhythmIdx % rLen;
         currentRhythmStep.store(rStep);
         const int rType = rhythmMask[rStep].load();
-        rhythmIdx = (rhythmIdx + 1) % 16;
+        rhythmIdx = (rhythmIdx + 1) % rLen;
 
         if (rType == 0 || rType == 2) // Rest or Tie: skip new trigger
             return;
@@ -596,6 +601,7 @@ private:
     std::atomic<int> octaves { 2 };
     std::atomic<int> divisionIdx { 3 };
     std::atomic<bool> latchEnabled { false };
+    std::atomic<int> rhythmSteps { 16 };
     std::atomic<int> currentRhythmStep { 0 };
     std::atomic<float> basePitchCv { 0.35f };
     std::atomic<float> outPitchCv { 0.45f };
@@ -689,6 +695,9 @@ public:
         chordType.store(juce::jlimit(0, 7, typeIdx), std::memory_order_release);
     }
 
+    void setSteps(int newSteps) override { cycleSteps.store(juce::jlimit(1, 64, newSteps), std::memory_order_release); }
+    int getSteps() const noexcept override { return cycleSteps.load(std::memory_order_acquire); }
+
     void setParameter(const juce::String& paramKey, float normalizedValue) override
     {
         const float v = juce::jlimit(0.0f, 1.0f, normalizedValue);
@@ -723,6 +732,7 @@ private:
     std::array<MelodicSynthVoice, 4> voices;
     std::atomic<int> chordType { 2 }; // Maj7 default
     std::atomic<int> rootNote { 12 }; // C4
+    std::atomic<int> cycleSteps { 16 };
     std::atomic<float> voicingSpread { 0.5f };
     std::atomic<float> outChordCv { 0.5f };
     std::atomic<bool> chordTriggered { false };

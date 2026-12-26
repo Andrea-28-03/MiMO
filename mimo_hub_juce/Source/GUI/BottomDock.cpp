@@ -75,6 +75,12 @@ struct DockShellLayout
 void drawFloatingTooltip(juce::Graphics& g, const juce::Rectangle<float>& anchor,
                          const juce::String& text, int compWidth)
 {
+    if (MiMOLookAndFeel::isComicStyle)
+    {
+        ui::drawFloatingTooltip(g, anchor, text, compWidth);
+        return;
+    }
+
     if (text.isEmpty() || anchor.isEmpty())
         return;
 
@@ -228,39 +234,48 @@ void BottomDock::paintBottomDockAndSlots(juce::Graphics& g, MainComponent& comp)
     const auto lay = DockShellLayout::build(w, h, comp.activeTab, comp.sidebarOpen, comp.creatorModeEnabled);
     const auto& dockR = lay.dockRect;
 
-    // Ombreggiatura soffusa multi-livello (profondità flottante stile console studio)
+    // Ombreggiatura + Corpo Console Dock
     const bool dark = MiMOLookAndFeel::isDarkMode;
-    g.setColour(juce::Colours::black.withAlpha(dark ? 0.10f : 0.04f));
-    g.fillRoundedRectangle(dockR.expanded(4.0f, 3.0f).translated(0.0f, 5.0f), 17.0f);
-    g.setColour(juce::Colours::black.withAlpha(dark ? 0.18f : 0.07f));
-    g.fillRoundedRectangle(dockR.expanded(1.5f, 1.5f).translated(0.0f, 2.5f), 15.0f);
-    g.setColour(juce::Colours::black.withAlpha(dark ? 0.24f : 0.09f));
-    g.fillRoundedRectangle(dockR.translated(0.0f, 1.0f), 14.0f);
-
-    // Corpo principale della Console Dock (superficie elevata coerente Light/Dark)
+    if (MiMOLookAndFeel::isComicStyle)
     {
-        const juce::Colour topCol = dark ? MiMOLookAndFeel::paperCard.brighter(0.08f)
-                                         : MiMOLookAndFeel::polaroidWhite;
-        const juce::Colour botCol = dark ? MiMOLookAndFeel::paperCard.darker(0.10f)
-                                         : MiMOLookAndFeel::paperCard;
-        juce::ColourGradient shellGrad(topCol, dockR.getX(), dockR.getY(),
-                                       botCol, dockR.getX(), dockR.getBottom(), false);
-        g.setGradientFill(shellGrad);
-        g.fillRoundedRectangle(dockR, 14.0f);
-
-        // Highlight superiore da 1px
-        g.setColour((dark ? juce::Colours::white : juce::Colours::white).withAlpha(dark ? 0.09f : 0.65f));
-        g.drawLine(dockR.getX() + 14.0f, dockR.getY() + 1.0f, dockR.getRight() - 14.0f, dockR.getY() + 1.0f, 1.0f);
-
-        g.setColour(MiMOLookAndFeel::borderSubtle.withAlpha(dark ? 0.95f : 0.90f));
-        g.drawRoundedRectangle(dockR, 14.0f, 1.25f);
+        ui::drawStudioPanel(g, dockR, 15.0f, MiMOLookAndFeel::familyTempo, 0.10f,
+                            juce::Colours::transparentBlack, 2.4f, 1.1f);
+        ui::drawRecessedRail(g, lay.navRailRect, 10.0f);
     }
+    else
+    {
+        g.setColour(juce::Colours::black.withAlpha(dark ? 0.10f : 0.04f));
+        g.fillRoundedRectangle(dockR.expanded(4.0f, 3.0f).translated(0.0f, 5.0f), 17.0f);
+        g.setColour(juce::Colours::black.withAlpha(dark ? 0.18f : 0.07f));
+        g.fillRoundedRectangle(dockR.expanded(1.5f, 1.5f).translated(0.0f, 2.5f), 15.0f);
+        g.setColour(juce::Colours::black.withAlpha(dark ? 0.24f : 0.09f));
+        g.fillRoundedRectangle(dockR.translated(0.0f, 1.0f), 14.0f);
 
-    // Binario incassato per le Tab Workspace
-    g.setColour(MiMOLookAndFeel::paperBg.withAlpha(dark ? 0.62f : 0.55f));
-    g.fillRoundedRectangle(lay.navRailRect, 10.0f);
-    g.setColour(MiMOLookAndFeel::borderSubtle.withAlpha(0.55f));
-    g.drawRoundedRectangle(lay.navRailRect, 10.0f, 1.0f);
+        // Corpo principale della Console Dock (superficie elevata coerente Light/Dark)
+        {
+            const juce::Colour topCol = dark ? MiMOLookAndFeel::paperCard.brighter(0.08f)
+                                             : MiMOLookAndFeel::polaroidWhite;
+            const juce::Colour botCol = dark ? MiMOLookAndFeel::paperCard.darker(0.10f)
+                                             : MiMOLookAndFeel::paperCard;
+            juce::ColourGradient shellGrad(topCol, dockR.getX(), dockR.getY(),
+                                           botCol, dockR.getX(), dockR.getBottom(), false);
+            g.setGradientFill(shellGrad);
+            g.fillRoundedRectangle(dockR, 14.0f);
+
+            // Highlight superiore da 1px
+            g.setColour((dark ? juce::Colours::white : juce::Colours::white).withAlpha(dark ? 0.09f : 0.65f));
+            g.drawLine(dockR.getX() + 14.0f, dockR.getY() + 1.0f, dockR.getRight() - 14.0f, dockR.getY() + 1.0f, 1.0f);
+
+            g.setColour(MiMOLookAndFeel::borderSubtle.withAlpha(dark ? 0.95f : 0.90f));
+            g.drawRoundedRectangle(dockR, 14.0f, 1.25f);
+        }
+
+        // Binario incassato per le Tab Workspace
+        g.setColour(MiMOLookAndFeel::paperBg.withAlpha(dark ? 0.62f : 0.55f));
+        g.fillRoundedRectangle(lay.navRailRect, 10.0f);
+        g.setColour(MiMOLookAndFeel::borderSubtle.withAlpha(0.55f));
+        g.drawRoundedRectangle(lay.navRailRect, 10.0f, 1.0f);
+    }
 
     const char* tabShortLabels[5] = { "Studio", "Time.", "Live", "Comm.", "Design" };
     const char* tabFullLabels[5]  = { "Studio", "Timeline", "Live", "Community", "Design" };
@@ -286,18 +301,25 @@ void BottomDock::paintBottomDockAndSlots(juce::Graphics& g, MainComponent& comp)
         const juce::Rectangle<float> animPill(comp.dockAnimTabX, targetTabRect.getY(),
                                               comp.dockAnimTabW, targetTabRect.getHeight());
         const juce::Colour actCol = tabCols[activeIdx];
-        g.setColour(actCol.withAlpha(dark ? 0.24f : 0.34f));
-        g.fillRoundedRectangle(animPill, 8.0f);
-        g.setColour(actCol.withAlpha(dark ? 0.72f : 0.80f));
-        g.drawRoundedRectangle(animPill, 8.0f, 1.25f);
-
-        // Barra luminosa inferiore indicatrice
-        const float glowW = std::min(34.0f, animPill.getWidth() - 14.0f);
-        if (glowW > 8.0f)
+        if (MiMOLookAndFeel::isComicStyle)
         {
-            g.setColour(actCol);
-            g.fillRoundedRectangle(animPill.getCentreX() - glowW * 0.5f,
-                                   animPill.getBottom() - 3.0f, glowW, 2.5f, 1.25f);
+            ui::drawSlidingPill(g, animPill, actCol, 9.0f);
+        }
+        else
+        {
+            g.setColour(actCol.withAlpha(dark ? 0.24f : 0.34f));
+            g.fillRoundedRectangle(animPill, 8.0f);
+            g.setColour(actCol.withAlpha(dark ? 0.72f : 0.80f));
+            g.drawRoundedRectangle(animPill, 8.0f, 1.25f);
+
+            // Barra luminosa inferiore indicatrice
+            const float glowW = std::min(34.0f, animPill.getWidth() - 14.0f);
+            if (glowW > 8.0f)
+            {
+                g.setColour(actCol);
+                g.fillRoundedRectangle(animPill.getCentreX() - glowW * 0.5f,
+                                       animPill.getBottom() - 3.0f, glowW, 2.5f, 1.25f);
+            }
         }
     }
 
@@ -338,8 +360,10 @@ void BottomDock::paintBottomDockAndSlots(juce::Graphics& g, MainComponent& comp)
     }
 
     // Divisore verticale tra Navigazione e Trasporto Globale
-    g.setColour(MiMOLookAndFeel::borderSubtle.withAlpha(0.85f));
-    g.drawLine(lay.dividerX, dockR.getY() + 12.0f, lay.dividerX, dockR.getBottom() - 12.0f, 1.2f);
+    g.setColour(MiMOLookAndFeel::isComicStyle ? MiMOLookAndFeel::comicInkColour()
+                                              : MiMOLookAndFeel::borderSubtle.withAlpha(0.85f));
+    g.drawLine(lay.dividerX, dockR.getY() + 12.0f, lay.dividerX, dockR.getBottom() - 12.0f,
+               MiMOLookAndFeel::isComicStyle ? 2.0f : 1.2f);
 
     // Zona 2 & 3: Trasporto Globale, LCD OLED, Armonia & PANIC
     TransportBarComponent::paintInRect(g, comp, lay.transportZone);

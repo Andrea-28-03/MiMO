@@ -90,7 +90,7 @@ public:
 
     void allNotesOffPanic() noexcept override
     {
-        midiQueue.clear();
+        midiQueue.flushAllActiveToNoteOff();
         const int cur = activeNote.exchange(-1, std::memory_order_acq_rel);
         if (cur >= 0)
             midiQueue.schedule(0, cur, 0.0f, false);
@@ -166,12 +166,15 @@ public:
 
         activeStepAtomic.store(firedStep, std::memory_order_release);
         const int note = stepMidiNotes[static_cast<size_t>(firedStep)].load(std::memory_order_acquire);
-        const int prevNote = activeNote.load(std::memory_order_acquire);
 
         if (note >= 0)
         {
+            const int prevNote = activeNote.exchange(note, std::memory_order_acq_rel);
             if (prevNote >= 0)
+            {
+                midiQueue.cancelDelayedNoteOff(prevNote);
                 midiQueue.schedule(0, prevNote, 0.0f, false);
+            }
 
             const float stepSec = 60.0f / (std::max(30.0f, effBpm) * 4.0f);
             const bool isLong = (lineStyleParam.load(std::memory_order_acquire) == 5 || lineStyleParam.load(std::memory_order_acquire) == 6);
@@ -181,7 +184,6 @@ public:
 
             midiQueue.schedule(0, note, vel, true);
             midiQueue.schedule(gateSamples, note, 0.0f, false);
-            activeNote.store(note, std::memory_order_release);
             gateActive.store(true, std::memory_order_release);
             pitchCv.store(juce::jlimit(0.0f, 1.0f, static_cast<float>(note - 24) / 48.0f), std::memory_order_release);
         }

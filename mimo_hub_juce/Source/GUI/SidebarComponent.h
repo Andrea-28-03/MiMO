@@ -34,8 +34,11 @@ public:
     static juce::Rectangle<float> getSettingsVol150BtnBounds(int compWidth, int compHeight);
     static juce::Rectangle<float> getSettingsVolUpBtnBounds(int compWidth, int compHeight);
 
+    static float getOnboardingShelfHeight(const MainComponent& comp);
+    static juce::Rectangle<float> getOnboardingShelfCardBounds(const MainComponent& comp, size_t idx);
     static float getIntegratedBodyHeight(bool cameraSettingsOpen);
     static float getIntegratedBodyHeight(const MainComponent& comp);
+    static juce::Rectangle<float> getIntegratedHeaderBounds(const MainComponent& comp);
     static juce::Rectangle<float> getIntegratedHeaderBounds(int compWidth, int compHeight, float sidebarScrollY);
     static juce::Rectangle<float> getIntegratedBodyBounds(const MainComponent& comp);
     static juce::Rectangle<float> getIntegratedBodyBounds(int compWidth, int compHeight, float sidebarScrollY, bool cameraSettingsOpen);

@@ -1,7 +1,17 @@
 #include "ProjectBarHud.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
+#include "BadgeShowcaseOverlay.h"
 #include "../Data/SongExporter.h"
+
+namespace
+{
+juce::Rectangle<float> getBadgePillBounds(const mimo::MainComponent& comp) noexcept
+{
+    const auto pill = mimo::ProjectBarHud::getPillBounds(comp);
+    return { pill.getRight() + 8.0f, pill.getY() + 1.0f, 68.0f, 32.0f };
+}
+} // namespace
 
 namespace mimo
 {
@@ -65,13 +75,34 @@ void ProjectBarHud::paint(juce::Graphics& g, MainComponent& comp)
     g.setFont(juce::Font(11.0f, juce::Font::bold));
     g.drawText("v", arrowR.toNearestInt(), juce::Justification::centred);
 
+    // Pill percorso & spille 3D accanto al nome progetto
+    const auto badgePill = getBadgePillBounds(comp);
+    const bool badgeHov = badgePill.contains(comp.currentMousePos);
+    const int unlocked = comp.badgeStore.getUnlockedCount();
+    const juce::Colour badgeAccent = (unlocked >= 6) ? MiMOLookAndFeel::crayonOchre : MiMOLookAndFeel::familyInstrument;
+    ui::drawStudioPanel(g, badgePill, 10.0f, badgeAccent,
+                        badgeHov ? 0.22f : 0.10f,
+                        badgeHov ? badgeAccent.withAlpha(0.88f) : badgeAccent.withAlpha(0.45f),
+                        badgeHov ? 1.4f : 1.05f, 0.55f);
+    g.setColour(badgeAccent);
+    g.setFont(juce::Font("Segoe UI", 12.0f, juce::Font::bold));
+    g.drawText(juce::String::fromUTF8("\xe2\x98\x85"), static_cast<int>(badgePill.getX() + 7.0f),
+               static_cast<int>(badgePill.getY()), 16, static_cast<int>(badgePill.getHeight()),
+               juce::Justification::centred);
+    g.setColour(MiMOLookAndFeel::fountainInk);
+    g.setFont(juce::Font("Segoe UI", 11.4f, juce::Font::bold));
+    g.drawText(juce::String(unlocked) + "/6",
+               static_cast<int>(badgePill.getX() + 23.0f), static_cast<int>(badgePill.getY()),
+               static_cast<int>(badgePill.getWidth() - 28.0f), static_cast<int>(badgePill.getHeight()),
+               juce::Justification::centred);
+
     // Toast conferma salvataggio / caricamento / Collect All
     const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
     if (comp.projectToastText.isNotEmpty() && now < comp.projectToastExpireSec)
     {
         const juce::Font tf(11.2f, juce::Font::bold);
         const float tw = juce::jlimit(160.0f, 360.0f, tf.getStringWidthFloat(comp.projectToastText) + 26.0f);
-        const juce::Rectangle<float> toastR(pill.getRight() + 10.0f, pill.getY() + 3.0f, tw, 28.0f);
+        const juce::Rectangle<float> toastR(badgePill.getRight() + 10.0f, pill.getY() + 3.0f, tw, 28.0f);
         ui::drawStudioPanel(g, toastR, 8.0f, MiMOLookAndFeel::familyMix, 0.22f,
                             MiMOLookAndFeel::familyMix.withAlpha(0.8f), 1.2f, 0.7f);
         g.setColour(MiMOLookAndFeel::fountainInk);
@@ -83,12 +114,20 @@ void ProjectBarHud::paint(juce::Graphics& g, MainComponent& comp)
         ui::drawFloatingTooltip(g, saveBtn, "Salva Progetto (Ctrl+S)", comp.getWidth());
     else if (comp.projectPillHovered)
         ui::drawFloatingTooltip(g, pill, "Menu Progetto Canzone (.mimosong)", comp.getWidth());
+    else if (badgeHov)
+        ui::drawFloatingTooltip(g, badgePill, "Spille & Capitoli Guidati (F1)", comp.getWidth());
 }
 
 bool ProjectBarHud::handleMouseDown(MainComponent& comp, const juce::Point<float>& pt)
 {
     if (comp.activeTab != ActiveTab::Studio)
         return false;
+
+    if (getBadgePillBounds(comp).contains(pt))
+    {
+        BadgeShowcaseOverlay::open(comp);
+        return true;
+    }
 
     const auto pill = getPillBounds(comp);
     if (!pill.contains(pt))
@@ -114,18 +153,20 @@ bool ProjectBarHud::handleMouseMove(MainComponent& comp, const juce::Point<float
     }
 
     const auto pill = getPillBounds(comp);
+    const auto badgePill = getBadgePillBounds(comp);
     const bool overPill = pill.contains(pt);
+    const bool overBadge = badgePill.contains(pt);
     const bool overSave = overPill && getSaveBtnBounds(comp).contains(pt);
 
     const bool changed = (overPill != comp.projectPillHovered) || (overSave != comp.projectSaveHovered);
     comp.projectPillHovered = overPill;
     comp.projectSaveHovered = overSave;
 
-    if (overPill)
+    if (overPill || overBadge)
         comp.setMouseCursor(juce::MouseCursor::PointingHandCursor);
-    if (changed)
+    if (changed || overBadge)
         comp.repaint();
-    return overPill;
+    return overPill || overBadge;
 }
 
 void ProjectBarHud::showProjectMenu(MainComponent& comp)

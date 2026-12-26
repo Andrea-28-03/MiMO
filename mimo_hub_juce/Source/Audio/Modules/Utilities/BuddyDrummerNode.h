@@ -96,7 +96,7 @@ public:
 
     void allNotesOffPanic() noexcept override
     {
-        midiQueue.clear();
+        midiQueue.flushAllActiveToNoteOff();
         for (int t = 0; t < kNumTracks; ++t)
             trackTriggerPending[static_cast<size_t>(t)].store(false, std::memory_order_release);
     }

@@ -488,9 +488,17 @@ bool CanvasGeometry::arePinsCompatible(const PinHit& pinA, const PinHit& pinB)
     const juce::String outId = normalizeId(outPin.pinId);
     const juce::String inId  = normalizeId(inPin.pinId);
 
-    // 1. Hardware -> Instrument link (Corallo Strumenti riservato inst:*)
+    // Regola ferrea: i pin MIDI (note/midi) non possono MAI collegarsi a prese Strumento (inst:*) e viceversa
+    const bool outIsMidi = (outId == "midi:out" || outId == "midi:in" || outId == "note:out" || outId == "note:in" ||
+                            outPin.shapeType == MiMOLookAndFeel::PinShapeType::MidiPentagon);
+    const bool inIsMidi  = (inId == "midi:out" || inId == "midi:in" || inId == "note:out" || inId == "note:in" ||
+                            inPin.shapeType == MiMOLookAndFeel::PinShapeType::MidiPentagon);
     const bool outIsInst = outId.startsWith("inst:");
     const bool inIsInst  = inId.startsWith("inst:");
+    if ((outIsMidi && inIsInst) || (inIsMidi && outIsInst))
+        return false;
+
+    // 1. Hardware -> Instrument link (Corallo Strumenti riservato inst:*)
     if (outIsInst || inIsInst)
         return outIsInst && inIsInst && outId != "inst:in" && inId == "inst:in";
 
@@ -528,9 +536,16 @@ bool CanvasGeometry::arePinsCompatible(const PinHit& pinA, const PinHit& pinB)
         return outIsVis && inIsVis;
     }
 
-    // 8. AUDIO STEREO (Cerchio): audio:* <-> audio:*
+    // 8. AUDIO STEREO (Cerchio): audio:* <-> audio:* (mai collegare uno Strumento grezzo direttamente a MiMO Core)
     if (outShape == MiMOLookAndFeel::PinShapeType::AudioCircle)
+    {
+        if (inPin.nodeId == "rockpi" &&
+            (outPin.nodeId.startsWithIgnoreCase("ins-") ||
+             outPin.nodeId.startsWithIgnoreCase("drum-voice-") ||
+             outPin.nodeId.startsWithIgnoreCase("inst-")))
+            return false;
         return outId.startsWith("audio:") && inId.startsWith("audio:");
+    }
 
     return false;
 }
@@ -1510,6 +1525,7 @@ std::vector<PinHit> CanvasGeometry::collectAllPins(const std::vector<CanvasNode>
             else
             {
                 const bool isFullDrumKit = (node.id.startsWithIgnoreCase("ins-drum") ||
+                                           node.id.startsWithIgnoreCase("ins-cat-12") ||
                                            (node.id.containsIgnoreCase("drum") && !node.id.startsWithIgnoreCase("drum-voice-")));
                 if (isFullDrumKit)
                 {
@@ -1873,8 +1889,9 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
     {
         node.type = NodeType::HardwareModule;
         node.portBadge = "KBD";
-        node.label = "Tastiera MIDI USB";
-        node.subtitle = "Interfaccia DIN / USB";
+        node.label = "Tastiera MIDI / PC";
+        node.subtitle = "Tastiera PC + USB MIDI";
+        node.pcKeyboardMode = true;
         node.pos = worldPos;
         node.targetPos = worldPos;
         node.size = { 324.0f, 188.0f };
@@ -2765,8 +2782,17 @@ CanvasNode CanvasGraphHelper::createInstrumentNodeFromCatalog(const CatalogItem&
         }
         else
         {
-            const int parsedTone = item.id.fromLastOccurrenceOf("-", false, false).getIntValue();
-            const int initialTone = juce::jlimit(1, mimo::dsp::ct200::kTotalTones, parsedTone > 0 ? parsedTone : 1);
+            static constexpr int kCatFallbackCtTone[15] = {
+                1, 1, 21, 41, 71, 105, 135, 155, 185, 243, 347, 203, 395, 371, 375
+            };
+            int initialTone = 1;
+            if (lockedCatId >= 1 && lockedCatId <= 14)
+                initialTone = kCatFallbackCtTone[lockedCatId];
+            else
+            {
+                const int parsedTone = item.id.fromLastOccurrenceOf("-", false, false).getIntValue();
+                initialTone = juce::jlimit(1, mimo::dsp::ct200::kTotalTones, parsedTone > 0 ? parsedTone : 1);
+            }
             const auto& entry = mimo::dsp::ct200::findTone(initialTone);
             const auto& cat = mimo::dsp::ct200::getCategoryInfo(entry.categoryId);
 

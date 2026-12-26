@@ -85,7 +85,7 @@ public:
 
     void allNotesOffPanic() noexcept override
     {
-        midiQueue.clear();
+        midiQueue.flushAllActiveToNoteOff();
         releaseAllSounding();
     }
 

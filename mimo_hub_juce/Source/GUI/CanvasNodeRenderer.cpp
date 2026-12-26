@@ -28,8 +28,10 @@ void CanvasRenderer::drawMuteLed(juce::Graphics& g, float cx, float cy, bool isB
     const juce::Rectangle<float> led(cx - 5.5f, cy - 5.5f, 11.0f, 11.0f);
     g.setColour(isBypassed ? juce::Colour(0xFF4A443F) : juce::Colour(0xFF1E3A24));
     g.fillEllipse(led);
-    g.setColour(isBypassed ? juce::Colour(0xFF888888) : juce::Colour(0xFF43A047));
-    g.drawEllipse(led, 1.2f);
+    g.setColour(MiMOLookAndFeel::isComicStyle
+                    ? MiMOLookAndFeel::comicInkColour()
+                    : (isBypassed ? juce::Colour(0xFF888888) : juce::Colour(0xFF43A047)));
+    g.drawEllipse(led, MiMOLookAndFeel::isComicStyle ? 1.9f : 1.2f);
 
     const juce::Colour glowCol = isBypassed ? juce::Colour(0xFF666666) : juce::Colour(0xFF69F0AE);
     g.setColour(glowCol);
@@ -194,20 +196,44 @@ void CanvasRenderer::paintRockPiNode(juce::Graphics& g, MainComponent& comp, con
             g.fillRoundedRectangle(box.expanded(8.0f), 18.0f);
         }
 
-        g.setColour(juce::Colours::black.withAlpha(comp.isDarkMode ? 0.45f : 0.22f));
-        g.fillRoundedRectangle(box.translated(0.0f, 6.0f).reduced(2.0f), 16.0f);
-
-        g.setColour(juce::Colour(0xFF1E1E1E));
-        g.fillRoundedRectangle(box.reduced(1.0f), 14.0f);
-
-        if (comp.isDarkMode)
+        if (MiMOLookAndFeel::isComicStyle)
         {
-            g.setColour(juce::Colours::white.withAlpha(0.15f));
-            g.drawRoundedRectangle(box.expanded(1.0f), 16.0f, 1.2f);
+            const juce::Colour inkCol = MiMOLookAndFeel::comicInkColour();
+            g.setColour(MiMOLookAndFeel::comicShadowColour().withAlpha(comp.isDarkMode ? 0.54f : 0.25f));
+            g.fillRoundedRectangle(box.translated(5.0f, 6.5f), 16.0f);
+
+            const auto backBox = box.translated(-3.5f, -4.0f);
+            g.setColour(MiMOLookAndFeel::familyInstrument.interpolatedWith(MiMOLookAndFeel::familyTempo, 0.35f));
+            g.fillRoundedRectangle(backBox, 16.0f);
+            g.setColour(inkCol);
+            g.drawRoundedRectangle(backBox, 16.0f, 2.2f);
+
+            g.setColour(juce::Colour(0xFF1E1E1E));
+            g.fillRoundedRectangle(box.reduced(1.0f), 15.0f);
+        }
+        else
+        {
+            g.setColour(juce::Colours::black.withAlpha(comp.isDarkMode ? 0.45f : 0.22f));
+            g.fillRoundedRectangle(box.translated(0.0f, 6.0f).reduced(2.0f), 16.0f);
+
+            g.setColour(juce::Colour(0xFF1E1E1E));
+            g.fillRoundedRectangle(box.reduced(1.0f), 14.0f);
+
+            if (comp.isDarkMode)
+            {
+                g.setColour(juce::Colours::white.withAlpha(0.15f));
+                g.drawRoundedRectangle(box.expanded(1.0f), 16.0f, 1.2f);
+            }
         }
 
         g.setOpacity(1.0f);
         g.drawImage(comp.mimoImage, box, juce::RectanglePlacement::stretchToFit);
+
+        if (MiMOLookAndFeel::isComicStyle)
+        {
+            g.setColour(MiMOLookAndFeel::comicInkColour());
+            g.drawRoundedRectangle(box.reduced(0.5f), 15.0f, 2.4f);
+        }
 
         static constexpr float keyXFractions[5] = { 0.1490f, 0.2958f, 0.4426f, 0.5895f, 0.7349f };
         for (int i = 0; i < 5; ++i)

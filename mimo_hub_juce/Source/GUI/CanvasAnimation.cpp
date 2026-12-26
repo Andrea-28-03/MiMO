@@ -1,5 +1,6 @@
 #include "CanvasAnimation.h"
 #include "BuddyBandUi.h"
+#include "CanvasLayoutSolver.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
 #include "QwertyKeyboardController.h"
@@ -44,18 +45,27 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
     if (comp.activeTab == MainComponent::ActiveTab::Timeline && !comp.audioEngine.getGlobalTransport().isRecording())
         return;
 
-    // 2 quick passes so chained CV nodes (e.g. Eye -> Buddy Math -> Synth Knob) propagate with zero lag
-    for (int pass = 0; pass < 2; ++pass)
+    bool anyModCable = false;
+    for (const auto& c : comp.cables)
+    {
+        if (c.isModulation)
+        {
+            anyModCable = true;
+            break;
+        }
+    }
+    if (!anyModCable)
+        return;
+
+    // 3 quick passes so chained CV nodes (e.g. Eye -> Buddy Math -> Buddy Invert -> Synth) propagate with zero lag
+    for (int pass = 0; pass < 3; ++pass)
     {
     for (const auto& c : comp.cables)
     {
         const bool isValidModTarget = c.targetPinId.startsWith("param:") ||
                                       c.targetPinId == "inst:tone" ||
-                                      c.targetPinId == "mod:in" ||
-                                      c.targetPinId == "mod:a" ||
-                                      c.targetPinId == "mod:b" ||
-                                      c.targetPinId == "mod:c" ||
-                                      c.targetPinId == "cv:pitch";
+                                      c.targetPinId.startsWith("mod:") ||
+                                      c.targetPinId.startsWith("cv:");
         if (!c.isModulation || !isValidModTarget)
             continue;
 
@@ -442,6 +452,46 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
                                 dp.setFromNormalized(nextNorm);
                                 comp.audioEngine.setModulation(dst.id, dp.key, nextNorm);
                                 comp.recordAutomationForNodeParam(dst.id, dp.key, nextNorm, srcHumanLabel);
+                                if (dst.id.startsWithIgnoreCase("buddy-steps") && dp.key == "steps")
+                                {
+                                    const int ns = juce::jlimit(1, 64, juce::roundToInt(dp.value));
+                                    comp.audioEngine.setNodeSteps(dst.id, ns);
+                                    for (const auto& sc : comp.cables)
+                                    {
+                                        if (sc.sourceNodeId == dst.id && sc.sourcePinId.startsWith("sync:step"))
+                                        {
+                                            comp.audioEngine.setNodeSteps(sc.targetNodeId, ns);
+                                            for (auto& tn : comp.nodes)
+                                            {
+                                                if (tn.id == sc.targetNodeId)
+                                                {
+                                                    for (auto& tp : tn.directParams) if (tp.key == "steps" || tp.key == "length") tp.value = static_cast<float>(ns);
+                                                    for (auto& tb : tn.innerBlocks) for (auto& tp : tb.params) if (tp.key == "steps" || tp.key == "length") tp.value = static_cast<float>(ns);
+                                                    if (ns <= 32) tn.drumPage = 0;
+                                                    CanvasGraphHelper::syncSequencerNodeWidthForSteps(tn, ns);
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                else if (dst.id.startsWithIgnoreCase("buddy-bpm") && dp.key == "bpm")
+                                {
+                                    comp.audioEngine.setNodeBpm(dst.id, dp.value);
+                                    for (const auto& sc : comp.cables)
+                                        if (sc.sourceNodeId == dst.id && sc.sourcePinId.startsWith("sync:bpm"))
+                                            comp.audioEngine.setNodeBpm(sc.targetNodeId, dp.value);
+                                }
+                                else if (dst.id.startsWithIgnoreCase("buddy-chord") && (dp.key == "root" || dp.key == "type"))
+                                {
+                                    int cr = 0, ct = 0;
+                                    for (const auto& cp : dst.directParams)
+                                    {
+                                        if (cp.key == "root") cr = juce::jlimit(0, 11, juce::roundToInt(cp.value));
+                                        else if (cp.key == "type") ct = juce::jlimit(0, 7, juce::roundToInt(cp.value));
+                                    }
+                                    comp.audioEngine.setNodeChord(dst.id, cr, ct);
+                                }
                                 if (CanvasGraphHelper::supportsCt200ToneSelector(dst))
                                 {
                                     auto& bank = mimo::dsp::MiMOSoundBank::instance();
@@ -532,7 +582,8 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
         }
     }
 
-    // 1. Animazione allargamento fluido dei nodi (Spring / LERP a 60 FPS)
+    // 1. Ridimensionamento dinamico e animazione allargamento fluido dei nodi (Spring / LERP a 60 FPS)
+    CanvasLayoutSolver::checkDynamicNodeResizes(comp);
     bool anyNodeAnimating = false;
     for (auto& n : comp.nodes)
     {
@@ -568,10 +619,14 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
         }
     }
 
-    // 3. Line-boil dei cavi d'inchiostro
+    // 3. Line-boil leggero dei cavi: calmi in pausa, animati dolcemente durante Play o impulsi audio
     if (comp.activeTab == MainComponent::ActiveTab::Studio && !comp.cables.empty())
     {
-        if (comp.frameCounter % 5 == 0)
+        const auto trBoil = comp.audioEngine.getGlobalTransport().getSnapshot();
+        const bool cableMotionActive = trBoil.playing || trBoil.recording
+                                    || comp.triggerPulseAlpha.load() > 0.04f
+                                    || comp.audioEngine.getMasterPeak() > 0.015f;
+        if (cableMotionActive && (comp.frameCounter % 10 == 0))
         {
             comp.boilTick = (comp.boilTick + 1) % 12;
             needsRepaint = true;
@@ -710,8 +765,9 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
         }
     }
 
-    // 5. Hardware & Parametri Synth
-    comp.updateHardwareDeviceStates();
+    // 5. Hardware & Parametri Synth (check hardware periodico a ~4 Hz; i drop/delete chiamano subito)
+    if (comp.frameCounter % 15 == 1)
+        comp.updateHardwareDeviceStates();
     comp.micThresholdAtomic.store(comp.getMicThreshold());
 
     for (const auto& n : comp.nodes)
@@ -855,7 +911,12 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
         auto pinchTrigs = comp.eyeServer->consumePinchTriggers();
         auto visionTrigs = comp.eyeServer->consumeVisionTriggers();
         if ((comp.eyeGesturePinchTrig && !pinchTrigs.empty()) || !visionTrigs.empty())
+        {
+            const int trigCount = (comp.eyeGesturePinchTrig ? static_cast<int>(pinchTrigs.size()) : 0)
+                                + static_cast<int>(visionTrigs.size());
+            comp.pendingOnboardingNoteEvents += trigCount;
             needsRepaint = true;
+        }
 
         if (((comp.latestEyeState.hasHand || comp.latestEyeState.hasSecondaryHand || comp.latestFaceState.detected || comp.latestBodyState.detected) && comp.isCameraInCanvas()) ||
             (comp.isCameraRecording && comp.isCameraInCanvas()) ||
@@ -895,16 +956,26 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
         needsRepaint = true;
     }
 
-    for (auto& n : comp.nodes)
-    {
-        const float pk = comp.audioEngine.getNodePeak(n.id);
-        const float prev = n.peakLevel;
-        n.peakLevel = std::max(pk, prev * 0.82f);
-        if (std::abs(n.peakLevel - prev) > 0.012f)
-            needsRepaint = true;
-    }
-
     const auto recSnap = comp.audioEngine.getGlobalTransport().getSnapshot();
+    const bool audioActiveOrTail = recSnap.playing || recSnap.recording
+                                || (comp.audioEngine.getMasterPeak() > 0.002f)
+                                || (comp.triggerPulseAlpha.load() > 0.02f);
+    bool anyResidualNodePeak = false;
+    for (const auto& n : comp.nodes)
+        if (n.peakLevel > 0.004f) { anyResidualNodePeak = true; break; }
+
+    if (audioActiveOrTail || anyResidualNodePeak)
+    {
+        for (auto& n : comp.nodes)
+        {
+            const float pk = audioActiveOrTail ? comp.audioEngine.getNodePeak(n.id) : 0.0f;
+            const float prev = n.peakLevel;
+            n.peakLevel = std::max(pk, prev * 0.82f);
+            if (n.peakLevel < 0.003f) n.peakLevel = 0.0f;
+            if (std::abs(n.peakLevel - prev) > 0.012f)
+                needsRepaint = true;
+        }
+    }
     bool timelineDrivingHand = false;
     if (recSnap.playing && (comp.activeTab == MainComponent::ActiveTab::Timeline || comp.timeline.ghostHandsEnabled))
     {
@@ -1064,7 +1135,8 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
         needsRepaint = true;
     }
 
-    if (!needsRepaint && comp.activeTab == MainComponent::ActiveTab::Studio)
+    if (!needsRepaint && comp.activeTab == MainComponent::ActiveTab::Studio &&
+        (tSnap.playing || tSnap.recording || comp.audioEngine.getMasterPeak() > 0.005f))
     {
         for (const auto& n : comp.nodes)
         {
@@ -1080,7 +1152,7 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
         }
     }
 
-    if (!comp.timeline.sections.empty())
+    if (!comp.timeline.sections.empty() && (tSnap.playing || (comp.frameCounter % 30 == 0)))
     {
         const double beatPos = comp.audioEngine.getGlobalTransport().getContinuousBeatPos();
         const double bpb = static_cast<double>(std::max(1, tSnap.timeSigNum));
@@ -1108,13 +1180,22 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
         else if (curSec->name.containsIgnoreCase("break")) secType = 6;
         else if (curSec->name.containsIgnoreCase("outro")) secType = 7;
 
-        for (const auto& gn : comp.audioEngine.getGraphNodesSnapshot())
+        static int sLastBarInSec = -1, sLastSecType = -1, sLastChordRoot = -1, sLastChordType = -1;
+        if (barInSec != sLastBarInSec || secType != sLastSecType ||
+            curSec->chordRoot != sLastChordRoot || curSec->chordType != sLastChordType)
         {
-            if (auto* sd = dynamic_cast<dsp::BuddyStyleDirectorNode*>(gn->processor.get()))
+            sLastBarInSec = barInSec;
+            sLastSecType = secType;
+            sLastChordRoot = curSec->chordRoot;
+            sLastChordType = curSec->chordType;
+            for (const auto& gn : comp.audioEngine.getGraphNodesSnapshot())
             {
-                sd->setSongMapState(barInSec, secBars, secType,
-                                    curSec->chordRoot, curSec->chordType,
-                                    nextSec->chordRoot, nextSec->chordType);
+                if (auto* sd = dynamic_cast<dsp::BuddyStyleDirectorNode*>(gn->processor.get()))
+                {
+                    sd->setSongMapState(barInSec, secBars, secType,
+                                        curSec->chordRoot, curSec->chordType,
+                                        nextSec->chordRoot, nextSec->chordType);
+                }
             }
         }
     }

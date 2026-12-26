@@ -17,6 +17,7 @@ public:
     // Tavolozza Ufficiale "Sketchbook & Crayon Naif" (Theme Engine Fase A)
     // =========================================================================
     static bool isDarkMode;
+    static bool isComicStyle;
     static void setDarkMode(bool dark);
     static void applyActiveTheme();
 
@@ -63,6 +64,18 @@ public:
 
     static juce::Path createSketchEllipse(juce::Point<float> centre, float rx, float ry,
                                           int seed, float amp = 1.0f);
+
+    static juce::Path createComicCardPath(juce::Rectangle<float> bounds, float radius = 15.0f, float bow = 3.4f);
+
+    static const juce::Image& getPaperGrainTile(bool darkMode);
+    static void fillPaperGrain(juce::Graphics& g, const juce::Path& path, float alpha = 0.16f);
+    static void fillPaperGrainRect(juce::Graphics& g, juce::Rectangle<float> r, float cornerRadius, float alpha = 0.15f);
+    static void clearRenderCaches();
+    static void drawCachedComicPanel(juce::Graphics& g, juce::Rectangle<float> bounds, float radius,
+                                     juce::Colour tint, float tintAlpha, juce::Colour borderOverride,
+                                     float borderWidth, float elevation);
+    static juce::Colour comicInkColour() noexcept { return isDarkMode ? juce::Colour(0xFF0C0F16) : juce::Colour(0xFF191716); }
+    static juce::Colour comicShadowColour() noexcept { return isDarkMode ? juce::Colour(0xFF080B11) : juce::Colour(0xFF211C16); }
 
     static juce::Path createScribbleFill(juce::Rectangle<float> bounds, int seed, float gap = 8.0f);
 

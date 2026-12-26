@@ -10,15 +10,29 @@ import ctypes
 import types
 import threading
 from concurrent.futures import ThreadPoolExecutor
-import cv2
-import numpy as np
-import mediapipe as mp
-from mediapipe.tasks import python
-from mediapipe.tasks.python import vision
-
 LOG_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "MiMOHub")
 os.makedirs(LOG_DIR, exist_ok=True)
 LOG_FILE = os.path.join(LOG_DIR, "worker.log")
+
+
+def _early_log(msg):
+    try:
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(f"[{time.strftime('%H:%M:%S')}] {msg}\n")
+    except Exception:
+        pass
+
+
+try:
+    import cv2
+    import numpy as np
+    import mediapipe as mp
+    from mediapipe.tasks import python
+    from mediapipe.tasks.python import vision
+except Exception:
+    import traceback
+    _early_log("FATAL IMPORT ERROR:\n" + traceback.format_exc())
+    raise
 
 SHM_MAGIC = 0x4D494D32  # "MIM2"
 SHM_HEADER_FMT = "<8I"

@@ -35,13 +35,61 @@ struct BuddyDelayedMidiQueue
             s.used = false;
         readyHead = 0;
         readyTail = 0;
+        sentActiveNotesLow = 0u;
+        sentActiveNotesHigh = 0u;
+    }
+
+    void cancelDelayedNoteOff(int midiNote) noexcept
+    {
+        const int clamped = juce::jlimit(0, 127, midiNote);
+        for (auto& s : slots)
+        {
+            if (s.used && !s.isNoteOn && s.midiNote == clamped)
+                s.used = false;
+        }
+    }
+
+    bool hasSentActiveNotes() const noexcept
+    {
+        return (sentActiveNotesLow | sentActiveNotesHigh) != 0u;
+    }
+
+    void flushAllActiveToNoteOff() noexcept
+    {
+        for (auto& s : slots)
+            s.used = false;
+        readyHead = 0;
+        readyTail = 0;
+
+        if (sentActiveNotesLow != 0u)
+        {
+            for (int n = 0; n < 64; ++n)
+            {
+                if ((sentActiveNotesLow & (uint64_t(1) << static_cast<uint32_t>(n))) != 0u)
+                    pushReady(n, 0.0f, false);
+            }
+        }
+        if (sentActiveNotesHigh != 0u)
+        {
+            for (int n = 64; n < 128; ++n)
+            {
+                if ((sentActiveNotesHigh & (uint64_t(1) << static_cast<uint32_t>(n - 64))) != 0u)
+                    pushReady(n, 0.0f, false);
+            }
+        }
+        sentActiveNotesLow = 0u;
+        sentActiveNotesHigh = 0u;
     }
 
     void schedule(int delaySamples, int midiNote, float velocity, bool isNoteOn) noexcept
     {
+        const int clamped = juce::jlimit(0, 127, midiNote);
+        if (isNoteOn)
+            cancelDelayedNoteOff(clamped);
+
         if (delaySamples <= 0)
         {
-            pushReady(midiNote, velocity, isNoteOn);
+            pushReady(clamped, velocity, isNoteOn);
             return;
         }
         for (auto& s : slots)
@@ -50,7 +98,7 @@ struct BuddyDelayedMidiQueue
             {
                 s.used = true;
                 s.delaySamples = delaySamples;
-                s.midiNote = juce::jlimit(0, 127, midiNote);
+                s.midiNote = clamped;
                 s.velocity = juce::jlimit(0.0f, 1.0f, velocity);
                 s.isNoteOn = isNoteOn;
                 return;
@@ -81,6 +129,19 @@ struct BuddyDelayedMidiQueue
         outVel = ev.velocity;
         outIsNoteOn = ev.isNoteOn;
         readyTail = (readyTail + 1) % kQueueCap;
+
+        if (outNote >= 0 && outNote < 64)
+        {
+            const uint64_t bit = uint64_t(1) << static_cast<uint32_t>(outNote);
+            if (outIsNoteOn) sentActiveNotesLow |= bit;
+            else             sentActiveNotesLow &= ~bit;
+        }
+        else if (outNote >= 64 && outNote < 128)
+        {
+            const uint64_t bit = uint64_t(1) << static_cast<uint32_t>(outNote - 64);
+            if (outIsNoteOn) sentActiveNotesHigh |= bit;
+            else             sentActiveNotesHigh &= ~bit;
+        }
         return true;
     }
 
@@ -98,6 +159,8 @@ private:
     std::array<Slot, kQueueCap> readyRing {};
     int readyHead = 0;
     int readyTail = 0;
+    uint64_t sentActiveNotesLow = 0u;
+    uint64_t sentActiveNotesHigh = 0u;
 };
 
 struct BuddyStepClock
@@ -220,7 +283,9 @@ public:
 
     void setTransportPlaying(bool isPlaying) noexcept override
     {
-        transportRunning.store(isPlaying, std::memory_order_release);
+        const bool wasRunning = transportRunning.exchange(isPlaying, std::memory_order_acq_rel);
+        if (wasRunning && !isPlaying)
+            flushActiveNotesSafe();
     }
 
     void rewindTransport() noexcept override
@@ -228,8 +293,18 @@ public:
         clock.currentStep = 0;
         clock.stepFloatAcc = 0.0;
         activeStepAtomic.store(0, std::memory_order_release);
-        midiQueue.clear();
+        flushActiveNotesSafe();
     }
+
+    void flushActiveNotesSafe() noexcept
+    {
+        if (midiQueue.hasSentActiveNotes())
+            midiQueue.flushAllActiveToNoteOff();
+        else
+            midiQueue.clear();
+    }
+
+    bool hasSentActiveNotes() const noexcept { return midiQueue.hasSentActiveNotes(); }
 
     void syncToTransportBeat(double beatPos, float newBpm) noexcept override
     {

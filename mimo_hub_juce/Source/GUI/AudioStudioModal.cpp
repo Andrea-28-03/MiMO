@@ -3,6 +3,10 @@
 #include "MiMOLookAndFeel.h"
 #include "StudioUiPrimitives.h"
 #include "ThemeManager.h"
+#include "QwertyKeyboardController.h"
+#include "ManifestoPosterView.h"
+#include "BadgeShowcaseOverlay.h"
+#include "OnboardingController.h"
 #include "../Devices/HardwareManager.h"
 #include "../Devices/HardwareWorkers.h"
 #include "../Audio/Modules/Plugins/PluginHostManager.h"
@@ -423,10 +427,16 @@ void AudioStudioModal::paint(juce::Graphics& g, MainComponent& comp)
         drawSectionHeader(g, x, y, w, "TEMA & VOLUME MASTER");
         y += 20.0f;
 
-        const juce::Rectangle<float> themeBtn(x, y, w, 54.0f);
-        drawCardRow(g, themeBtn, "TEMA INTERFACCIA [N]",
-                    MiMOLookAndFeel::isDarkMode ? "Tema Scuro Studio (Clic = Passa a Chiaro)" : "Tema Chiaro Carta (Clic = Passa a Scuro)",
+        const juce::Rectangle<float> themeBtn(x, y, halfW, 54.0f);
+        drawCardRow(g, themeBtn, "LUMINOSITA' [N]",
+                    MiMOLookAndFeel::isDarkMode ? "Scuro (Clic = Chiaro)" : "Chiaro (Clic = Scuro)",
                     MiMOLookAndFeel::familyTempo, themeBtn.contains(mouse));
+
+        const juce::Rectangle<float> styleBtn(themeBtn.getRight() + 8.0f, y, halfW, 54.0f);
+        drawCardRow(g, styleBtn, "STILE TEMA (REVERSIBILE)",
+                    MiMOLookAndFeel::isComicStyle ? "Fumetto MiMO (Clic = Classico)" : "Studio Classico (Clic = Fumetto)",
+                    MiMOLookAndFeel::isComicStyle ? MiMOLookAndFeel::familyInstrument : MiMOLookAndFeel::familyInput,
+                    styleBtn.contains(mouse));
         y += 64.0f;
 
         // Slider continuo Volume Master + preset rapidi
@@ -490,8 +500,8 @@ void AudioStudioModal::paint(juce::Graphics& g, MainComponent& comp)
 
         const juce::Rectangle<float> qwertyBtn(x, y, halfW, 54.0f);
         const juce::Rectangle<float> audBtn(qwertyBtn.getRight() + 8.0f, y, halfW, 54.0f);
-        drawCardRow(g, qwertyBtn, "TASTIERA MUSICALE QWERTY (Ctrl+K)",
-                    comp.qwertyKeyboardEnabled ? ("ATTIVA (Ottava C" + juce::String(comp.qwertyOctave) + ")") : "DISATTIVA",
+        drawCardRow(g, qwertyBtn, "TASTIERA PC (QWERTY) NEI MODULI MIDI",
+                    comp.qwertyKeyboardEnabled ? ("ATTIVA (Ottava C" + juce::String(comp.qwertyOctave) + ")") : "SOLO SE COLLEGATA AL MIXER",
                     comp.qwertyKeyboardEnabled ? MiMOLookAndFeel::familyInstrument : MiMOLookAndFeel::inkMuted, qwertyBtn.contains(mouse));
         drawCardRow(g, audBtn, "PRE-ASCOLTO RAPIDO SIDEBAR",
                     comp.sidebarAuditionEnabled ? "ATTIVO (Clic su Preset/Sample)" : "DISATTIVO",
@@ -501,10 +511,15 @@ void AudioStudioModal::paint(juce::Graphics& g, MainComponent& comp)
         drawSectionHeader(g, x, y, w, "PRESTAZIONI GRAFICHE");
         y += 20.0f;
 
-        const char* fpsLabels[2] = { "30 Hz (Risparmio CPU)", "60 Hz (Fluido Standard)" };
-        const juce::Rectangle<float> fpsBox(x, y, w, 58.0f);
-        drawSegmentedRow(g, fpsBox, "FREQUENZA AGGIORNAMENTO INTERFACCIA (FPS)", fpsLabels, 2,
+        const char* fpsLabels[2] = { "30 Hz (Risparmio)", "60 Hz (Fluido)" };
+        const juce::Rectangle<float> fpsBox(x, y, halfW, 58.0f);
+        drawSegmentedRow(g, fpsBox, "FREQUENZA UI (FPS)", fpsLabels, 2,
                          (comp.uiTargetFps <= 35) ? 0 : 1, MiMOLookAndFeel::familyTempo, mouse);
+
+        const char* gpuLabels[2] = { "CPU Software", "GPU OpenGL" };
+        const juce::Rectangle<float> gpuBox(fpsBox.getRight() + 8.0f, y, halfW, 58.0f);
+        drawSegmentedRow(g, gpuBox, "RENDERING GRAFICO", gpuLabels, 2,
+                         comp.openGlEnabled ? 1 : 0, MiMOLookAndFeel::familyInput, mouse);
     }
     else
     {
@@ -517,7 +532,22 @@ void AudioStudioModal::paint(juce::Graphics& g, MainComponent& comp)
                     MiMOLookAndFeel::familyInput, scBtn.contains(mouse));
         drawCardRow(g, legBtn, "LEGENDA COLORI & PIN [L]", "Apri Legenda 6 Famiglie (torna qui alla chiusura)",
                     MiMOLookAndFeel::familyEffect, legBtn.contains(mouse));
-        y += 74.0f;
+        y += 70.0f;
+
+        const juce::Rectangle<float> manifestoBtn(x, y, halfW, 56.0f);
+        const juce::Rectangle<float> badgesBtn(manifestoBtn.getRight() + 8.0f, y, halfW, 56.0f);
+        drawCardRow(g, manifestoBtn, "MANIFESTO MIMO (4 POSTER)", "Sfoglia i 4 poster animati della filosofia MiMO",
+                    MiMOLookAndFeel::crayonOchre, manifestoBtn.contains(mouse));
+        drawCardRow(g, badgesBtn, "PERCORSO & SPILLE 3D [F1]",
+                    "Bacheca spille (" + juce::String(comp.badgeStore.getUnlockedCount()) + "/6) e 4 capitoli guidati",
+                    MiMOLookAndFeel::familyInstrument, badgesBtn.contains(mouse));
+        y += 64.0f;
+
+        const char* viewLabels[3] = { "Essenziale", "Adattivo Auto", "Completo Pro" };
+        const juce::Rectangle<float> adaptiveBox(x, y, w, 54.0f);
+        drawSegmentedRow(g, adaptiveBox, "VISTA LIBRERIA ADATTIVA (FOCUS LENS)", viewLabels, 3,
+                         static_cast<int>(comp.badgeStore.getAdaptiveViewLevel()), MiMOLookAndFeel::familyMix, mouse);
+        y += 62.0f;
 
         drawSectionHeader(g, x, y, w, "MANUTENZIONE & DATI");
         y += 20.0f;
@@ -914,8 +944,16 @@ bool AudioStudioModal::handleMouseDown(MainComponent& comp, const juce::Point<fl
     else if (curTab == 3)
     {
         y += 20.0f;
-        const juce::Rectangle<float> themeBtn(x, y, w, 54.0f);
+        const juce::Rectangle<float> themeBtn(x, y, halfW, 54.0f);
         if (themeBtn.contains(pt)) { comp.toggleDarkMode(); comp.saveSettings(); comp.repaint(); return true; }
+
+        const juce::Rectangle<float> styleBtn(themeBtn.getRight() + 8.0f, y, halfW, 54.0f);
+        if (styleBtn.contains(pt))
+        {
+            const juce::String nextTheme = MiMOLookAndFeel::isComicStyle ? "default_sketchbook" : "mimo_comic_sketch";
+            comp.setVisualThemeId(nextTheme, true);
+            return true;
+        }
 
         y += 64.0f;
         const auto track = getVolumeSliderTrackBounds(L, y);
@@ -950,11 +988,22 @@ bool AudioStudioModal::handleMouseDown(MainComponent& comp, const juce::Point<fl
         y += 62.0f;
         const juce::Rectangle<float> qwertyBtn(x, y, halfW, 54.0f);
         const juce::Rectangle<float> audBtn(qwertyBtn.getRight() + 8.0f, y, halfW, 54.0f);
-        if (qwertyBtn.contains(pt)) { comp.qwertyKeyboardEnabled = !comp.qwertyKeyboardEnabled; comp.saveSettings(); comp.repaint(); return true; }
+        if (qwertyBtn.contains(pt))
+        {
+            comp.qwertyKeyboardEnabled = !comp.qwertyKeyboardEnabled;
+            for (auto& n : comp.nodes)
+                if (n.id.startsWith("hw-midi-keyboard"))
+                    n.pcKeyboardMode = comp.qwertyKeyboardEnabled;
+            if (!comp.qwertyKeyboardEnabled)
+                QwertyKeyboardController::releaseAllActiveNotes(comp);
+            comp.saveSettings();
+            comp.repaint();
+            return true;
+        }
         if (audBtn.contains(pt))    { comp.sidebarAuditionEnabled = !comp.sidebarAuditionEnabled; comp.saveSettings(); comp.repaint(); return true; }
 
         y += 64.0f + 20.0f;
-        const juce::Rectangle<float> fpsBox(x, y, w, 58.0f);
+        const juce::Rectangle<float> fpsBox(x, y, halfW, 58.0f);
         if (fpsBox.contains(pt))
         {
             const float gap = 6.0f;
@@ -963,6 +1012,16 @@ bool AudioStudioModal::handleMouseDown(MainComponent& comp, const juce::Point<fl
             const juce::Rectangle<float> b60(b30.getRight() + gap, fpsBox.getY() + 24.0f, btnW, fpsBox.getHeight() - 32.0f);
             if (b30.contains(pt)) { comp.setUiTargetFps(30); return true; }
             if (b60.contains(pt)) { comp.setUiTargetFps(60); return true; }
+        }
+        const juce::Rectangle<float> gpuBox(fpsBox.getRight() + 8.0f, y, halfW, 58.0f);
+        if (gpuBox.contains(pt))
+        {
+            const float gap = 6.0f;
+            const float btnW = (gpuBox.getWidth() - 20.0f - gap) * 0.5f;
+            const juce::Rectangle<float> bCpu(gpuBox.getX() + 10.0f, gpuBox.getY() + 24.0f, btnW, gpuBox.getHeight() - 32.0f);
+            const juce::Rectangle<float> bGl(bCpu.getRight() + gap, gpuBox.getY() + 24.0f, btnW, gpuBox.getHeight() - 32.0f);
+            if (bCpu.contains(pt)) { comp.setOpenGlEnabled(false, true); return true; }
+            if (bGl.contains(pt))  { comp.setOpenGlEnabled(true, true);  return true; }
         }
     }
     else
@@ -987,7 +1046,43 @@ bool AudioStudioModal::handleMouseDown(MainComponent& comp, const juce::Point<fl
             return true;
         }
 
-        y += 74.0f + 20.0f;
+        y += 70.0f;
+        const juce::Rectangle<float> manifestoBtn(x, y, halfW, 56.0f);
+        const juce::Rectangle<float> badgesBtn(manifestoBtn.getRight() + 8.0f, y, halfW, 56.0f);
+        if (manifestoBtn.contains(pt))
+        {
+            comp.audioStudioModalOpen = false;
+            ManifestoPosterView::open(comp, false, 0);
+            return true;
+        }
+        if (badgesBtn.contains(pt))
+        {
+            comp.audioStudioModalOpen = false;
+            BadgeShowcaseOverlay::open(comp);
+            return true;
+        }
+
+        y += 64.0f;
+        const juce::Rectangle<float> adaptiveBox(x, y, w, 54.0f);
+        if (adaptiveBox.contains(pt))
+        {
+            const float gap = 6.0f;
+            const float btnW = (adaptiveBox.getWidth() - 20.0f - gap * 2.0f) / 3.0f;
+            for (int i = 0; i < 3; ++i)
+            {
+                const juce::Rectangle<float> br(adaptiveBox.getX() + 10.0f + static_cast<float>(i) * (btnW + gap),
+                                                adaptiveBox.getY() + 24.0f, btnW, adaptiveBox.getHeight() - 32.0f);
+                if (br.contains(pt))
+                {
+                    comp.badgeStore.setAdaptiveViewLevel(static_cast<mimo::data::AdaptiveViewLevel>(i));
+                    comp.badgeStore.save();
+                    comp.repaint();
+                    return true;
+                }
+            }
+        }
+
+        y += 62.0f + 20.0f;
         const juce::Rectangle<float> openDirBtn(x, y, halfW, 62.0f);
         const juce::Rectangle<float> resetBtn(openDirBtn.getRight() + 8.0f, y, halfW, 62.0f);
         if (openDirBtn.contains(pt))

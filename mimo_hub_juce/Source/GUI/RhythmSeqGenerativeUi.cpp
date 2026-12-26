@@ -53,7 +53,8 @@ bool RhythmSeqModuleUi::paintGenerativeIfHandled(juce::Graphics& g,
         auto* gr = findProc<dsp::GridsDrummerNode>(comp, node.id);
         const float mx = findGenParam(node, "map_x", 35.0f) / 100.0f;
         const float my = findGenParam(node, "map_y", 40.0f) / 100.0f;
-        drawRhythmCardHeader(g, node, box, seed, genCol, "Grids Topographic", true, true);
+        const int gSteps = gr != nullptr ? gr->getSteps() : 16;
+        drawRhythmCardHeader(g, node, box, seed, genCol, "Grids (" + juce::String(gSteps) + " st)", true, true);
         if (isNodeSelected) { g.setColour(glow.withAlpha(0.55f)); g.drawRoundedRectangle(box.expanded(1.5f), 10.0f, 2.0f); }
 
         const juce::Rectangle<float> padBox(box.getX() + 14.0f, box.getY() + 38.0f, box.getWidth() - 96.0f, 114.0f);
@@ -114,14 +115,14 @@ bool RhythmSeqModuleUi::paintGenerativeIfHandled(juce::Graphics& g,
         auto* mb = findProc<dsp::MarblesMelodyNode>(comp, node.id);
         const float dejavu = findGenParam(node, "dejavu", 85.0f);
         const int curMidi = mb != nullptr ? mb->getCurrentMidiNote() : 60;
-        drawRhythmCardHeader(g, node, box, seed, genCol, "Marbles • MIDI " + juce::String(curMidi), true, true);
+        const int len = juce::jlimit(1, 64, mb != nullptr ? mb->getSteps() : juce::roundToInt(findGenParam(node, "length", 8.0f)));
+        drawRhythmCardHeader(g, node, box, seed, genCol, "Marbles (" + juce::String(len) + " st) | MIDI " + juce::String(curMidi), true, true);
         if (isNodeSelected) { g.setColour(glow.withAlpha(0.55f)); g.drawRoundedRectangle(box.expanded(1.5f), 10.0f, 2.0f); }
 
         const juce::Rectangle<float> tapeBox(box.getX() + 14.0f, box.getY() + 38.0f, box.getWidth() - 28.0f, 84.0f);
         g.setColour(juce::Colour(0xFF0E1118));
         g.fillRoundedRectangle(tapeBox, 6.0f);
 
-        const int len = juce::jlimit(1, 16, juce::roundToInt(findGenParam(node, "length", 8.0f)));
         const int curStep = mb != nullptr ? (mb->getCurrentStep() % len) : 0;
         const float pitchNorm = mb != nullptr ? mb->getPitchCV() : 0.5f;
         const float cw = (tapeBox.getWidth() - 12.0f) / static_cast<float>(len);
@@ -156,10 +157,10 @@ bool RhythmSeqModuleUi::paintGenerativeIfHandled(juce::Graphics& g,
     {
         auto* st = findProc<dsp::StochasSequencerNode>(comp, node.id);
         const float prob = findGenParam(node, "prob", 85.0f);
-        const int steps = juce::jlimit(1, 16, juce::roundToInt(findGenParam(node, "steps", 16.0f)));
+        const int steps = juce::jlimit(1, 16, st != nullptr ? st->getSteps() : juce::roundToInt(findGenParam(node, "steps", 16.0f)));
         const int curStep = st != nullptr ? (st->getCurrentStep() % steps) : 0;
 
-        drawRhythmCardHeader(g, node, box, seed, genCol, "Stochas Poly • P " + juce::String(juce::roundToInt(prob)) + "%", true, true);
+        drawRhythmCardHeader(g, node, box, seed, genCol, "Stochas (" + juce::String(steps) + " st) | P " + juce::String(juce::roundToInt(prob)) + "%", true, true);
         if (isNodeSelected) { g.setColour(glow.withAlpha(0.55f)); g.drawRoundedRectangle(box.expanded(1.5f), 10.0f, 2.0f); }
 
         const juce::Rectangle<float> matBox(box.getX() + 14.0f, box.getY() + 38.0f, box.getWidth() - 28.0f, 114.0f);

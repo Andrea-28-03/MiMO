@@ -37,7 +37,7 @@ public:
 class SoundFontInstrumentProcessor final : public NodeAudioProcessor
 {
 public:
-    static constexpr int kMaxPolyphony = 8;
+    static constexpr int kMaxPolyphony = 16;
     static constexpr int kMaxCategories = MiMOSoundBank::kMaxCategories;
     static constexpr int kMaxFlatPresets = 512;
 
@@ -49,6 +49,7 @@ public:
 
     void trigger(int subVoice, float velocity) noexcept override;
     void noteOff() noexcept override;
+    void allNotesOffPanic() noexcept override;
     void triggerMidiNote(int midiNote, float velocity) noexcept override;
     void releaseMidiNote(int midiNote) noexcept override;
     void setTargetMidiNote(int midiNote) noexcept override;
@@ -104,6 +105,7 @@ private:
     void switchCategoryHandleLocked(int prevCatId, int newCatId, int newLocalIdx) noexcept;
     void noteOnVoiceInternal(int midiNote, float velocity, float autoGateSec) noexcept;
     void applyTonePresetLocked(bool applyDefaultEnvelope) noexcept;
+    bool isActivePresetDrumKit() const noexcept;
     void tryAutoLoadSoundBanks();
     static uint32_t nextRand(uint32_t& state) noexcept;
 
@@ -125,7 +127,7 @@ private:
     int fastCategoryCount = 0;
     bool useCuratedMiMOBank = false;
 
-    float masterGain = 1.0f;
+    float masterGain = 0.85f;
     float macroCutoffHz = 10500.0f;
     float macroResonance = 1.0f;
     float macroDecaySec = 1.65f;
@@ -133,6 +135,12 @@ private:
     float timbreMorph = 0.25f;
     float customPitchNorm = 0.5f;
     bool hasCustomPitch = false;
+    std::atomic<bool> userTouchedCutoff { false };
+    std::atomic<uint64_t> pendingNoteOffLow { 0 };
+    std::atomic<uint64_t> pendingNoteOffHigh { 0 };
+    std::atomic<bool> pendingPanicAll { false };
+    uint64_t blockCounter = 0;
+    std::array<uint64_t, 128> lastNoteOnBlock {};
     std::atomic<int> currentPitchWheel14Bit { 8192 };
     int appliedPitchWheel14Bit = 8192;
 

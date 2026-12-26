@@ -1,6 +1,7 @@
 #include "TransportBarComponent.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
+#include "StudioUiPrimitives.h"
 #include <algorithm>
 #include <cmath>
 
@@ -107,6 +108,11 @@ struct TransportZoneLayout
 
 void drawClusterWell(juce::Graphics& g, const juce::Rectangle<float>& r)
 {
+    if (MiMOLookAndFeel::isComicStyle)
+    {
+        ui::drawRecessedRail(g, r, 9.5f);
+        return;
+    }
     const bool dark = MiMOLookAndFeel::isDarkMode;
     g.setColour(MiMOLookAndFeel::paperBg.withAlpha(dark ? 0.45f : 0.48f));
     g.fillRoundedRectangle(r, 9.0f);
@@ -119,6 +125,31 @@ void drawControlPill(juce::Graphics& g, const juce::Rectangle<float>& r,
                      const juce::String& text = {}, float fontSize = 10.5f)
 {
     const bool dark = MiMOLookAndFeel::isDarkMode;
+    if (MiMOLookAndFeel::isComicStyle)
+    {
+        const juce::Colour inkCol = MiMOLookAndFeel::comicInkColour();
+        g.setColour(MiMOLookAndFeel::comicShadowColour().withAlpha(0.32f));
+        g.fillRoundedRectangle(r.translated(1.5f, 2.0f), 8.0f);
+
+        const juce::Colour fillCol = active
+            ? accent.withAlpha(0.92f)
+            : (hovered ? MiMOLookAndFeel::paperCard.interpolatedWith(accent, 0.25f)
+                       : MiMOLookAndFeel::paperCard);
+        g.setColour(fillCol);
+        g.fillRoundedRectangle(r, 8.0f);
+        g.setColour(inkCol);
+        g.drawRoundedRectangle(r, 8.0f, active ? 2.0f : 1.75f);
+
+        if (text.isNotEmpty())
+        {
+            g.setColour(active ? ui::contrastTextOn(accent)
+                               : MiMOLookAndFeel::inkMuted.interpolatedWith(MiMOLookAndFeel::fountainInk, hovered ? 0.90f : 0.72f));
+            g.setFont(juce::Font(fontSize, juce::Font::bold));
+            g.drawText(text, r.toNearestInt(), juce::Justification::centred, false);
+        }
+        return;
+    }
+
     if (active)
     {
         g.setColour(accent.withAlpha(dark ? 0.28f : 0.38f));
@@ -282,10 +313,11 @@ void TransportBarComponent::paintInRect(juce::Graphics& g, MainComponent& comp, 
 
     // 2. Display OLED Posizione + LED Beat + Mini-VU Master Live
     {
-        g.setColour(juce::Colour(0xFF11141B));
+        g.setColour(MiMOLookAndFeel::isComicStyle ? juce::Colour(0xFF151B26) : juce::Colour(0xFF11141B));
         g.fillRoundedRectangle(lay.lcdPos, 7.5f);
-        g.setColour(MiMOLookAndFeel::borderSubtle.withAlpha(0.9f));
-        g.drawRoundedRectangle(lay.lcdPos, 7.5f, 1.1f);
+        g.setColour(MiMOLookAndFeel::isComicStyle ? MiMOLookAndFeel::comicInkColour()
+                                                  : MiMOLookAndFeel::borderSubtle.withAlpha(0.9f));
+        g.drawRoundedRectangle(lay.lcdPos, 7.5f, MiMOLookAndFeel::isComicStyle ? 2.0f : 1.1f);
 
         const juce::String barStr = juce::String(snap.currentBar).paddedLeft('0', 2);
         const juce::String beatStr = juce::String(snap.currentBeat);
@@ -334,11 +366,13 @@ void TransportBarComponent::paintInRect(juce::Graphics& g, MainComponent& comp, 
     drawClusterWell(g, lay.bpmCluster);
     drawControlPill(g, lay.btnBpmMinus, MiMOLookAndFeel::crayonOchre, false, hk == "bpm-", "-", 12.0f);
     {
-        g.setColour(juce::Colour(0xFF17130D));
+        g.setColour(MiMOLookAndFeel::isComicStyle ? juce::Colour(0xFF151B26) : juce::Colour(0xFF17130D));
         g.fillRoundedRectangle(lay.lcdBpm, 6.0f);
         g.setColour(comp.transportBpmEditing ? MiMOLookAndFeel::focusRing
-                                             : (hk == "bpm" ? MiMOLookAndFeel::crayonOchre : MiMOLookAndFeel::crayonOchre.withAlpha(0.45f)));
-        g.drawRoundedRectangle(lay.lcdBpm, 6.0f, comp.transportBpmEditing ? 1.6f : 1.0f);
+                                             : (MiMOLookAndFeel::isComicStyle
+                                                    ? MiMOLookAndFeel::comicInkColour()
+                                                    : (hk == "bpm" ? MiMOLookAndFeel::crayonOchre : MiMOLookAndFeel::crayonOchre.withAlpha(0.45f))));
+        g.drawRoundedRectangle(lay.lcdBpm, 6.0f, comp.transportBpmEditing ? 1.8f : (MiMOLookAndFeel::isComicStyle ? 1.9f : 1.0f));
 
         const bool blink = comp.transportBpmEditing && ((juce::Time::getMillisecondCounter() / 420) % 2 == 0);
         const juce::String bpmTxt = comp.transportBpmEditing
@@ -393,10 +427,16 @@ void TransportBarComponent::paintInRect(juce::Graphics& g, MainComponent& comp, 
         const float hoverBoost = (hk == "panic") ? 0.14f : 0.0f;
         const juce::Colour panicBg = MiMOLookAndFeel::alarmRed
             .interpolatedWith(juce::Colours::white, std::min(0.60f, snap.panicFlash * 0.48f + hoverBoost));
+        if (MiMOLookAndFeel::isComicStyle)
+        {
+            g.setColour(MiMOLookAndFeel::comicShadowColour().withAlpha(0.36f));
+            g.fillRoundedRectangle(lay.btnPanic.translated(2.0f, 2.5f), 8.0f);
+        }
         g.setColour(panicBg);
         g.fillRoundedRectangle(lay.btnPanic, 7.5f);
-        g.setColour(dark ? juce::Colours::white.withAlpha(0.22f) : MiMOLookAndFeel::fountainInk.withAlpha(0.35f));
-        g.drawRoundedRectangle(lay.btnPanic, 7.5f, 1.1f);
+        g.setColour(MiMOLookAndFeel::isComicStyle ? MiMOLookAndFeel::comicInkColour()
+                                                  : (dark ? juce::Colours::white.withAlpha(0.22f) : MiMOLookAndFeel::fountainInk.withAlpha(0.35f)));
+        g.drawRoundedRectangle(lay.btnPanic, 7.5f, MiMOLookAndFeel::isComicStyle ? 2.2f : 1.1f);
         g.setColour(juce::Colours::white);
         g.setFont(juce::Font(9.8f, juce::Font::bold));
         g.drawText("PANIC", lay.btnPanic.toNearestInt(), juce::Justification::centred, false);

@@ -15,22 +15,33 @@ void CanvasRenderer::paintStudioCanvas(juce::Graphics& g, MainComponent& comp)
     juce::Graphics::ScopedSaveState state(g);
     g.addTransform(juce::AffineTransform::scale(comp.canvasZoom).translated(comp.canvasOffset.x, comp.canvasOffset.y));
 
-    const auto allPins = comp.collectAllPins();
+    const float invZ = 1.0f / juce::jmax(0.15f, comp.canvasZoom);
+    const juce::Rectangle<float> visibleWorld(
+        -comp.canvasOffset.x * invZ - 64.0f,
+        -comp.canvasOffset.y * invZ - 64.0f,
+        static_cast<float>(comp.getWidth()) * invZ + 128.0f,
+        static_cast<float>(comp.getHeight()) * invZ + 128.0f);
+
+    const auto& allPins = comp.collectAllPins();
 
     // 0. Disegna gli Sticker & Asset grafici del Tema (Fase B) e i Gruppi Visivi (Ctrl+G) sullo sfondo
     ThemeAssetPack::instance().paintCanvasStickers(g);
     paintGroups(g, comp);
 
-    // 1. Disegna tutti i Cavi con evidenziazione selettiva
+    // 1. Disegna tutti i Cavi con evidenziazione selettiva e culling viewport
     paintCables(g, comp, allPins);
 
     // 2. Cavo in fase di disegno a mano libera
     paintLiveCable(g, comp);
 
-    // 3. Disegna ciascun Nodo del Canvas seguito immediatamente dai suoi Pin (Z-Index Rigoroso & Occlusione, Task 12.1.5)
+    // 3. Disegna ciascun Nodo visibile nel viewport seguito immediatamente dai suoi Pin
     for (const auto& node : comp.nodes)
     {
         if (TrackCardGroupUi::isNodeHiddenByCollapsedGroup(comp, node.id))
+            continue;
+        const juce::Rectangle<float> nodeWorld(node.pos.x - 16.0f, node.pos.y - 16.0f,
+                                               node.size.x + 32.0f, node.size.y + 32.0f);
+        if (!visibleWorld.intersects(nodeWorld))
             continue;
         paintCanvasNode(g, comp, node);
         paintPinsForNode(g, comp, allPins, node.id);
@@ -214,6 +225,19 @@ void CanvasRenderer::paintCables(juce::Graphics& g, MainComponent& comp, const s
             const auto cb = TrackCardGroupUi::getCollapsedCardBounds(*dstColGrp);
             p2 = { cb.getX(), cb.getCentreY() };
             n2 = { -1.0f, 0.0f };
+        }
+        {
+            const float invZ = 1.0f / juce::jmax(0.15f, comp.canvasZoom);
+            const juce::Rectangle<float> visW(
+                -comp.canvasOffset.x * invZ - 140.0f,
+                -comp.canvasOffset.y * invZ - 140.0f,
+                static_cast<float>(comp.getWidth()) * invZ + 280.0f,
+                static_cast<float>(comp.getHeight()) * invZ + 280.0f);
+            const auto cableBox = juce::Rectangle<float>::leftTopRightBottom(
+                std::min(p1.x, p2.x), std::min(p1.y, p2.y),
+                std::max(p1.x, p2.x), std::max(p1.y, p2.y)).expanded(120.0f);
+            if (!visW.intersects(cableBox))
+                continue;
         }
         const bool isHover = (c.id == comp.hoveredAudioCableId || comp.isCableSelected(c.id));
         const bool isTrigCable = (c.isTrigger || c.sourcePinId.startsWith("trigger:") || c.targetPinId.startsWith("trigger:"));

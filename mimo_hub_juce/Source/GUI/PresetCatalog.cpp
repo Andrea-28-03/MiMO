@@ -15,7 +15,7 @@ const std::vector<CatalogItem>& PresetCatalog::getHardwareCatalog()
     static const std::vector<CatalogItem> catalog = {
         { "hw-drum",            "Tocco & Voce",                 "Modulo Pad Piezo",       "I2C / Trigger", "1-5 Sensori I2C / Trigger QWER",   juce::Colour(0xFF0284C7), false, true, {} },
         { "integrated-mic",     "Tocco & Voce",                 "Microfono Laptop",       "Audio In",      "Trigger audio, Pitch CV & Env",   juce::Colour(0xFF06B6D4), false, true, {} },
-        { "hw-midi-keyboard",   "Tastiere & Fader",             "Tastiera MIDI USB",      "MIDI / CV",     "Mini-Tastiera 1 Ottava & Pitch CV",juce::Colour(0xFF1D4ED8), false, true, {} },
+        { "hw-midi-keyboard",   "Tastiere & Fader",             "Tastiera MIDI / PC",     "MIDI / PC",     "Tastiera PC (A-P) & USB MIDI",    juce::Colour(0xFF1D4ED8), false, true, {} },
         { "hw-midi-controller", "Tastiere & Fader",             "Controller Fader Macro", "MIDI CC",       "4 Fader Macro CC per Modulazione CV",juce::Colour(0xFF3B82F6), false, true, {} },
         { "hw-eye",             "Corpo & Mani (Camera)",        juce::String::fromUTF8("MiMO Vision \xe2\x80\x94 Mani AI"), "MediaPipe", "Tracking mani 3D DX/SX", juce::Colour(0xFF0EA5E9), false, true, {} },
         { "hw-body",            "Corpo & Mani (Camera)",        "Corpo Intero AI",        "MediaPipe",     "Arti DX/SX, busto e gambe",       juce::Colour(0xFF0891B2), false, true, {} },
@@ -934,47 +934,13 @@ void PresetCatalog::initDefaultStudioGraph(std::vector<CanvasNode>& nodes,
     rockPi.crayonColour = MiMOLookAndFeel::familyInput;
     nodes.push_back(rockPi);
 
-    // 2. Modulo Periferico P1: Modulo Batteria (Posizionato in basso sotto al connettore P1)
-    CanvasNode drum;
-    drum.id = "hw-drum";
-    drum.type = NodeType::HardwareModule;
-    drum.label = "Modulo Percussioni Piezo";
-    drum.subtitle = "1-5 Sensori Tattili Indipendenti";
-    drum.portBadge = "P1";
-    drum.pos = { -280.0f, 175.0f };
-    drum.size = { 265.0f, 196.0f };
-    drum.crayonColour = MiMOLookAndFeel::familyInput;
-    drum.modOutputs = {
-        { "vel", "Velocity Dinamica", MiMOLookAndFeel::crayonCherry }
-    };
-    static const char* defaultPadNames[] = { "Kick", "Snare", "Hi-Hat", "Tom" };
-    drum.outputGroups.clear();
-    for (int i = 0; i < 4; ++i)
-    {
-        NodeOutputGroup grp;
-        grp.id = "piezo_pad_" + juce::String(i + 1);
-        grp.name = "Pad " + juce::String(i + 1) + " (" + defaultPadNames[i] + ")";
-        grp.isExpanded = false;
-        grp.items = {
-            { "mod:piezo_vel_" + juce::String(i + 1), juce::CharPointer_UTF8("Velocità Dinamica"), MiMOLookAndFeel::crayonCherry, false, "(verso manopola)" },
-            { "audio:piezo_raw_" + juce::String(i + 1), "Audio RAW", MiMOLookAndFeel::crayonSage, false, "(audio puro piezo)" }
-        };
-        drum.outputGroups.push_back(grp);
-    }
-    drum.size.y = CanvasGeometry::getNodeCalculatedHeight(drum);
-    nodes.push_back(drum);
-
-    // 3. Modulo Periferico P2: Modulo Mani AI (Posizionato in basso sotto al connettore P2)
-    CanvasNode eye = CanvasGraphEditor::createVisionModuleNode("hw-eye", { 35.0f, 175.0f });
-    nodes.push_back(eye);
-
-    // 4. Mixer Iniziale Multi-Traccia per Parti di Canzone (P.8) — allineato in alto con MiMO Core
+    // 2. Mixer Iniziale Multi-Traccia per Parti di Canzone (P.8) — allineato in alto con spazio per Effetti in linea
     CanvasNode mixerNode;
     mixerNode.id = "song-mixer-1";
     mixerNode.type = NodeType::SongMixer;
     mixerNode.label = "Song Part Mixer";
     mixerNode.subtitle = "Arrangiamento Canzone & Sommatore";
-    mixerNode.pos = { rockPi.pos.x + rockPi.size.x + 115.0f, rockPi.pos.y };
+    mixerNode.pos = { rockPi.pos.x + rockPi.size.x + 340.0f, rockPi.pos.y };
     mixerNode.crayonColour = MiMOLookAndFeel::familyMix;
     mixerNode.hasInstrument = false;
     MixerChannel openCh("Canale 1", 0.0f, 0.0f, 0.0f, 1.0f, false, false, 0.0f);
@@ -987,10 +953,8 @@ void PresetCatalog::initDefaultStudioGraph(std::vector<CanvasNode>& nodes,
     };
     nodes.push_back(mixerNode);
 
-    // Cavi audio iniziali a penna stilografica
-    cables.push_back({ "c-drum-pi", "hw-drum",     "audio:out", "rockpi",      "audio:p1",   false, MiMOLookAndFeel::fountainInk, {} });
-    cables.push_back({ "c-eye-pi",  "hw-eye",      "audio:out", "rockpi",      "audio:p2",   false, MiMOLookAndFeel::fountainInk, {} });
-    cables.push_back({ "c-pi-mix",  "rockpi",      "audio:out", mixerNode.id,  "audio:mimo", false, MiMOLookAndFeel::fountainInk, {} });
+    // Cavo audio principale MiMO Core -> Mixer (niente webcam/percussioni pre-caricate all'avvio!)
+    cables.push_back({ "c-pi-mix", "rockpi", "audio:out", mixerNode.id, "audio:mimo", false, MiMOLookAndFeel::fountainInk, {} });
 
     for (auto& n : nodes)
     {

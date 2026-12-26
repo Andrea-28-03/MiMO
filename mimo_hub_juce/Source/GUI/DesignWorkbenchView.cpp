@@ -3,6 +3,7 @@
 #include "DesignWorkbenchInspector.h"
 #include "DesignWorkbenchSidebar.h"
 #include "DesignWorkbenchToolbar.h"
+#include "DesignWorkbenchHandEditor.h"
 #include "DesignWorkbenchLayoutEngine.h"
 #include "MainComponent.h"
 #include "CanvasRenderer.h"
@@ -36,6 +37,7 @@ struct WorkbenchLayoutRects
 
     juce::Rectangle<float> inspectorTabMod;
     juce::Rectangle<float> inspectorTabCtrl;
+    juce::Rectangle<float> inspectorTabHand;
     juce::Rectangle<float> inspectorBody;
 
     juce::Rectangle<float> resetDialogCard;
@@ -67,8 +69,10 @@ WorkbenchLayoutRects computeLayout(const MainComponent& comp) noexcept
     L.stageArea = { L.centerCol.getX(), L.toolbar.getBottom() + 8.0f, L.centerCol.getWidth(),
                     std::max(140.0f, L.centerCol.getBottom() - L.toolbar.getBottom() - 8.0f) };
 
-    L.inspectorTabMod  = { L.rightCol.getX() + 8.0f, L.rightCol.getY() + 34.0f, (L.rightCol.getWidth() - 22.0f) * 0.5f, 24.0f };
-    L.inspectorTabCtrl = { L.inspectorTabMod.getRight() + 6.0f, L.rightCol.getY() + 34.0f, L.inspectorTabMod.getWidth(), 24.0f };
+    const float tabW = (L.rightCol.getWidth() - 24.0f) / 3.0f;
+    L.inspectorTabMod  = { L.rightCol.getX() + 8.0f, L.rightCol.getY() + 34.0f, tabW, 24.0f };
+    L.inspectorTabCtrl = { L.inspectorTabMod.getRight() + 4.0f, L.rightCol.getY() + 34.0f, tabW, 24.0f };
+    L.inspectorTabHand = { L.inspectorTabCtrl.getRight() + 4.0f, L.rightCol.getY() + 34.0f, tabW, 24.0f };
     L.inspectorBody    = { L.rightCol.getX() + 8.0f, L.rightCol.getY() + 64.0f, L.rightCol.getWidth() - 16.0f,
                            std::max(100.0f, L.rightCol.getHeight() - 72.0f) };
 
@@ -329,7 +333,11 @@ void DesignWorkbenchView::paint(juce::Graphics& g, MainComponent& comp)
 
     // 3. Stage Centrale
     MiMOLookAndFeel::drawSketchBox(g, L.stageArea, 9450, MiMOLookAndFeel::paperBg, 0.94f, MiMOLookAndFeel::borderSubtle, 1.2f);
-    if (st.previewMode == DesignPreviewMode::RockPi35)
+    if (st.inspectorOnHand)
+    {
+        DesignWorkbenchHandEditor::paintStage(g, comp, L.stageArea);
+    }
+    else if (st.previewMode == DesignPreviewMode::RockPi35)
     {
         drawRockPiPreview(g, L.stageArea, m);
     }
@@ -537,15 +545,22 @@ void DesignWorkbenchView::paint(juce::Graphics& g, MainComponent& comp)
     g.setFont(juce::Font(12.5f, juce::Font::bold));
     g.drawText("INSPECTOR", static_cast<int>(L.rightCol.getX() + 10), static_cast<int>(L.rightCol.getY() + 8), 160, 22, juce::Justification::centredLeft);
 
-    const bool onMod = st.inspectorOnModule || st.selectedWidgetIdx < 0;
-    MiMOLookAndFeel::drawSketchBox(g, L.inspectorTabMod, 9801, onMod ? famCol : MiMOLookAndFeel::paperCard, onMod ? 0.55f : 0.70f);
-    MiMOLookAndFeel::drawSketchBox(g, L.inspectorTabCtrl, 9802, !onMod ? famCol : MiMOLookAndFeel::paperCard, !onMod ? 0.55f : 0.70f);
+    const bool onHand = st.inspectorOnHand;
+    const bool onMod = !onHand && (st.inspectorOnModule || st.selectedWidgetIdx < 0);
+    const bool onCtrl = !onHand && !onMod;
+    MiMOLookAndFeel::drawSketchBox(g, L.inspectorTabMod,  9801, onMod  ? famCol : MiMOLookAndFeel::paperCard, onMod  ? 0.55f : 0.70f);
+    MiMOLookAndFeel::drawSketchBox(g, L.inspectorTabCtrl, 9802, onCtrl ? famCol : MiMOLookAndFeel::paperCard, onCtrl ? 0.55f : 0.70f);
+    MiMOLookAndFeel::drawSketchBox(g, L.inspectorTabHand, 9803, onHand ? famCol : MiMOLookAndFeel::paperCard, onHand ? 0.55f : 0.70f);
     g.setColour(MiMOLookAndFeel::fountainInk);
-    g.setFont(juce::Font(10.2f, juce::Font::bold));
-    g.drawText("Modulo", L.inspectorTabMod.toNearestInt(), juce::Justification::centred);
+    g.setFont(juce::Font(9.8f, juce::Font::bold));
+    g.drawText("Modulo",    L.inspectorTabMod.toNearestInt(),  juce::Justification::centred);
     g.drawText("Controllo", L.inspectorTabCtrl.toNearestInt(), juce::Justification::centred);
+    g.drawText("Mano Mimo", L.inspectorTabHand.toNearestInt(), juce::Justification::centred);
 
-    DesignWorkbenchInspector::paint(g, comp, L.inspectorBody);
+    if (onHand)
+        DesignWorkbenchHandEditor::paintInspector(g, comp, L.inspectorBody);
+    else
+        DesignWorkbenchInspector::paint(g, comp, L.inspectorBody);
 }
 
 bool DesignWorkbenchView::handleMouseDown(MainComponent& comp, const juce::Point<float>& pt, const juce::MouseEvent& e)
@@ -579,15 +594,19 @@ bool DesignWorkbenchView::handleMouseDown(MainComponent& comp, const juce::Point
     if (DesignWorkbenchToolbar::handleMouseDown(comp, L.toolbar, pt))
         return true;
 
-    if (L.inspectorTabMod.contains(pt))  { st.inspectorOnModule = true; st.editingFieldId.clear(); comp.repaint(); return true; }
-    if (L.inspectorTabCtrl.contains(pt)) { st.inspectorOnModule = false; st.editingFieldId.clear(); comp.repaint(); return true; }
+    if (L.inspectorTabMod.contains(pt))  { st.inspectorOnHand = false; st.inspectorOnModule = true;  st.editingFieldId.clear(); comp.repaint(); return true; }
+    if (L.inspectorTabCtrl.contains(pt)) { st.inspectorOnHand = false; st.inspectorOnModule = false; st.editingFieldId.clear(); comp.repaint(); return true; }
+    if (L.inspectorTabHand.contains(pt)) { st.inspectorOnHand = true;  st.editingFieldId.clear(); comp.repaint(); return true; }
+
+    if (st.inspectorOnHand && DesignWorkbenchHandEditor::handleMouseDown(comp, pt, L.stageArea, L.inspectorBody))
+        return true;
 
     if (DesignWorkbenchInspector::handleMouseDown(comp, L.inspectorBody, pt))
         return true;
 
     st.editingFieldId.clear();
 
-    if (st.previewMode != DesignPreviewMode::RockPi35 && L.stageArea.contains(pt))
+    if (!st.inspectorOnHand && st.previewMode != DesignPreviewMode::RockPi35 && L.stageArea.contains(pt))
     {
         const auto cardRect = getCardRectOnStage(comp, L);
         const bool showExpert = (st.previewMode == DesignPreviewMode::StudioExpert);
@@ -642,6 +661,11 @@ bool DesignWorkbenchView::handleMouseMove(MainComponent& comp, const juce::Point
 bool DesignWorkbenchView::handleMouseDrag(MainComponent& comp, const juce::Point<float>& pt)
 {
     auto& st = comp.designState;
+    if (st.inspectorOnHand && st.activeHandSlider >= 0)
+    {
+        const auto L = computeLayout(comp);
+        return DesignWorkbenchHandEditor::handleMouseDrag(comp, pt, L.inspectorBody);
+    }
     if ((!st.draggingWidget && !st.resizingWidget) || st.selectedWidgetIdx < 0
         || st.selectedWidgetIdx >= static_cast<int>(st.currentManifest.layout.widgets.size()))
         return false;
@@ -688,6 +712,8 @@ bool DesignWorkbenchView::handleMouseUp(MainComponent& comp, const juce::Point<f
 {
     juce::ignoreUnused(pt);
     auto& st = comp.designState;
+    if (st.inspectorOnHand && DesignWorkbenchHandEditor::handleMouseUp(comp))
+        return true;
     const bool hadGuides = st.showGuideV || st.showGuideH || st.swapHintWidgetIdx >= 0;
     st.draggingWidget = false;
     st.resizingWidget = false;

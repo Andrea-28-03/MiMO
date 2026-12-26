@@ -251,7 +251,7 @@ void AudioEngine::triggerMidiFromSource(const juce::String& sourceId, int midiNo
                 }
             }
         }
-        if (kbdHasAudioOut && sourceId.startsWithIgnoreCase("hw-midi-keyboard"))
+        if (kbdHasAudioOut && actions.empty() && sourceId.startsWithIgnoreCase("hw-midi-keyboard"))
             actions.push_back({ sourceId, midiNote % 12, midiNote, !isNoteOn });
         else if (actions.empty())
         {

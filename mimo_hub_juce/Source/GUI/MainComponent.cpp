@@ -4,7 +4,12 @@
 #include "AudioStudioModal.h"
 #include "PianoRollDrawer.h"
 #include "TrackCardGroupUi.h"
+#include "CanvasLayoutSolver.h"
 #include "QwertyKeyboardController.h"
+#include "ManifestoPosterView.h"
+#include "OnboardingController.h"
+#include "OnboardingOverlay.h"
+#include "BadgeShowcaseOverlay.h"
 #include "../Data/SongProjectManager.h"
 #include "PresetCatalog.h"
 #include "TransportBarComponent.h"
@@ -17,6 +22,7 @@
 #include "PluginBridgeUi.h"
 #include "ScriptNodeUi.h"
 #include "VisualModuleUi.h"
+#include "BuddyBandUi.h"
 #include "PluginEditorWindow.h"
 #include "ShortcutsModal.h"
 #include "ColorLegendModal.h"
@@ -80,10 +86,9 @@ MainComponent::MainComponent()
 
     audioEngine.startAudio();
     loadSettings();
+    badgeStore.load();
     TimelineView::loadLayoutPreferences(*this);
     setAppMasterVolume(appMasterVolume.load());
-    if (!mimo::data::LibraryManager::instance().isFirstRunCompleted())
-        libraryWizardOpen = true;
 
     micWorker = std::make_unique<MicWorker>(*this);
     micWorker->startThread();
@@ -184,6 +189,9 @@ MainComponent::MainComponent()
     syncVisionConfig();
 
     syncEyeNodeOutputsWithDetailSettings();
+    updateHardwareDeviceStates();
+    if (!badgeStore.isOnboardingDismissed())
+        OnboardingController::openFirstLaunchFlow(*this);
     midiRouter.setMessageCallback([this](const juce::String& /*deviceId*/,
                                          const juce::String& /*deviceName*/,
                                          MidiDeviceRole role,
@@ -209,6 +217,7 @@ MainComponent::MainComponent()
 
 MainComponent::~MainComponent()
 {
+    openGLContext.detach();
     saveSettings();
     TimelineView::saveLayoutPreferences(*this);
     juce::Desktop::getInstance().removeDarkModeSettingListener(this);
@@ -507,15 +516,22 @@ void MainComponent::timerCallback()
         latestEyeState.palmZ,
         latestEyeState.fist);
 
-    VisualModuleUi::syncStageProjectorFromGraph(*this);
+    if ((frameCounter % 4) == 0)
+    {
+        VisualModuleUi::syncStageProjectorFromGraph(*this);
+        BuddyBandUi::pollAutoTimbreUpdates(*this);
+    }
 
     bool needsRepaint = false;
-    for (const auto& n : nodes)
+    if ((frameCounter % 3) == 0)
     {
-        if (CanvasGraphHelper::isVisualNodeId(n.id))
+        for (const auto& n : nodes)
         {
-            needsRepaint = true;
-            break;
+            if (CanvasGraphHelper::isVisualNodeId(n.id))
+            {
+                needsRepaint = true;
+                break;
+            }
         }
     }
     if (hasNewExternalMidiNote.exchange(false))
@@ -615,31 +631,53 @@ void MainComponent::timerCallback()
     if (dsp::PluginHostManager::instance().isScanning() || communityState.marketplace.isRefreshing())
         needsRepaint = true;
 
-    // Step 2: Unified Timeline Recording, Playback Sync & Ghost Automation
+    // Step 2: Unified Timeline Recording, Playback Sync & Ghost Automation (gated per zero I/O a riposo)
     {
-        syncTimelineTracksWithStudio();
         const auto trSnap = audioEngine.getGlobalTransport().getSnapshot();
         const bool inTimeline = (activeTab == ActiveTab::Timeline);
         const bool allowTimelinePlay = inTimeline || timeline.ghostHandsEnabled;
+        if (timelineTracksDirty ||
+            lastTimelineSyncNodes != nodes.size() ||
+            lastTimelineSyncCables != cables.size() ||
+            lastTimelineSyncGroups != groups.size() ||
+            (inTimeline && (frameCounter % 30) == 0))
+        {
+            syncTimelineTracksWithStudio();
+            lastTimelineSyncNodes = nodes.size();
+            lastTimelineSyncCables = cables.size();
+            lastTimelineSyncGroups = groups.size();
+            timelineTracksDirty = false;
+        }
+
         if (activeTab != lastObservedTab)
         {
             if (inTimeline && !trSnap.recording)
                 audioEngine.silenceStudioLiveVoices();
             lastObservedTab = activeTab;
+            OnboardingController::notifyTabChanged(*this, activeTab);
         }
         inTimelineTabAtomic.store(inTimeline, std::memory_order_release);
         audioEngine.setPlaybackContext(inTimeline, timeline.ghostHandsEnabled);
 
         const double contBeat = audioEngine.getGlobalTransport().getContinuousBeatPos();
-        const juce::File baseProjDir = currentProjectFile.existsAsFile()
-                                           ? currentProjectFile.getParentDirectory()
-                                           : mimo::data::SongProjectManager::getDefaultSongsDirectory().getChildFile(
-                                                 currentProjectName.isNotEmpty() ? currentProjectName : "TempSession");
-        const juce::File takesDir = baseProjDir.getChildFile("Audio").getChildFile("Takes");
+        if (trSnap.recording || wasTimelineRecording)
+        {
+            const juce::String curPath = currentProjectFile.getFullPathName();
+            if (cachedTakesDir == juce::File() || lastTakesProjPath != curPath || lastTakesProjName != currentProjectName)
+            {
+                lastTakesProjPath = curPath;
+                lastTakesProjName = currentProjectName;
+                const juce::File baseProjDir = currentProjectFile.existsAsFile()
+                                                   ? currentProjectFile.getParentDirectory()
+                                                   : mimo::data::SongProjectManager::getDefaultSongsDirectory().getChildFile(
+                                                         currentProjectName.isNotEmpty() ? currentProjectName : "TempSession");
+                cachedTakesDir = baseProjDir.getChildFile("Audio").getChildFile("Takes");
+            }
+        }
 
         if (audioEngine.getTimelineRecorder().pollAndCommit(
                 timeline, contBeat, trSnap.playing, trSnap.recording,
-                takesDir, audioEngine.getCurrentSampleRate(), selectedNodeId))
+                cachedTakesDir, audioEngine.getCurrentSampleRate(), selectedNodeId))
         {
             markProjectDirty();
             needsRepaint = true;
@@ -657,7 +695,8 @@ void MainComponent::timerCallback()
         }
         wasTimelineRecording = isRecNow;
 
-        audioEngine.getTimelinePlaybackEngine().syncFromProject(timeline);
+        if (trSnap.playing || trSnap.recording || (inTimeline && (frameCounter % 6) == 0))
+            audioEngine.getTimelinePlaybackEngine().syncFromProject(timeline);
 
         if (trSnap.playing && allowTimelinePlay)
             applyAutomationPlayback(contBeat, needsRepaint);
@@ -667,13 +706,22 @@ void MainComponent::timerCallback()
             timeline.ghostVisualStates.clear();
             needsRepaint = true;
         }
-        else
+        else if (!timeline.ghostVisualStates.empty())
         {
             timeline.ghostVisualStates.clear();
         }
     }
 
     CanvasAnimation::updateTimerTick(*this, needsRepaint);
+    {
+        const float tickDt = 1.0f / static_cast<float>(juce::jmax(30, uiTargetFps));
+        if (ManifestoPosterView::tick(*this, tickDt))
+            needsRepaint = true;
+        if (OnboardingController::tick(*this, tickDt))
+            needsRepaint = true;
+        if (BadgeShowcaseOverlay::tick(*this, tickDt))
+            needsRepaint = true;
+    }
     if (needsRepaint)
         repaint();
 }
@@ -685,6 +733,8 @@ void MainComponent::initCatalogs()
 
 void MainComponent::syncAudioRoutes()
 {
+    timelineTracksDirty = true;
+    cachedPinsSig = 0;
     micInCanvasAtomic.store(isMicInCanvas(), std::memory_order_release);
     micConsumerPresentAtomic.store(std::any_of(nodes.begin(), nodes.end(), [](const CanvasNode& n) {
         return n.id.startsWithIgnoreCase("buddy-vocal-sketch")
@@ -820,9 +870,12 @@ void MainComponent::syncAudioRoutes()
                 }
             }
 
+            const float prevMixerW = n.size.x;
             n.mixerChannels = std::move(rebuilt);
             const int numCh = static_cast<int>(n.mixerChannels.size());
             n.size = { 10.0f + static_cast<float>(numCh) * 92.0f + 4.0f + 86.0f + 12.0f, 496.0f };
+            if (std::abs(n.size.x - prevMixerW) > 1.0f)
+                CanvasLayoutSolver::resolveOverlapsSmoothly(*this, n.id);
         }
     }
 
@@ -1032,6 +1085,39 @@ void MainComponent::syncAudioRoutes()
     }
 }
 
+juce::String MainComponent::addChannelToSongMixer(CanvasNode& mixerNode, const juce::String& name, float volume, float pan)
+{
+    if (mixerNode.type != NodeType::SongMixer)
+        return {};
+
+    if (static_cast<int>(mixerNode.mixerChannels.size()) >= dsp::SongPartMixerProcessor::maxChannels)
+    {
+        showProjectToast("Song Mixer al limite massimo (32 canali)");
+        return {};
+    }
+
+    int openCount = 0;
+    for (const auto& ch : mixerNode.mixerChannels)
+    {
+        if (!ch.isAutoMimo)
+            ++openCount;
+    }
+
+    MixerChannel newCh(name, 0.0f, 0.0f, 0.0f,
+                       juce::jlimit(0.0f, 1.5f, volume),
+                       false, false,
+                       juce::jlimit(-1.0f, 1.0f, pan));
+    newCh.id = "ch_open_" + juce::String(openCount + 1);
+    newCh.isAutoMimo = false;
+    newCh.inputPinId = "audio:ch" + juce::String(openCount + 1);
+    const juce::String pinId = newCh.inputPinId;
+
+    mixerNode.mixerChannels.push_back(std::move(newCh));
+    mixerNode.size = { 10.0f + static_cast<float>(mixerNode.mixerChannels.size()) * 92.0f + 4.0f + 86.0f + 12.0f, 496.0f };
+    mixerNode.targetPos = mixerNode.pos;
+    return pinId;
+}
+
 void MainComponent::initDefaultStudioGraph()
 {
     PresetCatalog::initDefaultStudioGraph(nodes, cables, effectCatalog);
@@ -1212,10 +1298,12 @@ void MainComponent::saveSettings()
         << "eyeInvertSides=" << juce::String(eyeInvertSides ? 1 : 0) << "\n"
         << "eyePinchSensitivity=" << juce::String(eyePinchSensitivity, 2) << "\n"
         << "themeName=" << ThemeManager::instance().getActiveThemeId() << "\n"
+        << "visualStyleChosen=" << juce::String(userChoseVisualStyle ? 1 : 0) << "\n"
         << "creatorMode=" << juce::String(creatorModeEnabled ? 1 : 0) << "\n"
         << "qwertyKeyboard=" << juce::String(qwertyKeyboardEnabled ? 1 : 0) << "\n"
         << "sidebarAudition=" << juce::String(sidebarAuditionEnabled ? 1 : 0) << "\n"
         << "uiTargetFps=" << juce::String(uiTargetFps) << "\n"
+        << "openGlEnabled=" << juce::String(openGlEnabled ? 1 : 0) << "\n"
         << "preferredMicName=" << preferredMicName << "\n"
         << "micChannelMode=" << juce::String(micInputChannelMode.load()) << "\n"
         << "micGainDb=" << juce::String(micInputGainDb.load(), 1) << "\n"
@@ -1223,6 +1311,7 @@ void MainComponent::saveSettings()
                            << juce::String(beatboxCalibCentroids[1], 1) << ","
                            << juce::String(beatboxCalibCentroids[2], 1) << "\n";
     f.replaceWithText(txt);
+    badgeStore.save();
 }
 
 void MainComponent::loadSettings()
@@ -1283,6 +1372,10 @@ void MainComponent::loadSettings()
                     MiMOLookAndFeel::applyActiveTheme();
                 }
             }
+            else if (l.startsWithIgnoreCase("visualStyleChosen="))
+            {
+                userChoseVisualStyle = (l.fromFirstOccurrenceOf("visualStyleChosen=", false, false).getIntValue() != 0);
+            }
             else if (l.startsWithIgnoreCase("creatorMode="))
             {
                 creatorModeEnabled = (l.fromFirstOccurrenceOf("creatorMode=", false, false).getIntValue() != 0);
@@ -1299,6 +1392,10 @@ void MainComponent::loadSettings()
             {
                 const int fps = l.fromFirstOccurrenceOf("uiTargetFps=", false, false).getIntValue();
                 uiTargetFps = (fps <= 35) ? 30 : 60;
+            }
+            else if (l.startsWithIgnoreCase("openGlEnabled="))
+            {
+                openGlEnabled = (l.fromFirstOccurrenceOf("openGlEnabled=", false, false).getIntValue() != 0);
             }
             else if (l.startsWithIgnoreCase("preferredMicName="))
             {
@@ -1328,6 +1425,12 @@ void MainComponent::loadSettings()
             }
         }
     }
+
+    if (!userChoseVisualStyle)
+        setVisualThemeId("mimo_comic_sketch", false);
+    else
+        paperTextureCache = juce::Image();
+    syncOpenGlAttachment();
 }
 
 void MainComponent::setUiTargetFps(int fps)
@@ -1341,6 +1444,10 @@ void MainComponent::setUiTargetFps(int fps)
 void MainComponent::resetSettingsToDefaults()
 {
     setAppMasterVolume(1.0f);
+    userChoseVisualStyle = false;
+    ThemeManager::instance().loadDefaultTheme();
+    MiMOLookAndFeel::applyActiveTheme();
+    paperTextureCache = juce::Image();
     if (isDarkMode)
         toggleDarkMode();
     creatorModeEnabled = true;
@@ -1353,6 +1460,7 @@ void MainComponent::resetSettingsToDefaults()
     eyeInvertSides = false;
     eyePinchSensitivity = 1.0f;
     setUiTargetFps(60);
+    setOpenGlEnabled(true, false);
     settingsResetArmed = false;
     saveSettings();
     repaint();
@@ -1391,6 +1499,52 @@ void MainComponent::setDarkMode(bool dark)
 void MainComponent::toggleDarkMode()
 {
     setDarkMode(!isDarkMode);
+}
+
+void MainComponent::setVisualThemeId(const juce::String& themeId, bool markUserChoice)
+{
+    ThemeManager::instance().loadThemeByIdOrName(themeId);
+    MiMOLookAndFeel::applyActiveTheme();
+    paperTextureCache = juce::Image();
+    if (markUserChoice)
+    {
+        userChoseVisualStyle = true;
+        saveSettings();
+    }
+    repaint();
+}
+
+void MainComponent::visibilityChanged()
+{
+    syncOpenGlAttachment();
+}
+
+void MainComponent::syncOpenGlAttachment()
+{
+    if (openGlEnabled && isShowing())
+    {
+        if (!openGLContext.isAttached())
+        {
+            openGLContext.setComponentPaintingEnabled(true);
+            openGLContext.setContinuousRepainting(false);
+            openGLContext.setMultisamplingEnabled(false);
+            openGLContext.attachTo(*this);
+        }
+    }
+    else
+    {
+        if (openGLContext.isAttached())
+            openGLContext.detach();
+    }
+}
+
+void MainComponent::setOpenGlEnabled(bool enabled, bool persist)
+{
+    openGlEnabled = enabled;
+    syncOpenGlAttachment();
+    if (persist)
+        saveSettings();
+    repaint();
 }
 
 void MainComponent::paint(juce::Graphics& g)
@@ -1491,6 +1645,10 @@ void MainComponent::paint(juce::Graphics& g)
 
     if (libraryWizardOpen)
         LibrarySettingsModal::paintOnboardingWizard(g, *this);
+
+    OnboardingOverlay::paint(g, *this);
+    BadgeShowcaseOverlay::paint(g, *this);
+    ManifestoPosterView::paint(g, *this);
 }
 
 void MainComponent::resized() {}
@@ -1500,6 +1658,21 @@ void MainComponent::mouseDown(const juce::MouseEvent& e)
     currentMousePos = e.position;
     if (!hasKeyboardFocus(true))
         grabKeyboardFocus();
+
+    if (manifestoPoster.isOpen)
+    {
+        ManifestoPosterView::handleMouseDown(*this, e.position);
+        return;
+    }
+
+    if (badgeShowcase.isOpen)
+    {
+        BadgeShowcaseOverlay::handleMouseDown(*this, e.position);
+        return;
+    }
+
+    if (OnboardingOverlay::handleMouseDown(*this, e.position))
+        return;
 
     if (libraryWizardOpen)
     {
@@ -1635,24 +1808,44 @@ void MainComponent::mouseMove(const juce::MouseEvent& e)
 {
     currentMousePos = e.position;
 
+    if (manifestoPoster.isOpen)
+    {
+        ManifestoPosterView::handleMouseMove(*this, e.position);
+        return;
+    }
+    if (badgeShowcase.isOpen)
+    {
+        BadgeShowcaseOverlay::handleMouseMove(*this, e.position);
+        return;
+    }
+    OnboardingOverlay::handleMouseMove(*this, e.position);
+
     if (audioStudioModalOpen)
     {
         AudioStudioModal::handleMouseMove(*this, e.position);
         return;
     }
 
-    const bool modalOpen = libraryWizardOpen || libraryModalOpen || colorLegendModalOpen ||
+    const bool modalOpen = manifestoPoster.isOpen || badgeShowcase.isOpen ||
+                           libraryWizardOpen || libraryModalOpen || colorLegendModalOpen ||
                            shortcutsModalOpen || visionFullMonitorOpen || eyeDrawerOpen ||
                            audioStudioModalOpen || expandedNodeId.isNotEmpty();
-    if (!modalOpen && BottomDock::handleDockMouseMove(*this, e.position))
+    if (!modalOpen)
     {
-        liveHoveredTip.clear();
-        liveHoveredRect = {};
-        communityState.hoveredTip.clear();
-        communityState.hoveredTipRect = {};
-        setMouseCursor(juce::MouseCursor::PointingHandCursor);
-        repaint();
-        return;
+        const int prevTab = dockHoveredTabIdx;
+        const juce::String prevKey = dockHoveredKey;
+        const juce::String prevTip = dockHoveredTip;
+        if (BottomDock::handleDockMouseMove(*this, e.position))
+        {
+            liveHoveredTip.clear();
+            liveHoveredRect = {};
+            communityState.hoveredTip.clear();
+            communityState.hoveredTipRect = {};
+            setMouseCursor(juce::MouseCursor::PointingHandCursor);
+            if (dockHoveredTabIdx != prevTab || dockHoveredKey != prevKey || dockHoveredTip != prevTip)
+                repaint();
+            return;
+        }
     }
     if (dockHoveredTabIdx != -1 || dockHoveredKey.isNotEmpty())
     {
@@ -1787,6 +1980,11 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
     const bool ctrl = key.getModifiers().isCommandDown() || key.getModifiers().isCtrlDown();
     const auto ch = juce::CharacterFunctions::toLowerCase(key.getTextCharacter());
 
+    if (ManifestoPosterView::handleKeyPressed(*this, key))
+        return true;
+    if (BadgeShowcaseOverlay::handleKeyPressed(*this, key))
+        return true;
+
     if (ctrl)
     {
         if (ch == 's' || key.getKeyCode() == 'S' || key.getKeyCode() == 's')
@@ -1828,8 +2026,10 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
 
     if (key == juce::KeyPress::F1Key && !isEditingAnyText() && !sidebarSearchFocused)
     {
-        shortcutsModalOpen = !shortcutsModalOpen;
-        repaint();
+        if (badgeShowcase.isOpen)
+            BadgeShowcaseOverlay::close(*this);
+        else
+            BadgeShowcaseOverlay::open(*this);
         return true;
     }
 
@@ -1857,6 +2057,8 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
             repaint();
             return true;
         }
+        if (OnboardingOverlay::handleKeyPressed(*this, key))
+            return true;
         if (audioStudioModalOpen)
         {
             audioStudioModalOpen = false;
@@ -1985,11 +2187,24 @@ void MainComponent::connectMidiInputDevice(const juce::String& deviceId, const j
     repaint();
 }
 
-void MainComponent::showMidiDeviceDropdown(const juce::Rectangle<float>& screenRect)
+void MainComponent::showMidiDeviceDropdown(const juce::Rectangle<float>& screenRect, const juce::String& targetNodeId)
 {
     refreshMidiInputDevices();
 
+    bool currentPcKbdMode = true;
+    for (const auto& n : nodes)
+    {
+        if (n.id.startsWith("hw-midi-keyboard") && (targetNodeId.isEmpty() || n.id == targetNodeId))
+        {
+            currentPcKbdMode = n.pcKeyboardMode;
+            break;
+        }
+    }
+
     juce::PopupMenu menu;
+    menu.addSectionHeader("Tastiera PC Integrata");
+    menu.addItem(90, "Tastiera PC (QWERTY A-P)", true, currentPcKbdMode);
+    menu.addSeparator();
     menu.addSectionHeader("Router Multi-MIDI (Tastiere + Piezo)");
 
     if (availableMidiInputs.isEmpty())
@@ -2020,9 +2235,26 @@ void MainComponent::showMidiDeviceDropdown(const juce::Rectangle<float>& screenR
     auto targetArea = getScreenBounds().getTopLeft() + screenRect.toNearestInt().getBottomLeft();
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(
         juce::Rectangle<int>(targetArea.x, targetArea.y, juce::jmax(220, static_cast<int>(screenRect.getWidth())), 1)),
-        [this](int result)
+        [this, targetNodeId](int result)
         {
-            if (result == 1)
+            if (result == 90)
+            {
+                bool anyDisabled = false;
+                for (auto& n : nodes)
+                {
+                    if (n.id.startsWith("hw-midi-keyboard") && (targetNodeId.isEmpty() || n.id == targetNodeId))
+                    {
+                        n.pcKeyboardMode = !n.pcKeyboardMode;
+                        if (!n.pcKeyboardMode)
+                            anyDisabled = true;
+                    }
+                }
+                if (anyDisabled)
+                    QwertyKeyboardController::releaseAllActiveNotes(*this);
+                markProjectDirty();
+                repaint();
+            }
+            else if (result == 1)
             {
                 disconnectMidiInputDevice();
                 repaint();

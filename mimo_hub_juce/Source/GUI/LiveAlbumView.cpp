@@ -3,6 +3,7 @@
 #include "BottomDock.h"
 #include "MiMOLookAndFeel.h"
 #include "StudioUiPrimitives.h"
+#include "OnboardingController.h"
 #include "../Devices/RockPiMacroBridge.h"
 #include <algorithm>
 #include <array>
@@ -693,12 +694,14 @@ bool LiveAlbumView::handleLiveMouseDown(MainComponent& comp, const juce::Point<f
             {
                 comp.assignPolaroidToSlot(i, comp.photoAlbum[static_cast<size_t>(comp.selectedAlbumIndex)]);
                 comp.selectedAlbumIndex = -1;
+                OnboardingController::notifySceneTriggered(comp);
             }
             else
             {
                 comp.triggerSceneSlot(i);
                 comp.holdSlotIndex = i;
                 comp.holdProgress = 0.0f;
+                OnboardingController::notifySceneTriggered(comp);
             }
             return true;
         }

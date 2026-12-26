@@ -1,11 +1,75 @@
 #include "MiMOLookAndFeel.h"
 #include "ThemeAssetPack.h"
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace mimo
 {
 
+namespace
+{
+struct ComicCardCacheEntry
+{
+    int w = 0;
+    int h = 0;
+    uint32_t sigArgb = 0;
+    uint8_t flags = 0;
+    uint64_t lastUse = 0;
+    juce::Image img;
+};
+
+struct ComicPanelCacheEntry
+{
+    int w = 0;
+    int h = 0;
+    int radKey = 0;
+    uint32_t tintArgb = 0;
+    int tintAlphaKey = 0;
+    uint32_t borderArgb = 0;
+    int borderWKey = 0;
+    uint8_t flags = 0;
+    uint64_t lastUse = 0;
+    juce::Image img;
+};
+
+struct CableGeomCacheEntry
+{
+    int sx = 0, sy = 0, ex = 0, ey = 0;
+    int seed = 0, boilTick = 0;
+    uint8_t flags = 0;
+    uint64_t lastUse = 0;
+    juce::Path basePath;
+    juce::Path dashedSpine;
+};
+
+std::vector<ComicCardCacheEntry>& cardCache()
+{
+    static std::vector<ComicCardCacheEntry> c;
+    return c;
+}
+
+std::vector<ComicPanelCacheEntry>& panelCache()
+{
+    static std::vector<ComicPanelCacheEntry> c;
+    return c;
+}
+
+std::vector<CableGeomCacheEntry>& cableCache()
+{
+    static std::vector<CableGeomCacheEntry> c;
+    return c;
+}
+
+uint64_t& cacheClock() noexcept
+{
+    static uint64_t clk = 0;
+    return clk;
+}
+} // namespace
+
 bool MiMOLookAndFeel::isDarkMode = true;
+bool MiMOLookAndFeel::isComicStyle = false;
 
 // Palette Notte "Blueprint / Charcoal Studio" (Predefinita di sistema / ThemeManager)
 juce::Colour MiMOLookAndFeel::paperBg       = juce::Colour(0xff16181d);
@@ -72,6 +136,7 @@ void MiMOLookAndFeel::setDarkMode(bool dark)
 
     cardCornerRadius = met.cardCornerRadius;
     cardStrokeWidth  = met.strokeWidth;
+    isComicStyle     = met.comicStyle;
 
     crayonCherry  = pal.crayonCherry;
     crayonOchre   = pal.crayonOchre;
@@ -87,6 +152,15 @@ void MiMOLookAndFeel::setDarkMode(bool dark)
     familyTempo      = pal.familyTempo;
     familyMix        = pal.familyMix;
     familyVisual     = pal.familyVisual;
+
+    clearRenderCaches();
+}
+
+void MiMOLookAndFeel::clearRenderCaches()
+{
+    cardCache().clear();
+    panelCache().clear();
+    cableCache().clear();
 }
 
 MiMOLookAndFeel::MiMOLookAndFeel()
@@ -132,6 +206,192 @@ juce::Path MiMOLookAndFeel::createSketchEllipse(juce::Point<float> centre, float
     return p;
 }
 
+juce::Path MiMOLookAndFeel::createComicCardPath(juce::Rectangle<float> bounds, float radius, float bow)
+{
+    const float w = bounds.getWidth();
+    const float h = bounds.getHeight();
+    const float x0 = bounds.getX();
+    const float y0 = bounds.getY();
+    const float x1 = bounds.getRight();
+    const float y1 = bounds.getBottom();
+    const float r = juce::jmin(radius, w * 0.24f, h * 0.24f);
+    const float b = juce::jmin(bow, h * 0.045f, w * 0.045f);
+
+    juce::Path p;
+    p.startNewSubPath(x0 + r, y0);
+    p.cubicTo(x0 + w * 0.34f, y0 - b, x0 + w * 0.66f, y0 - b * 0.65f, x1 - r, y0);
+    p.quadraticTo(x1, y0, x1, y0 + r);
+    p.cubicTo(x1 + b * 0.78f, y0 + h * 0.35f, x1 + b * 0.62f, y0 + h * 0.68f, x1, y1 - r);
+    p.quadraticTo(x1, y1, x1 - r, y1);
+    p.cubicTo(x0 + w * 0.66f, y1 + b, x0 + w * 0.32f, y1 + b * 0.6f, x0 + r, y1);
+    p.quadraticTo(x0, y1, x0, y1 - r);
+    p.cubicTo(x0 - b * 0.68f, y0 + h * 0.66f, x0 - b * 0.78f, y0 + h * 0.34f, x0, y0 + r);
+    p.quadraticTo(x0, y0, x0 + r, y0);
+    p.closeSubPath();
+    return p;
+}
+
+const juce::Image& MiMOLookAndFeel::getPaperGrainTile(bool darkMode)
+{
+    static juce::Image sDarkTile, sLightTile;
+    juce::Image& tile = darkMode ? sDarkTile : sLightTile;
+    if (tile.isValid())
+        return tile;
+
+    constexpr int kS = 160;
+    tile = juce::Image(juce::Image::ARGB, kS, kS, true);
+    juce::Image::BitmapData bd(tile, juce::Image::BitmapData::writeOnly);
+
+    for (int y = 0; y < kS; ++y)
+    {
+        for (int x = 0; x < kS; ++x)
+        {
+            const float fx = static_cast<float>(x);
+            const float fy = static_cast<float>(y);
+            const float tooth = seededFloat(x * 73 + y * 179, darkMode ? 11 : 23);
+            const float cluster = seededFloat((x / 2) * 131 + (y / 2) * 241, 7);
+            const float weave = 0.5f + 0.5f * std::sin(fx * 0.3927f + fy * 0.1963f)
+                                            * std::cos(fy * 0.3927f - fx * 0.1963f);
+            const float fVal = 0.48f * tooth + 0.30f * cluster + 0.22f * weave;
+
+            juce::Colour px = juce::Colours::transparentBlack;
+            if (fVal > 0.62f)
+            {
+                const float str = juce::jlimit(0.0f, 1.0f, (fVal - 0.62f) / 0.38f);
+                const juce::uint8 a = static_cast<juce::uint8>(juce::roundToInt(str * (darkMode ? 88.0f : 72.0f)));
+                px = darkMode ? juce::Colour::fromRGBA(238, 228, 210, a)
+                              : juce::Colour::fromRGBA(255, 253, 246, a);
+            }
+            else if (fVal < 0.38f)
+            {
+                const float str = juce::jlimit(0.0f, 1.0f, (0.38f - fVal) / 0.38f);
+                const juce::uint8 a = static_cast<juce::uint8>(juce::roundToInt(str * (darkMode ? 96.0f : 68.0f)));
+                px = darkMode ? juce::Colour::fromRGBA(8, 10, 16, a)
+                              : juce::Colour::fromRGBA(68, 56, 42, a);
+            }
+            bd.setPixelColour(x, y, px);
+        }
+    }
+    return tile;
+}
+
+void MiMOLookAndFeel::fillPaperGrain(juce::Graphics& g, const juce::Path& path, float alpha)
+{
+    if (!isComicStyle || alpha <= 0.005f)
+        return;
+    const auto b = path.getBounds();
+    g.setTiledImageFill(getPaperGrainTile(isDarkMode),
+                        juce::roundToInt(b.getX()), juce::roundToInt(b.getY()), alpha);
+    g.fillPath(path);
+}
+
+void MiMOLookAndFeel::fillPaperGrainRect(juce::Graphics& g, juce::Rectangle<float> r, float cornerRadius, float alpha)
+{
+    if (!isComicStyle || alpha <= 0.005f)
+        return;
+    g.setTiledImageFill(getPaperGrainTile(isDarkMode),
+                        juce::roundToInt(r.getX()), juce::roundToInt(r.getY()), alpha);
+    g.fillRoundedRectangle(r, cornerRadius);
+}
+
+void MiMOLookAndFeel::drawCachedComicPanel(juce::Graphics& g, juce::Rectangle<float> bounds, float radius,
+                                           juce::Colour tint, float tintAlpha, juce::Colour borderOverride,
+                                           float borderWidth, float elevation)
+{
+    const auto r = bounds;
+    const int wPx = juce::jmax(12, juce::roundToInt(r.getWidth()));
+    const int hPx = juce::jmax(12, juce::roundToInt(r.getHeight()));
+    const int radKey = juce::roundToInt(radius * 2.0f);
+    const uint32_t tintArgb = tint.getARGB();
+    const int tintAlphaKey = juce::roundToInt(juce::jlimit(0.0f, 1.0f, tintAlpha) * 100.0f);
+    const uint32_t borderArgb = borderOverride.getARGB();
+    const int borderWKey = juce::roundToInt(borderWidth * 10.0f);
+    const uint8_t flags = static_cast<uint8_t>((isDarkMode ? 1 : 0) | ((elevation > 0.05f) ? 2 : 0));
+
+    auto& pc = panelCache();
+    const uint64_t now = ++cacheClock();
+    for (auto& entry : pc)
+    {
+        if (entry.w == wPx && entry.h == hPx && entry.radKey == radKey &&
+            entry.tintArgb == tintArgb && entry.tintAlphaKey == tintAlphaKey &&
+            entry.borderArgb == borderArgb && entry.borderWKey == borderWKey && entry.flags == flags)
+        {
+            entry.lastUse = now;
+            g.drawImage(entry.img, r.getX() - 7.0f, r.getY() - 7.0f,
+                        static_cast<float>(wPx + 16), static_cast<float>(hPx + 18),
+                        0, 0, wPx + 16, hPx + 18);
+            return;
+        }
+    }
+
+    ComicPanelCacheEntry newEntry;
+    newEntry.w = wPx;
+    newEntry.h = hPx;
+    newEntry.radKey = radKey;
+    newEntry.tintArgb = tintArgb;
+    newEntry.tintAlphaKey = tintAlphaKey;
+    newEntry.borderArgb = borderArgb;
+    newEntry.borderWKey = borderWKey;
+    newEntry.flags = flags;
+    newEntry.lastUse = now;
+    newEntry.img = juce::Image(juce::Image::ARGB, wPx + 16, hPx + 18, true);
+
+    {
+        juce::Graphics ig(newEntry.img);
+        const juce::Rectangle<float> lr(7.0f, 7.0f, static_cast<float>(wPx), static_cast<float>(hPx));
+        const juce::Colour inkCol = comicInkColour();
+        const float rClamped = juce::jmin(radius, lr.getWidth() * 0.45f, lr.getHeight() * 0.45f);
+        const juce::Path panelPath = createComicCardPath(lr, rClamped, 2.6f);
+
+        if (elevation > 0.05f)
+        {
+            ig.setColour(comicShadowColour().withAlpha(isDarkMode ? 0.54f : 0.22f));
+            ig.fillPath(panelPath, juce::AffineTransform::translation(3.2f, 4.4f));
+        }
+
+        const juce::Colour backCol = !tint.isTransparent()
+            ? tint.interpolatedWith(juce::Colour(0xFFFFD166), 0.16f).withAlpha(0.90f)
+            : familyInput.withAlpha(0.75f);
+        ig.setColour(backCol);
+        ig.fillPath(panelPath, juce::AffineTransform::translation(-3.2f, -3.8f));
+        ig.setColour(inkCol);
+        ig.strokePath(panelPath, juce::PathStrokeType(1.9f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
+                      juce::AffineTransform::translation(-3.2f, -3.8f));
+
+        const juce::Colour cardCol = (!tint.isTransparent() && tintAlpha > 0.005f)
+            ? paperCard.interpolatedWith(tint, juce::jlimit(0.0f, 0.58f, tintAlpha * 1.15f))
+            : paperCard;
+        ig.setColour(cardCol);
+        ig.fillPath(panelPath);
+        fillPaperGrain(ig, panelPath, isDarkMode ? 0.16f : 0.13f);
+
+        if (lr.getWidth() > rClamped * 2.0f + 8.0f)
+        {
+            ig.setColour(juce::Colours::white.withAlpha(isDarkMode ? 0.14f : 0.58f));
+            ig.drawLine(lr.getX() + rClamped, lr.getY() + 1.8f, lr.getRight() - rClamped, lr.getY() + 1.8f, 1.1f);
+        }
+
+        const bool useAccentBorder = !borderOverride.isTransparent() && (borderOverride != borderSubtle);
+        ig.setColour(useAccentBorder ? borderOverride : inkCol);
+        ig.strokePath(panelPath, juce::PathStrokeType(juce::jmax(1.9f, borderWidth), juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    g.drawImage(newEntry.img, r.getX() - 7.0f, r.getY() - 7.0f,
+                static_cast<float>(wPx + 16), static_cast<float>(hPx + 18),
+                0, 0, wPx + 16, hPx + 18);
+
+    if (pc.size() >= 28)
+    {
+        auto oldest = std::min_element(pc.begin(), pc.end(),
+                                       [](const auto& a, const auto& b) { return a.lastUse < b.lastUse; });
+        *oldest = std::move(newEntry);
+    }
+    else
+    {
+        pc.push_back(std::move(newEntry));
+    }
+}
+
 juce::Path MiMOLookAndFeel::createScribbleFill(juce::Rectangle<float> bounds, int seed, float gap)
 {
     juce::ignoreUnused(bounds, seed, gap);
@@ -147,8 +407,12 @@ void MiMOLookAndFeel::drawPaperTexture(juce::Graphics& g, juce::Rectangle<int> b
 
         tg.fillAll(paperBg);
 
-        const juce::Colour topCol = isDarkMode ? juce::Colour(0xff222631) : juce::Colour(0xfffaf6ee);
-        const juce::Colour botCol = isDarkMode ? juce::Colour(0xff121418) : juce::Colour(0xffece3d0);
+        const juce::Colour topCol = isComicStyle
+            ? (isDarkMode ? juce::Colour(0xff232d40) : juce::Colour(0xfff6efe0))
+            : (isDarkMode ? juce::Colour(0xff222631) : juce::Colour(0xfffaf6ee));
+        const juce::Colour botCol = isComicStyle
+            ? (isDarkMode ? juce::Colour(0xff141a26) : juce::Colour(0xffe6dbc5))
+            : (isDarkMode ? juce::Colour(0xff121418) : juce::Colour(0xffece3d0));
 
         juce::ColourGradient vignette(
             topCol, static_cast<float>(bounds.getCentreX()), static_cast<float>(bounds.getCentreY()),
@@ -156,6 +420,28 @@ void MiMOLookAndFeel::drawPaperTexture(juce::Graphics& g, juce::Rectangle<int> b
         );
         tg.setGradientFill(vignette);
         tg.fillRect(bounds);
+
+        if (isComicStyle)
+        {
+            tg.setTiledImageFill(getPaperGrainTile(isDarkMode), 0, 0, isDarkMode ? 0.38f : 0.34f);
+            tg.fillRect(bounds);
+
+            tg.setColour(fountainInk.withAlpha(isDarkMode ? 0.075f : 0.085f));
+            for (int py = 18; py < bounds.getHeight(); py += 36)
+            {
+                for (int px = 18; px < bounds.getWidth(); px += 36)
+                {
+                    const float fx = static_cast<float>(px);
+                    const float fy = static_cast<float>(py);
+                    tg.fillEllipse(fx - 1.1f, fy - 1.1f, 2.2f, 2.2f);
+                    if (((px / 36) + (py / 36)) % 2 == 0)
+                    {
+                        tg.drawLine(fx - 3.5f, fy, fx + 3.5f, fy, 0.7f);
+                        tg.drawLine(fx, fy - 3.5f, fx, fy + 3.5f, 0.7f);
+                    }
+                }
+            }
+        }
     }
 
     g.drawImageAt(cachedTexture, 0, 0);
@@ -169,6 +455,71 @@ void MiMOLookAndFeel::drawSketchBox(juce::Graphics& g, juce::Rectangle<float> bo
     juce::ignoreUnused(seed);
     const float cornerRadius = cardCornerRadius;
     const auto r = bounds.reduced(1.0f);
+
+    if (isComicStyle)
+    {
+        const float cr = juce::jmin(11.0f, r.getHeight() * 0.36f, r.getWidth() * 0.25f);
+        const juce::Colour inkCol = comicInkColour();
+
+        if (!glowColour.isTransparent())
+        {
+            g.setColour(glowColour.withAlpha(0.45f));
+            g.drawRoundedRectangle(r.expanded(2.0f), cr + 2.0f, strokeWidth + 2.0f);
+        }
+
+        if (!dashed)
+        {
+            g.setColour(comicShadowColour().withAlpha(isDarkMode ? 0.44f : 0.20f));
+            g.fillRoundedRectangle(r.translated(1.8f, 2.4f), cr);
+        }
+
+        if (!crayonFill.isTransparent() && fillOpacity > 0.08f && r.getHeight() >= 20.0f && !dashed)
+        {
+            const auto backR = r.translated(-2.0f, -2.2f);
+            g.setColour(crayonFill.interpolatedWith(juce::Colour(0xFFFFD166), 0.16f).withAlpha(juce::jlimit(0.35f, 0.92f, fillOpacity + 0.15f)));
+            g.fillRoundedRectangle(backR, cr);
+            g.setColour(inkCol);
+            g.drawRoundedRectangle(backR, cr, 1.5f);
+        }
+
+        const bool hasFill = (!crayonFill.isTransparent() && fillOpacity > 0.01f);
+        if (!basePaper.isTransparent())
+        {
+            const juce::Colour cardCol = hasFill
+                ? basePaper.interpolatedWith(crayonFill, juce::jlimit(0.0f, 0.72f, fillOpacity * 0.62f))
+                : basePaper;
+            g.setColour(cardCol);
+            g.fillRoundedRectangle(r, cr);
+        }
+        else if (hasFill)
+        {
+            g.setColour(crayonFill.withAlpha(juce::jmin(0.85f, fillOpacity)));
+            g.fillRoundedRectangle(r, cr);
+        }
+
+        if (dashed)
+        {
+            juce::Path p;
+            p.addRoundedRectangle(r, cr);
+            juce::Path dashedPath;
+            const float dashLengths[2] = { 6.0f, 6.0f };
+            juce::PathStrokeType(strokeWidth, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)
+                .createDashedStroke(dashedPath, p, dashLengths, 2);
+            g.setColour(fountainInk.withAlpha(0.85f));
+            g.fillPath(dashedPath);
+        }
+        else
+        {
+            if (r.getWidth() > cr * 2.0f + 8.0f && (!basePaper.isTransparent() || hasFill))
+            {
+                g.setColour(juce::Colours::white.withAlpha(isDarkMode ? 0.14f : 0.55f));
+                g.drawLine(r.getX() + cr, r.getY() + 1.5f, r.getRight() - cr, r.getY() + 1.5f, 1.1f);
+            }
+            g.setColour(inkCol);
+            g.drawRoundedRectangle(r, cr, juce::jmax(1.85f, strokeWidth));
+        }
+        return;
+    }
 
     // Alone esterno per evidenziazione / selezione
     if (!glowColour.isTransparent())
@@ -221,6 +572,108 @@ void MiMOLookAndFeel::drawNeutralFamilyCard(juce::Graphics& g, juce::Rectangle<f
                          : accentOverride;
     if (isBypassed)
         sig = sig.withSaturation(0.08f).withAlpha(0.50f);
+
+    if (isComicStyle)
+    {
+        if (!glowColour.isTransparent())
+        {
+            g.setColour(glowColour.withAlpha(0.45f));
+            g.strokePath(createComicCardPath(r.expanded(2.8f), 16.5f, 3.4f),
+                         juce::PathStrokeType(4.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+
+        const int wPx = juce::jmax(16, juce::roundToInt(r.getWidth()));
+        const int hPx = juce::jmax(16, juce::roundToInt(r.getHeight()));
+        const uint32_t sigArgb = sig.getARGB();
+        const uint8_t flags = static_cast<uint8_t>((isDarkMode ? 1 : 0) | (isBypassed ? 2 : 0) | (isSelected ? 4 : 0));
+
+        auto& cc = cardCache();
+        const uint64_t now = ++cacheClock();
+        for (auto& entry : cc)
+        {
+            if (entry.w == wPx && entry.h == hPx && entry.sigArgb == sigArgb && entry.flags == flags)
+            {
+                entry.lastUse = now;
+                g.drawImage(entry.img, r.getX() - 7.0f, r.getY() - 7.0f,
+                            static_cast<float>(wPx + 16), static_cast<float>(hPx + 18),
+                            0, 0, wPx + 16, hPx + 18);
+                ThemeAssetPack::instance().drawNineSliceCardFrame(g, r);
+                return;
+            }
+        }
+
+        ComicCardCacheEntry newEntry;
+        newEntry.w = wPx;
+        newEntry.h = hPx;
+        newEntry.sigArgb = sigArgb;
+        newEntry.flags = flags;
+        newEntry.lastUse = now;
+        newEntry.img = juce::Image(juce::Image::ARGB, wPx + 16, hPx + 18, true);
+
+        {
+            juce::Graphics ig(newEntry.img);
+            const juce::Rectangle<float> lr(7.0f, 7.0f, static_cast<float>(wPx), static_cast<float>(hPx));
+            const auto cardPath = createComicCardPath(lr, 15.0f, 3.4f);
+            const juce::Colour inkCol = comicInkColour();
+
+            ig.setColour(comicShadowColour().withAlpha(isDarkMode ? 0.56f : 0.22f));
+            ig.fillPath(cardPath, juce::AffineTransform::translation(4.5f, 5.8f));
+
+            auto backPath = cardPath;
+            backPath.applyTransform(juce::AffineTransform::translation(-4.5f, -5.0f));
+            const juce::Colour backGouache = isBypassed
+                ? sig.withAlpha(0.35f)
+                : sig.interpolatedWith(juce::Colour(0xFFFFD166), 0.18f).brighter(isDarkMode ? 0.12f : 0.06f);
+            ig.setColour(backGouache);
+            ig.fillPath(backPath);
+            fillPaperGrain(ig, backPath, 0.14f);
+            ig.setColour(inkCol);
+            ig.strokePath(backPath, juce::PathStrokeType(2.3f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+            const juce::Colour bodyGouache = paperCard.interpolatedWith(sig, isBypassed ? 0.08f : (isDarkMode ? 0.34f : 0.22f));
+            ig.setColour(bodyGouache);
+            ig.fillPath(cardPath);
+
+            {
+                juce::Graphics::ScopedSaveState clipState(ig);
+                ig.reduceClipRegion(cardPath);
+
+                const float headerH = std::min(36.0f, lr.getHeight() * 0.34f);
+                ig.setColour(sig.withAlpha(isBypassed ? 0.10f : (isDarkMode ? 0.26f : 0.32f)));
+                ig.fillRect(lr.getX(), lr.getY(), lr.getWidth(), headerH);
+
+                fillPaperGrain(ig, cardPath, isDarkMode ? 0.17f : 0.14f);
+
+                ig.setColour(juce::Colours::white.withAlpha(isDarkMode ? 0.16f : 0.62f));
+                ig.strokePath(createComicCardPath(lr.reduced(1.5f), 13.5f, 2.8f),
+                              juce::PathStrokeType(1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+                ig.setColour(inkCol.withAlpha(0.55f));
+                ig.drawLine(lr.getX() + 8.0f, lr.getY() + headerH, lr.getRight() - 8.0f, lr.getY() + headerH, 1.5f);
+            }
+
+            ig.setColour(isSelected ? sig.brighter(0.25f) : inkCol);
+            ig.strokePath(cardPath, juce::PathStrokeType(isSelected ? 3.0f : 2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+
+        g.drawImage(newEntry.img, r.getX() - 7.0f, r.getY() - 7.0f,
+                    static_cast<float>(wPx + 16), static_cast<float>(hPx + 18),
+                    0, 0, wPx + 16, hPx + 18);
+
+        if (cc.size() >= 48)
+        {
+            auto oldest = std::min_element(cc.begin(), cc.end(),
+                                           [](const auto& a, const auto& b) { return a.lastUse < b.lastUse; });
+            *oldest = std::move(newEntry);
+        }
+        else
+        {
+            cc.push_back(std::move(newEntry));
+        }
+
+        ThemeAssetPack::instance().drawNineSliceCardFrame(g, r);
+        return;
+    }
 
     // Glow selezione / hover
     if (!glowColour.isTransparent())
@@ -410,8 +863,14 @@ void MiMOLookAndFeel::drawPinJack(juce::Graphics& g, juce::Point<float> pos, flo
             g.strokePath(diamond, juce::PathStrokeType(6.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
-        // Base opaca scura/carta
-        g.setColour(isDarkMode ? juce::Colour(0xFF1E2126) : juce::Colour(0xFFECE7DE));
+        // Base opaca scura/carta + ombra fumetto opzionale
+        if (isComicStyle)
+        {
+            g.setColour(comicShadowColour().withAlpha(0.32f));
+            g.fillPath(diamond, juce::AffineTransform::translation(1.5f, 1.8f));
+        }
+        g.setColour(isComicStyle ? (isDarkMode ? juce::Colour(0xFF29354A) : juce::Colour(0xFFFFFBF2))
+                                 : (isDarkMode ? juce::Colour(0xFF1E2126) : juce::Colour(0xFFECE7DE)));
         g.fillPath(diamond);
 
         // Riempimento interno colore arancio ambra
@@ -426,8 +885,8 @@ void MiMOLookAndFeel::drawPinJack(juce::Graphics& g, juce::Point<float> pos, flo
         g.fillPath(innerDiamond);
 
         // Bordo stilografico scuro o evidenziato
-        g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : fountainInk));
-        g.strokePath(diamond, juce::PathStrokeType(isSelected ? 2.2f : 1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : (isComicStyle ? comicInkColour() : fountainInk)));
+        g.strokePath(diamond, juce::PathStrokeType(isSelected ? 2.4f : (isComicStyle ? 2.2f : 1.6f), juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
     else if (shapeType == PinShapeType::ModulationTri)
     {
@@ -441,7 +900,13 @@ void MiMOLookAndFeel::drawPinJack(juce::Graphics& g, juce::Point<float> pos, flo
         tri.closeSubPath();
 
         // Base opaca
-        g.setColour(isDarkMode ? juce::Colour(0xFF1E2126) : juce::Colour(0xFFECE7DE));
+        if (isComicStyle)
+        {
+            g.setColour(comicShadowColour().withAlpha(0.32f));
+            g.fillPath(tri, juce::AffineTransform::translation(1.5f, 1.8f));
+        }
+        g.setColour(isComicStyle ? (isDarkMode ? juce::Colour(0xFF29354A) : juce::Colour(0xFFFFFBF2))
+                                 : (isDarkMode ? juce::Colour(0xFF1E2126) : juce::Colour(0xFFECE7DE)));
         g.fillPath(tri);
 
         // Riempimento interno pastello crayon
@@ -455,8 +920,8 @@ void MiMOLookAndFeel::drawPinJack(juce::Graphics& g, juce::Point<float> pos, flo
         g.fillPath(innerTri);
 
         // Bordo stilografico
-        g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : fountainInk));
-        g.strokePath(tri, juce::PathStrokeType(isSelected ? 2.2f : 1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : (isComicStyle ? comicInkColour() : fountainInk)));
+        g.strokePath(tri, juce::PathStrokeType(isSelected ? 2.4f : (isComicStyle ? 2.2f : 1.6f), juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
     else if (shapeType == PinShapeType::SyncSquare)
     {
@@ -477,7 +942,13 @@ void MiMOLookAndFeel::drawPinJack(juce::Graphics& g, juce::Point<float> pos, flo
         }
 
         // Base opaca scura o carta
-        g.setColour(isDarkMode ? juce::Colour(0xFF1E2126) : juce::Colour(0xFFECE7DE));
+        if (isComicStyle)
+        {
+            g.setColour(comicShadowColour().withAlpha(0.32f));
+            g.fillRoundedRectangle(sq.translated(1.5f, 1.8f), 2.5f);
+        }
+        g.setColour(isComicStyle ? (isDarkMode ? juce::Colour(0xFF29354A) : juce::Colour(0xFFFFFBF2))
+                                 : (isDarkMode ? juce::Colour(0xFF1E2126) : juce::Colour(0xFFECE7DE)));
         g.fillRoundedRectangle(sq, 2.0f);
 
         // Riempimento interno colore giallo/ocra vivo
@@ -486,8 +957,8 @@ void MiMOLookAndFeel::drawPinJack(juce::Graphics& g, juce::Point<float> pos, flo
         g.fillRoundedRectangle(juce::Rectangle<float>(pos.x - innerHalf, pos.y - innerHalf, innerHalf * 2.0f, innerHalf * 2.0f), 1.5f);
 
         // Bordo stilografico scuro o evidenziato
-        g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : fountainInk));
-        g.drawRoundedRectangle(sq, 2.0f, isSelected ? 2.2f : 1.6f);
+        g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : (isComicStyle ? comicInkColour() : fountainInk)));
+        g.drawRoundedRectangle(sq, 2.0f, isSelected ? 2.4f : (isComicStyle ? 2.2f : 1.6f));
     }
     else if (shapeType == PinShapeType::MidiPentagon)
     {
@@ -522,7 +993,13 @@ void MiMOLookAndFeel::drawPinJack(juce::Graphics& g, juce::Point<float> pos, flo
         }
 
         // Base opaca scura/carta
-        g.setColour(isDarkMode ? juce::Colour(0xFF1E2126) : juce::Colour(0xFFECE7DE));
+        if (isComicStyle)
+        {
+            g.setColour(comicShadowColour().withAlpha(0.32f));
+            g.fillPath(pent, juce::AffineTransform::translation(1.5f, 1.8f));
+        }
+        g.setColour(isComicStyle ? (isDarkMode ? juce::Colour(0xFF29354A) : juce::Colour(0xFFFFFBF2))
+                                 : (isDarkMode ? juce::Colour(0xFF1E2126) : juce::Colour(0xFFECE7DE)));
         g.fillPath(pent);
 
         // Contatto interno pastello MIDI
@@ -530,8 +1007,8 @@ void MiMOLookAndFeel::drawPinJack(juce::Graphics& g, juce::Point<float> pos, flo
         g.fillPath(makePentagon(r * 0.62f));
 
         // Bordo stilografico scuro o evidenziato
-        g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : fountainInk));
-        g.strokePath(pent, juce::PathStrokeType(isSelected ? 2.2f : 1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : (isComicStyle ? comicInkColour() : fountainInk)));
+        g.strokePath(pent, juce::PathStrokeType(isSelected ? 2.4f : (isComicStyle ? 2.2f : 1.6f), juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
     else if (shapeType == PinShapeType::VisualHexagon)
     {
@@ -564,14 +1041,20 @@ void MiMOLookAndFeel::drawPinJack(juce::Graphics& g, juce::Point<float> pos, flo
             g.strokePath(hex, juce::PathStrokeType(5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
-        g.setColour(isDarkMode ? juce::Colour(0xFF1E2126) : juce::Colour(0xFFECE7DE));
+        if (isComicStyle)
+        {
+            g.setColour(comicShadowColour().withAlpha(0.32f));
+            g.fillPath(hex, juce::AffineTransform::translation(1.5f, 1.8f));
+        }
+        g.setColour(isComicStyle ? (isDarkMode ? juce::Colour(0xFF29354A) : juce::Colour(0xFFFFFBF2))
+                                 : (isDarkMode ? juce::Colour(0xFF1E2126) : juce::Colour(0xFFECE7DE)));
         g.fillPath(hex);
 
         g.setColour(colour);
         g.fillPath(makeHexagon(r * 0.60f));
 
-        g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : fountainInk));
-        g.strokePath(hex, juce::PathStrokeType(isSelected ? 2.2f : 1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : (isComicStyle ? comicInkColour() : fountainInk)));
+        g.strokePath(hex, juce::PathStrokeType(isSelected ? 2.4f : (isComicStyle ? 2.2f : 1.6f), juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
     else
     {
@@ -585,7 +1068,13 @@ void MiMOLookAndFeel::drawPinJack(juce::Graphics& g, juce::Point<float> pos, flo
             g.setColour(colour.withAlpha(0.60f));
             g.drawEllipse(pos.x - r - 2.0f, pos.y - r - 2.0f, (r + 2.0f) * 2.0f, (r + 2.0f) * 2.0f, 3.0f);
         }
-        g.setColour(isDarkMode ? juce::Colour(0xFF1E2126) : juce::Colour(0xFFECE7DE));
+        if (isComicStyle)
+        {
+            g.setColour(comicShadowColour().withAlpha(0.32f));
+            g.fillEllipse(pos.x - r + 1.5f, pos.y - r + 1.8f, r * 2.0f, r * 2.0f);
+        }
+        g.setColour(isComicStyle ? (isDarkMode ? juce::Colour(0xFF29354A) : juce::Colour(0xFFFFFBF2))
+                                 : (isDarkMode ? juce::Colour(0xFF1E2126) : juce::Colour(0xFFECE7DE)));
         g.fillEllipse(pos.x - r, pos.y - r, r * 2.0f, r * 2.0f);
 
         // Contatto interno inchiostro
@@ -594,8 +1083,8 @@ void MiMOLookAndFeel::drawPinJack(juce::Graphics& g, juce::Point<float> pos, flo
         g.fillEllipse(pos.x - ir, pos.y - ir, ir * 2.0f, ir * 2.0f);
 
         // Bordo esterno presa jack
-        g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : fountainInk));
-        g.drawEllipse(pos.x - r, pos.y - r, r * 2.0f, r * 2.0f, isSelected ? 2.2f : 1.6f);
+        g.setColour(isHovered ? crayonOchre : (isSelected ? crayonCherry : (isComicStyle ? comicInkColour() : fountainInk)));
+        g.drawEllipse(pos.x - r, pos.y - r, r * 2.0f, r * 2.0f, isSelected ? 2.4f : (isComicStyle ? 2.2f : 1.6f));
     }
 }
 
@@ -610,12 +1099,118 @@ void MiMOLookAndFeel::drawInkCable(juce::Graphics& g, juce::Point<float> start, 
                                    float pulseAlpha)
 {
     const float amp = (isModulation || isTrigger) ? 2.3f : 1.7f;
-    const auto d1 = createInkCablePath(start, end, freehandNorm, seed, boilTick, amp, startNormal, endNormal);
+    const bool needDashedSpine = (isTrigger || isModulation || isExposeCable);
+    const int sx = juce::roundToInt(start.x);
+    const int sy = juce::roundToInt(start.y);
+    const int ex = juce::roundToInt(end.x);
+    const int ey = juce::roundToInt(end.y);
+    const uint8_t cFlags = static_cast<uint8_t>((isModulation ? 1 : 0) | (isTrigger ? 2 : 0) | (isExposeCable ? 4 : 0) | (isComicStyle ? 8 : 0));
+
+    const CableGeomCacheEntry* cachedCable = nullptr;
+    if (freehandNorm.empty())
+    {
+        auto& cList = cableCache();
+        const uint64_t now = ++cacheClock();
+        for (auto& entry : cList)
+        {
+            if (entry.sx == sx && entry.sy == sy && entry.ex == ex && entry.ey == ey &&
+                entry.seed == seed && entry.boilTick == boilTick && entry.flags == cFlags)
+            {
+                entry.lastUse = now;
+                cachedCable = &entry;
+                break;
+            }
+        }
+        if (cachedCable == nullptr)
+        {
+            CableGeomCacheEntry entry;
+            entry.sx = sx; entry.sy = sy; entry.ex = ex; entry.ey = ey;
+            entry.seed = seed; entry.boilTick = boilTick; entry.flags = cFlags;
+            entry.lastUse = now;
+            entry.basePath = createInkCablePath(start, end, freehandNorm, seed, boilTick, amp, startNormal, endNormal);
+            if (needDashedSpine)
+            {
+                const float sLen[2] = { isExposeCable ? 3.5f : 7.0f, 5.0f };
+                juce::PathStrokeType(isComicStyle ? 1.35f : 1.3f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)
+                    .createDashedStroke(entry.dashedSpine, entry.basePath, sLen, 2);
+            }
+            if (cList.size() >= 96)
+            {
+                auto oldest = std::min_element(cList.begin(), cList.end(),
+                                               [](const auto& a, const auto& b) { return a.lastUse < b.lastUse; });
+                *oldest = std::move(entry);
+                cachedCable = &(*oldest);
+            }
+            else
+            {
+                cList.push_back(std::move(entry));
+                cachedCable = &cList.back();
+            }
+        }
+    }
+
+    juce::Path tempPath;
+    juce::Path tempDashed;
+    if (cachedCable == nullptr)
+    {
+        tempPath = createInkCablePath(start, end, freehandNorm, seed, boilTick, amp, startNormal, endNormal);
+        if (needDashedSpine)
+        {
+            const float sLen[2] = { isExposeCable ? 3.5f : 7.0f, 5.0f };
+            juce::PathStrokeType(isComicStyle ? 1.35f : 1.3f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)
+                .createDashedStroke(tempDashed, tempPath, sLen, 2);
+        }
+    }
+    const juce::Path& d1 = (cachedCable != nullptr) ? cachedCable->basePath : tempPath;
+    const juce::Path& dashedSpine = (cachedCable != nullptr) ? cachedCable->dashedSpine : tempDashed;
 
     if (isHighlighted)
     {
         g.setColour(crayonCherry.withAlpha(0.65f));
         g.strokePath(d1, juce::PathStrokeType(14.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    if (isComicStyle)
+    {
+        const juce::Colour trigCol(0xFFFF7A18);
+        const bool hasCustomCol = (modColour != fountainInk && !modColour.isTransparent() && modColour != juce::Colour(0x00000000));
+        const juce::Colour waxCol = isTrigger ? trigCol
+                                              : (hasCustomCol ? modColour : (isDarkMode ? familyInput : fountainInk));
+        const juce::Colour inkCol = comicInkColour();
+
+        if (isTrigger && pulseAlpha > 0.05f)
+        {
+            g.setColour(trigCol.withAlpha(pulseAlpha * 0.58f));
+            g.strokePath(d1, juce::PathStrokeType(9.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+
+        // Cavo leggero a pastello a cera (4 passate snelle senza createDashedStroke per frame)
+        g.setColour(waxCol.withAlpha(0.38f));
+        g.strokePath(d1, juce::PathStrokeType(4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        g.setColour(waxCol.withAlpha(0.92f));
+        g.strokePath(d1, juce::PathStrokeType(2.35f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        {
+            auto sideFiber = d1;
+            sideFiber.applyTransform(juce::AffineTransform::translation(-0.9f, -0.8f));
+            g.setColour(waxCol.brighter(0.24f).withAlpha(0.58f));
+            g.strokePath(sideFiber, juce::PathStrokeType(1.15f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+
+        if (needDashedSpine)
+        {
+            g.setColour(inkCol.withAlpha(0.84f));
+            g.fillPath(dashedSpine);
+        }
+        else
+        {
+            auto shadowCurve = d1;
+            shadowCurve.applyTransform(juce::AffineTransform::translation(0.6f, 1.1f));
+            g.setColour(inkCol.withAlpha(0.42f));
+            g.strokePath(shadowCurve, juce::PathStrokeType(1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        return;
     }
 
     if (isTrigger)
@@ -631,13 +1226,8 @@ void MiMOLookAndFeel::drawInkCable(juce::Graphics& g, juce::Point<float> start, 
         g.setColour(trigCol.withAlpha(0.90f));
         g.strokePath(d1, juce::PathStrokeType(4.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-        // Tratteggio stilografico per evidenziare il flusso a impulsi
-        juce::Path dashed;
-        const float dashLen[2] = { 8.0f, 6.0f };
-        juce::PathStrokeType(1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)
-            .createDashedStroke(dashed, d1, dashLen, 2);
         g.setColour(fountainInk);
-        g.fillPath(dashed);
+        g.fillPath(dashedSpine);
     }
     else if (!isModulation && !isExposeCable)
     {
@@ -662,12 +1252,8 @@ void MiMOLookAndFeel::drawInkCable(juce::Graphics& g, juce::Point<float> start, 
         g.setColour(modColour.withAlpha(0.85f));
         g.strokePath(d1, juce::PathStrokeType(5.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-        juce::Path dashed;
-        const float dashLen[2] = { isExposeCable ? 3.0f : 7.0f, 5.0f };
-        juce::PathStrokeType(1.3f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)
-            .createDashedStroke(dashed, d1, dashLen, 2);
         g.setColour(fountainInk);
-        g.fillPath(dashed);
+        g.fillPath(dashedSpine);
     }
 }
 
@@ -703,8 +1289,18 @@ void MiMOLookAndFeel::drawCrayonKnob(juce::Graphics& g, juce::Rectangle<float> b
     {
         juce::Path activeArc;
         activeArc.addCentredArc(centre.x, centre.y, radius - 1.5f, radius - 1.5f, 0.0f, startAngle, curAngle, true);
-        g.setColour(crayonColour.withAlpha(0.88f));
-        g.strokePath(activeArc, juce::PathStrokeType(6.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        if (isComicStyle)
+        {
+            g.setColour(crayonColour.withAlpha(0.30f));
+            g.strokePath(activeArc, juce::PathStrokeType(8.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour(crayonColour.withAlpha(0.92f));
+            g.strokePath(activeArc, juce::PathStrokeType(5.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        else
+        {
+            g.setColour(crayonColour.withAlpha(0.88f));
+            g.strokePath(activeArc, juce::PathStrokeType(6.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
     }
 
     // 4. Disco interno / SVG vettoriale Fase B
@@ -713,11 +1309,22 @@ void MiMOLookAndFeel::drawCrayonKnob(juce::Graphics& g, juce::Rectangle<float> b
     if (!ThemeAssetPack::instance().hasVectorKnob()
         || !ThemeAssetPack::instance().drawVectorKnobOverlay(g, knobBounds, curAngle))
     {
+        if (isComicStyle)
+        {
+            g.setColour(comicShadowColour().withAlpha(isDarkMode ? 0.52f : 0.22f));
+            g.fillEllipse(knobBounds.translated(2.0f, 2.8f));
+        }
+
         g.setColour(paperCard);
         g.fillEllipse(knobBounds);
 
-        g.setColour(fountainInk);
-        g.drawEllipse(knobBounds, 1.5f);
+        g.setColour(isComicStyle ? comicInkColour() : fountainInk);
+        g.drawEllipse(knobBounds, isComicStyle ? 2.3f : 1.5f);
+        if (isComicStyle && isDarkMode)
+        {
+            g.setColour(crayonColour.withAlpha(0.38f));
+            g.drawEllipse(knobBounds.reduced(1.8f), 1.1f);
+        }
 
         // 5. Lancetta a inchiostro
         const juce::Point<float> p1(
@@ -728,7 +1335,8 @@ void MiMOLookAndFeel::drawCrayonKnob(juce::Graphics& g, juce::Rectangle<float> b
             centre.x + std::sin(curAngle) * (innerR - 2.0f),
             centre.y - std::cos(curAngle) * (innerR - 2.0f)
         );
-        g.drawLine(p1.x, p1.y, p2.x, p2.y, 2.0f);
+        g.setColour(fountainInk);
+        g.drawLine(p1.x, p1.y, p2.x, p2.y, isComicStyle ? 2.6f : 2.0f);
     }
 
     // 6. Testi
@@ -761,16 +1369,28 @@ void MiMOLookAndFeel::drawCrayonToggleButton(juce::Graphics& g, juce::Rectangle<
         g.drawRoundedRectangle(cap.expanded(3.0f), 9.0f, 2.0f);
     }
 
+    const float capR = isComicStyle ? 10.0f : 7.0f;
+    if (isComicStyle && isOn)
+    {
+        const auto backCap = cap.translated(-2.0f, -2.2f);
+        g.setColour(crayonColour.interpolatedWith(juce::Colour(0xFFFFD166), 0.18f));
+        g.fillRoundedRectangle(backCap, capR);
+        g.setColour(comicInkColour());
+        g.drawRoundedRectangle(backCap, capR, 1.6f);
+    }
+
     // Ombra tattile sottostante
-    g.setColour(fountainInk.withAlpha(0.18f));
-    g.fillRoundedRectangle(cap.translated(0.0f, isOn ? 1.0f : 2.5f), 7.0f);
+    g.setColour(isComicStyle ? comicShadowColour().withAlpha(isDarkMode ? 0.50f : 0.22f)
+                             : fountainInk.withAlpha(0.18f));
+    g.fillRoundedRectangle(isComicStyle ? cap.translated(2.0f, 2.8f)
+                                        : cap.translated(0.0f, isOn ? 1.0f : 2.5f), capR);
 
-    const juce::Colour fillCol = isOn ? crayonColour.withAlpha(0.86f) : paperCard;
+    const juce::Colour fillCol = isOn ? crayonColour.withAlpha(0.90f) : paperCard;
     g.setColour(fillCol);
-    g.fillRoundedRectangle(cap, 7.0f);
+    g.fillRoundedRectangle(cap, capR);
 
-    g.setColour(isOn ? fountainInk : fountainInk.withAlpha(0.55f));
-    g.drawRoundedRectangle(cap, 7.0f, 1.5f);
+    g.setColour(isComicStyle ? comicInkColour() : (isOn ? fountainInk : fountainInk.withAlpha(0.55f)));
+    g.drawRoundedRectangle(cap, capR, isComicStyle ? 2.2f : 1.5f);
 
     // LED stato
     const juce::Rectangle<float> led(cap.getCentreX() - 4.0f, cap.getY() + 5.0f, 8.0f, 8.0f);
@@ -810,26 +1430,31 @@ void MiMOLookAndFeel::drawCrayonFader(juce::Graphics& g, juce::Rectangle<float> 
         g.drawRoundedRectangle(track.expanded(4.0f), 6.0f, 2.0f);
     }
 
-    g.setColour(fountainInk.withAlpha(0.16f));
+    g.setColour(isComicStyle ? paperBg.withAlpha(0.92f) : fountainInk.withAlpha(0.16f));
     g.fillRoundedRectangle(track, 4.0f);
-    g.setColour(fountainInk.withAlpha(0.40f));
-    g.drawRoundedRectangle(track, 4.0f, 1.2f);
+    g.setColour(isComicStyle ? comicInkColour() : fountainInk.withAlpha(0.40f));
+    g.drawRoundedRectangle(track, 4.0f, isComicStyle ? 1.9f : 1.2f);
 
     const float fillH = trackH * clamped;
     if (fillH > 1.0f)
     {
         const juce::Rectangle<float> active(track.getX() + 1.5f, track.getBottom() - fillH,
                                             track.getWidth() - 3.0f, fillH);
-        g.setColour(crayonColour.withAlpha(0.86f));
+        g.setColour(crayonColour.withAlpha(isComicStyle ? 0.92f : 0.86f));
         g.fillRoundedRectangle(active, 3.0f);
     }
 
     const float thumbY = track.getBottom() - clamped * (trackH - 8.0f) - 4.0f;
     const juce::Rectangle<float> thumb(bounds.getCentreX() - 12.0f, thumbY - 4.5f, 24.0f, 9.0f);
+    if (isComicStyle)
+    {
+        g.setColour(comicShadowColour().withAlpha(0.35f));
+        g.fillRoundedRectangle(thumb.translated(1.4f, 1.8f), 4.0f);
+    }
     g.setColour(paperCard);
-    g.fillRoundedRectangle(thumb, 3.5f);
-    g.setColour(fountainInk);
-    g.drawRoundedRectangle(thumb, 3.5f, 1.4f);
+    g.fillRoundedRectangle(thumb, isComicStyle ? 4.0f : 3.5f);
+    g.setColour(isComicStyle ? comicInkColour() : fountainInk);
+    g.drawRoundedRectangle(thumb, isComicStyle ? 4.0f : 3.5f, isComicStyle ? 2.0f : 1.4f);
     g.drawLine(thumb.getX() + 5.0f, thumb.getCentreY(), thumb.getRight() - 5.0f, thumb.getCentreY(), 1.2f);
 
     const int textY = static_cast<int>(track.getBottom() + 4.0f);
@@ -885,17 +1510,22 @@ void MiMOLookAndFeel::drawModWheel(juce::Graphics& g, juce::Rectangle<float> bou
     }
 
     // Bordo housing
-    g.setColour(fountainInk);
-    g.drawRoundedRectangle(wheel, 4.5f, 1.5f);
+    g.setColour(isComicStyle ? comicInkColour() : fountainInk);
+    g.drawRoundedRectangle(wheel, 4.5f, isComicStyle ? 2.0f : 1.5f);
 
     // Tacca cursore luminosa ad alto contrasto
     const float thumbY = juce::jlimit(wheel.getY() + 3.0f, wheel.getBottom() - 3.0f,
                                       wheel.getBottom() - clamped * wheel.getHeight());
     const juce::Rectangle<float> thumb(wheel.getX() + 2.0f, thumbY - 2.5f, wheel.getWidth() - 4.0f, 5.0f);
+    if (isComicStyle)
+    {
+        g.setColour(comicShadowColour().withAlpha(0.35f));
+        g.fillRoundedRectangle(thumb.translated(1.2f, 1.5f), 2.5f);
+    }
     g.setColour(accentColour);
     g.fillRoundedRectangle(thumb, 2.0f);
-    g.setColour(juce::Colour(0xFF14161B));
-    g.drawRoundedRectangle(thumb, 2.0f, 1.0f);
+    g.setColour(isComicStyle ? comicInkColour() : juce::Colour(0xFF14161B));
+    g.drawRoundedRectangle(thumb, 2.0f, isComicStyle ? 1.6f : 1.0f);
 
     // Etichetta e valore allineati al piede come drawCrayonKnob
     const int textY = static_cast<int>(wheel.getBottom() + 4.0f);

@@ -73,6 +73,7 @@ struct ThemeMetrics
     float strokeWidth      = 1.8f;
     int   gridStepPx       = 8;
     float baseFontSize     = 13.0f;
+    bool  comicStyle       = false;
 };
 
 struct ThemeDefinition
@@ -106,6 +107,7 @@ public:
 
     const ThemePalette& getActivePalette(bool darkMode) const noexcept;
     const ThemeMetrics& getMetrics() const noexcept;
+    bool isComicStyleActive() const noexcept { return activeTheme.metrics.comicStyle; }
     juce::Colour getFamilyColour(ModuleFamily fam, bool darkMode) const noexcept;
     juce::StringArray getValidationWarnings() const;
 
@@ -129,6 +131,7 @@ public:
     static juce::String getPinShapeLabel(PinShapeType shape);
 
     static ThemeDefinition makeBuiltinDefaultTheme();
+    static ThemeDefinition makeBuiltinComicTheme();
 
 private:
     ThemeManager();

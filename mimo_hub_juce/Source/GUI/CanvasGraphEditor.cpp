@@ -1,4 +1,5 @@
 #include "CanvasGraphEditor.h"
+#include "CanvasLayoutSolver.h"
 #include "TrackCardGroupUi.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
@@ -48,9 +49,13 @@ void CanvasGraphEditor::toggleDrumInCanvas(MainComponent& comp)
             drum.outputGroups.push_back(grp);
         }
         drum.size.y = CanvasGeometry::getNodeCalculatedHeight(drum);
+        const auto slot = CanvasLayoutSolver::findFreeWorldSlot(comp, SemanticZone::LeftInput, drum.size);
+        drum.pos = slot;
+        drum.targetPos = slot;
         comp.nodes.push_back(drum);
 
         comp.cables.push_back({ "c-drum-pi", "hw-drum", "audio:out", "rockpi", "audio:p1", false, MiMOLookAndFeel::fountainInk, {} });
+        CanvasLayoutSolver::resolveOverlapsSmoothly(comp, "hw-drum");
     }
 
     comp.updateHardwareDeviceStates();
@@ -88,7 +93,11 @@ void CanvasGraphEditor::toggleMicInCanvas(MainComponent& comp)
             { "env",   "Dynamic Env Follower",  MiMOLookAndFeel::crayonPeach },
             { "gate",  "Gate Voce (On/Off)",    MiMOLookAndFeel::crayonMint }
         };
+        const auto slot = CanvasLayoutSolver::findFreeWorldSlot(comp, SemanticZone::LeftInput, micNode.size);
+        micNode.pos = slot;
+        micNode.targetPos = slot;
         comp.nodes.push_back(micNode);
+        CanvasLayoutSolver::resolveOverlapsSmoothly(comp, "hw-mic");
         comp.startRealMicrophone();
     }
 
@@ -760,6 +769,7 @@ void CanvasGraphEditor::toggleVisionModuleInCanvas(MainComponent& comp, const ju
 
     comp.syncVisionConfig();
     comp.updateHardwareDeviceStates();
+    CanvasLayoutSolver::resolveOverlapsSmoothly(comp);
     comp.syncAudioRoutes();
     comp.repaint();
 }
@@ -1062,6 +1072,7 @@ void CanvasGraphEditor::deleteNode(MainComponent& comp, const juce::String& node
     if (comp.selectedNodeId == nodeId)
         comp.selectedNodeId.clear();
 
+    CanvasLayoutSolver::resolveOverlapsSmoothly(comp);
     comp.syncAudioRoutes();
     comp.repaint();
 }

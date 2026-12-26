@@ -56,6 +56,8 @@ public:
 
     void setBpm(float newBpm) override { bpmParam.store(juce::jlimit(30.0f, 300.0f, newBpm)); }
     float getBpm() const noexcept override { return bpmParam.load(); }
+    void setSteps(int newSteps) override { stepsPerChord.store(juce::jlimit(1, 64, newSteps), std::memory_order_release); }
+    int getSteps() const noexcept override { return stepsPerChord.load(std::memory_order_acquire); }
 
     void setTransportPlaying(bool isPlaying) noexcept override { transportRunning.store(isPlaying); }
     void rewindTransport() noexcept override
@@ -270,8 +272,9 @@ public:
         const float tone = toneParam.load();
         const int rhythm = rhythmModeParam.load();
 
-        // Cambio accordo ogni 4 battiti (1 battuta) per Pad/Piano, 2 battiti per Stab/Pulse
-        const double beatsPerChord = (rhythm <= 1) ? 4.0 : 2.0;
+        // Cambio accordo proporzionale agli step di sync (default 16 step = 4 battiti)
+        const double baseBeats = static_cast<double>(juce::jlimit(1, 64, stepsPerChord.load(std::memory_order_acquire))) * 0.25;
+        const double beatsPerChord = (rhythm <= 1) ? baseBeats : (baseBeats * 0.5);
         const double chordDurationSamples = (60.0 / static_cast<double>(bpm)) * beatsPerChord * sampleRate;
         const double phaseInc = 1.0 / std::max(100.0, chordDurationSamples);
         const double subTicks = (rhythm == 0) ? 1.0 : ((rhythm == 1) ? 4.0 : 8.0);
@@ -477,6 +480,7 @@ private:
     std::atomic<float> bpmParam { 120.0f };
     std::atomic<float> motionParam { 0.90f };
     std::atomic<int>   typeParam { 1 };
+    std::atomic<int>   stepsPerChord { 16 };
     std::atomic<int>   rhythmModeParam { 0 };
     std::atomic<int>   spreadParam { 0 };
     std::atomic<float> toneParam { 0.45f };

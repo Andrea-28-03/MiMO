@@ -116,6 +116,7 @@ juce::var serializeNode(const mimo::CanvasNode& n)
     o->setProperty("luaScriptPath", n.luaScriptPath);
     o->setProperty("luaScriptInline", n.luaScriptInline);
     o->setProperty("activePatternVariant", n.activePatternVariant);
+    o->setProperty("pcKeyboardMode", n.pcKeyboardMode);
     juce::Array<juce::var> varSnaps;
     for (const auto& s : n.patternVariantSnapshots) varSnaps.add(s);
     o->setProperty("patternVariantSnapshots", varSnaps);
@@ -280,6 +281,7 @@ mimo::CanvasNode deserializeNode(const juce::var& v, const juce::File& projectDi
     n.luaScriptPath   = resolvePath(o->getProperty("luaScriptPath").toString());
     n.luaScriptInline = o->getProperty("luaScriptInline").toString();
     n.activePatternVariant = o->hasProperty("activePatternVariant") ? juce::jlimit(0, 3, static_cast<int>(o->getProperty("activePatternVariant"))) : 0;
+    n.pcKeyboardMode       = o->hasProperty("pcKeyboardMode") ? static_cast<bool>(o->getProperty("pcKeyboardMode")) : true;
     if (auto* vs = o->getProperty("patternVariantSnapshots").getArray())
         for (int i = 0; i < juce::jmin(4, vs->size()); ++i)
             n.patternVariantSnapshots[static_cast<size_t>(i)] = (*vs)[i].toString();

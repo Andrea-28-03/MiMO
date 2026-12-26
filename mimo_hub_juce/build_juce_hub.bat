@@ -146,7 +146,16 @@ if exist "%~dp0Resources\modules" (
         exit /b 1
     )
 )
-echo [OK] Copie aggiornate in "!ROOT_EXE!", "!DST_EXE!" e Resources\mediapipe
+if exist "%~dp0Resources\Mascot" (
+    if not exist "!DST_DIR!\Resources\Mascot" mkdir "!DST_DIR!\Resources\Mascot"
+    xcopy /e /y /i /q "%~dp0Resources\Mascot\*.*" "!DST_DIR!\Resources\Mascot\"
+    if errorlevel 1 (
+        echo [ERRORE] Copia Resources\Mascot fallita in "!DST_DIR!\Resources\Mascot".
+        if "!NO_PAUSE!"=="0" pause
+        exit /b 1
+    )
+)
+echo [OK] Copie aggiornate in "!ROOT_EXE!", "!DST_EXE!", Resources\mediapipe e Resources\Mascot
 echo.
 
 if "!NO_PAUSE!"=="0" pause

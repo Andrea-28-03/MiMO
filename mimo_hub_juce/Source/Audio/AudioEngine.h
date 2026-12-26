@@ -363,6 +363,7 @@ public:
 
 private:
     void updateExplicitSyncFlagsLocked() noexcept;
+    void panicRemovedMidiTargetsLocked(const std::vector<NodeAudioRoute>& newRoutes) noexcept;
     void applyAmbientSyncLocked(bool forcePlayState, bool forceRewind, bool forceBpmKey) noexcept;
     void syncAllSequencersToBeatLocked(double beatPos, float bpm, bool forceSync) noexcept;
     void propagateBpmSyncLocked(const juce::String& sourceNodeId, float newBpm) noexcept;

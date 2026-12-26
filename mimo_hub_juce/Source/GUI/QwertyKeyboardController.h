@@ -41,6 +41,10 @@ public:
         }
     }
 
+    static bool isMidiKeyboardConnectedToMixer(const MainComponent& comp, const juce::String& kbdNodeId) noexcept;
+    static std::vector<juce::String> findActivePcKeyboardNodes(const MainComponent& comp);
+    static void releaseAllActiveNotes(MainComponent& comp);
+
     static bool handleKeyPressed(MainComponent& comp, const juce::KeyPress& key);
     static void pollKeyReleases(MainComponent& comp);
     static void paintFloatingHud(juce::Graphics& g, MainComponent& comp);

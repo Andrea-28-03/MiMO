@@ -147,7 +147,7 @@ public:
 
     void allNotesOffPanic() noexcept override
     {
-        midiQueue.clear();
+        midiQueue.flushAllActiveToNoteOff();
         const int cur = activeNote.exchange(-1, std::memory_order_acq_rel);
         if (cur >= 0) midiQueue.schedule(0, cur, 0.0f, false);
     }

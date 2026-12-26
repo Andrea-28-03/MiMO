@@ -169,6 +169,74 @@ ThemeDefinition ThemeManager::makeBuiltinDefaultTheme()
     return def;
 }
 
+ThemeDefinition ThemeManager::makeBuiltinComicTheme()
+{
+    ThemeDefinition def;
+    def.id      = "mimo_comic_sketch";
+    def.name    = "Fumetto MiMO";
+    def.author  = "MiMO Studio";
+    def.license = "MIT";
+
+    def.metrics.cardCornerRadius = 15.0f;
+    def.metrics.strokeWidth      = 2.4f;
+    def.metrics.gridStepPx       = 8;
+    def.metrics.baseFontSize     = 13.0f;
+    def.metrics.comicStyle       = true;
+
+    // Light Mode ("Carta Cotone 300g & Pastelli" + inchiostro fumetto scuro)
+    def.light.paperBg       = juce::Colour(0xfff2e9d8);
+    def.light.paperCard     = juce::Colour(0xfffffbf2);
+    def.light.polaroidWhite = juce::Colour(0xffffffff);
+    def.light.fountainInk   = juce::Colour(0xff191716);
+    def.light.inkMuted      = juce::Colour(0xff5a5248);
+    def.light.borderSubtle  = juce::Colour(0xff191716);
+    def.light.alarmRed      = juce::Colour(0xffd9383a);
+    def.light.focusRing     = juce::Colour(0xff125a9e);
+
+    def.light.crayonCherry  = juce::Colour(0xffe25950);
+    def.light.crayonOchre   = juce::Colour(0xffd99518);
+    def.light.crayonSage    = juce::Colour(0xff229d69);
+    def.light.crayonCyan    = juce::Colour(0xff1678be);
+    def.light.crayonLilac   = juce::Colour(0xff7b4cdd);
+    def.light.crayonPeach   = juce::Colour(0xffea7d4a);
+    def.light.crayonMint    = juce::Colour(0xff38b889);
+
+    def.light.familyInput      = juce::Colour(0xff1678be);
+    def.light.familyInstrument = juce::Colour(0xffe25950);
+    def.light.familyEffect     = juce::Colour(0xff7b4cdd);
+    def.light.familyTempo      = juce::Colour(0xffd99518);
+    def.light.familyMix        = juce::Colour(0xff229d69);
+    def.light.familyVisual     = juce::Colour(0xffcc457c);
+
+    // Dark Mode ("Lavagna & Cartoncino Fumetto" sollevato per far risaltare contorni e ombre dure)
+    def.dark.paperBg       = juce::Colour(0xff1b2230);
+    def.dark.paperCard     = juce::Colour(0xff27344a);
+    def.dark.polaroidWhite = juce::Colour(0xff31415c);
+    def.dark.fountainInk   = juce::Colour(0xfffffbf2);
+    def.dark.inkMuted      = juce::Colour(0xffc2cedf);
+    def.dark.borderSubtle  = juce::Colour(0xff0d1017);
+    def.dark.alarmRed      = juce::Colour(0xffff5a5f);
+    def.dark.focusRing     = juce::Colour(0xff38bdf8);
+
+    def.dark.crayonCherry  = juce::Colour(0xfff47a72);
+    def.dark.crayonOchre   = juce::Colour(0xffffca54);
+    def.dark.crayonSage    = juce::Colour(0xff42ce90);
+    def.dark.crayonCyan    = juce::Colour(0xff38b6e8);
+    def.dark.crayonLilac   = juce::Colour(0xffa682f5);
+    def.dark.crayonPeach   = juce::Colour(0xffff9b6a);
+    def.dark.crayonMint    = juce::Colour(0xff42ce90);
+
+    def.dark.familyInput      = juce::Colour(0xff38b6e8);
+    def.dark.familyInstrument = juce::Colour(0xfff47a72);
+    def.dark.familyEffect     = juce::Colour(0xffa682f5);
+    def.dark.familyTempo      = juce::Colour(0xffffca54);
+    def.dark.familyMix        = juce::Colour(0xff42ce90);
+    def.dark.familyVisual     = juce::Colour(0xfff06da2);
+
+    validateAndSanitize(def);
+    return def;
+}
+
 std::vector<juce::File> ThemeManager::discoverThemeFiles() const
 {
     std::vector<juce::File> results;
@@ -242,6 +310,7 @@ bool ThemeManager::loadThemeFromFile(const juce::File& jsonFile)
         if (mObj.hasProperty("strokeWidth"))      def.metrics.strokeWidth      = juce::jlimit(1.0f, 4.0f,  static_cast<float>(mObj["strokeWidth"]));
         if (mObj.hasProperty("gridStepPx"))       def.metrics.gridStepPx       = juce::jlimit(4,    16,    static_cast<int>(mObj["gridStepPx"]));
         if (mObj.hasProperty("baseFontSize"))     def.metrics.baseFontSize     = juce::jlimit(11.0f, 18.0f, static_cast<float>(mObj["baseFontSize"]));
+        if (mObj.hasProperty("comicStyle"))       def.metrics.comicStyle       = static_cast<bool>(mObj["comicStyle"]);
     }
 
     loadPaletteFromVar(parsed["light"], def.light);
@@ -258,8 +327,17 @@ bool ThemeManager::loadThemeFromFile(const juce::File& jsonFile)
 bool ThemeManager::loadThemeByIdOrName(const juce::String& idOrName)
 {
     const auto q = idOrName.trim();
-    if (q.isEmpty())
+    if (q.isEmpty() || q.equalsIgnoreCase("default_sketchbook") ||
+        q.equalsIgnoreCase("Studio Classico") || q.equalsIgnoreCase("Sketchbook & Studio (Default)"))
         return loadDefaultTheme();
+
+    if (q.equalsIgnoreCase("mimo_comic_sketch") || q.equalsIgnoreCase("Fumetto MiMO"))
+    {
+        ThemeAssetPack::instance().clear();
+        const std::lock_guard<std::mutex> lock(mutex);
+        activeTheme = makeBuiltinComicTheme();
+        return true;
+    }
 
     for (const auto& f : discoverThemeFiles())
     {
@@ -279,6 +357,8 @@ bool ThemeManager::loadThemeByIdOrName(const juce::String& idOrName)
 juce::StringArray ThemeManager::getAvailableThemeNames() const
 {
     juce::StringArray names;
+    names.add("Sketchbook & Studio (Default)");
+    names.add("Fumetto MiMO");
     for (const auto& f : discoverThemeFiles())
     {
         const auto parsed = juce::JSON::parse(f.loadFileAsString());
@@ -287,8 +367,6 @@ juce::StringArray ThemeManager::getAvailableThemeNames() const
         else
             names.addIfNotAlreadyThere(f.getFileNameWithoutExtension());
     }
-    if (names.isEmpty())
-        names.add("Sketchbook & Studio (Default)");
     return names;
 }
 

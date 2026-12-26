@@ -286,11 +286,11 @@ bool RhythmSeqModuleUi::paintMathAndUtilityIfHandled(juce::Graphics& g,
         const juce::Rectangle<float> strip(box.getX() + 114.0f, box.getY() + 50.0f, box.getWidth() - 128.0f, 76.0f);
         g.setColour(juce::Colour(0xFF0E1118));
         g.fillRoundedRectangle(strip, 5.0f);
-        const int cols = 8;
-        const int rows = (n > 8) ? 2 : 1;
-        const float cw = (strip.getWidth() - 12.0f) / static_cast<float>(cols);
-        const float ch = (strip.getHeight() - 12.0f) / static_cast<float>(rows);
-        for (int i = 0; i < std::min(16, n); ++i)
+        const int cols = (n <= 8) ? n : ((n <= 16) ? 8 : 16);
+        const int rows = (n + cols - 1) / std::max(1, cols);
+        const float cw = (strip.getWidth() - 12.0f) / static_cast<float>(std::max(1, cols));
+        const float ch = (strip.getHeight() - 12.0f) / static_cast<float>(std::max(1, rows));
+        for (int i = 0; i < std::min(32, n); ++i)
         {
             const int r = i / cols, col = i % cols;
             const juce::Rectangle<float> pad(strip.getX() + 6.0f + col * cw + 1.5f, strip.getY() + 6.0f + r * ch + 2.0f, cw - 3.0f, ch - 4.0f);

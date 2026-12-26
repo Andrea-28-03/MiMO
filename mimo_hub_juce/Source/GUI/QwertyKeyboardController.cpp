@@ -8,6 +8,14 @@ namespace mimo
 namespace
 {
 
+const CanvasNode* findNodeById(const std::vector<CanvasNode>& nodes, const juce::String& id) noexcept
+{
+    for (const auto& n : nodes)
+        if (n.id == id)
+            return &n;
+    return nullptr;
+}
+
 juce::String resolveTargetInstrumentNodeId(const juce::String& selectedNodeId, const std::vector<CanvasNode>& nodes)
 {
     if (selectedNodeId.isNotEmpty())
@@ -28,30 +36,133 @@ juce::String resolveTargetInstrumentNodeId(const juce::String& selectedNodeId, c
 
 } // namespace
 
+bool QwertyKeyboardController::isMidiKeyboardConnectedToMixer(const MainComponent& comp, const juce::String& kbdNodeId) noexcept
+{
+    const auto* startNode = findNodeById(comp.nodes, kbdNodeId);
+    if (startNode == nullptr || startNode->isBypassed)
+        return false;
+
+    std::vector<juce::String> queue;
+    std::vector<juce::String> visited;
+    queue.push_back(kbdNodeId);
+    visited.push_back(kbdNodeId);
+
+    auto enqueue = [&](const juce::String& id)
+    {
+        if (id.isEmpty())
+            return;
+        for (const auto& v : visited)
+            if (v == id)
+                return;
+        visited.push_back(id);
+        queue.push_back(id);
+    };
+
+    for (size_t qi = 0; qi < queue.size(); ++qi)
+    {
+        const juce::String cur = queue[qi];
+        const auto* curNode = findNodeById(comp.nodes, cur);
+        if (curNode == nullptr || curNode->isBypassed)
+            continue;
+
+        if (curNode->type == NodeType::SongMixer || curNode->type == NodeType::MasterOut)
+            return true;
+
+        for (const auto& c : comp.cables)
+        {
+            if (c.sourceNodeId == cur && !c.isModulation)
+                enqueue(c.targetNodeId);
+            else if (c.targetNodeId == cur && c.sourcePinId == "inst:out")
+                enqueue(c.sourceNodeId);
+        }
+    }
+    return false;
+}
+
+std::vector<juce::String> QwertyKeyboardController::findActivePcKeyboardNodes(const MainComponent& comp)
+{
+    std::vector<juce::String> result;
+    for (const auto& n : comp.nodes)
+    {
+        if (n.id.startsWith("hw-midi-keyboard") && n.pcKeyboardMode && !n.isBypassed &&
+            isMidiKeyboardConnectedToMixer(comp, n.id))
+        {
+            result.push_back(n.id);
+        }
+    }
+    return result;
+}
+
+void QwertyKeyboardController::releaseAllActiveNotes(MainComponent& comp)
+{
+    for (int i = 0; i < 16; ++i)
+    {
+        const int note = comp.qwertyActiveNotes[i];
+        if (note >= 0)
+        {
+            for (const auto& n : comp.nodes)
+                if (n.id.startsWith("hw-midi-keyboard"))
+                    comp.audioEngine.triggerMidiFromSource(n.id, note, 0.0f, false);
+            if (comp.qwertyTargetNodeId.isNotEmpty())
+                comp.audioEngine.triggerMidiFromSource(comp.qwertyTargetNodeId, note, 0.0f, false);
+            comp.qwertyActiveNotes[i] = -1;
+        }
+    }
+}
+
 bool QwertyKeyboardController::handleKeyPressed(MainComponent& comp, const juce::KeyPress& key)
 {
     if (key.getModifiers().isCtrlDown() || key.getModifiers().isCommandDown())
     {
         const auto ch = juce::CharacterFunctions::toLowerCase(key.getTextCharacter());
-        if (ch == 'k' || key.getKeyCode() == 'K' || key.getKeyCode() == 'k')
+        if (ch == 'k' || static_cast<int>(ch) == 0x0b || key.isKeyCode('K') || key.isKeyCode('k'))
         {
-            comp.qwertyKeyboardEnabled = !comp.qwertyKeyboardEnabled;
-            if (!comp.qwertyKeyboardEnabled)
+            CanvasNode* targetKbd = nullptr;
+            for (auto& n : comp.nodes)
             {
-                for (int i = 0; i < 16; ++i)
+                if (n.id.startsWith("hw-midi-keyboard") && (comp.selectedNodeId.isEmpty() || n.id == comp.selectedNodeId))
                 {
-                    if (comp.qwertyActiveNotes[i] >= 0 && comp.qwertyTargetNodeId.isNotEmpty())
-                        comp.audioEngine.triggerMidiFromSource(comp.qwertyTargetNodeId, comp.qwertyActiveNotes[i], 0.0f, false);
-                    comp.qwertyActiveNotes[i] = -1;
+                    targetKbd = &n;
+                    break;
                 }
             }
+            if (targetKbd == nullptr)
+            {
+                for (auto& n : comp.nodes)
+                {
+                    if (n.id.startsWith("hw-midi-keyboard"))
+                    {
+                        targetKbd = &n;
+                        break;
+                    }
+                }
+            }
+
+            if (targetKbd != nullptr)
+            {
+                targetKbd->pcKeyboardMode = !targetKbd->pcKeyboardMode;
+                if (!targetKbd->pcKeyboardMode)
+                    releaseAllActiveNotes(comp);
+                comp.markProjectDirty();
+                comp.repaint();
+                return true;
+            }
+
+            comp.qwertyKeyboardEnabled = !comp.qwertyKeyboardEnabled;
+            if (!comp.qwertyKeyboardEnabled)
+                releaseAllActiveNotes(comp);
             comp.repaint();
             return true;
         }
     }
 
-    if (!comp.qwertyKeyboardEnabled || (comp.activeTab != ActiveTab::Studio && comp.activeTab != ActiveTab::Timeline) ||
+    if ((comp.activeTab != ActiveTab::Studio && comp.activeTab != ActiveTab::Timeline) ||
         comp.isEditingAnyText() || comp.sidebarSearchFocused)
+        return false;
+
+    const auto activeKbds = findActivePcKeyboardNodes(comp);
+    const bool useModuleMode = !activeKbds.empty();
+    if (!useModuleMode && !comp.qwertyKeyboardEnabled)
         return false;
 
     const auto ch = juce::CharacterFunctions::toLowerCase(key.getTextCharacter());
@@ -73,6 +184,35 @@ bool QwertyKeyboardController::handleKeyPressed(MainComponent& comp, const juce:
         return false;
 
     const int midiNote = juce::jlimit(24, 108, (comp.qwertyOctave + 1) * 12 + semi);
+    const float pitchCv = juce::jlimit(0.0f, 1.0f, static_cast<float>(midiNote - 36) / 48.0f);
+
+    if (useModuleMode)
+    {
+        if (comp.qwertyActiveNotes[semi] != midiNote)
+        {
+            comp.qwertyActiveNotes[semi] = midiNote;
+            for (const auto& kbdId : activeKbds)
+            {
+                comp.audioEngine.triggerMidiFromSource(kbdId, midiNote, 0.85f, true);
+                for (auto& n : comp.nodes)
+                {
+                    if (n.id == kbdId && n.directParams.size() >= 3)
+                    {
+                        n.directParams[0].value = static_cast<float>(midiNote);
+                        n.directParams[1].value = pitchCv;
+                        n.directParams[2].value = 0.85f;
+                        break;
+                    }
+                }
+            }
+            comp.triggerPulseAlpha.store(1.0f);
+            comp.lastTriggerSourceCode.store(4);
+            comp.pendingOnboardingNoteEvents += 1;
+            comp.repaint();
+        }
+        return true;
+    }
+
     const auto targetId = resolveTargetInstrumentNodeId(comp.selectedNodeId, comp.nodes);
     if (targetId.isEmpty())
         return false;
@@ -82,6 +222,7 @@ bool QwertyKeyboardController::handleKeyPressed(MainComponent& comp, const juce:
         comp.qwertyTargetNodeId = targetId;
         comp.qwertyActiveNotes[semi] = midiNote;
         comp.audioEngine.triggerMidiFromSource(targetId, midiNote, 0.85f, true);
+        comp.pendingOnboardingNoteEvents += 1;
         comp.repaint();
     }
     return true;
@@ -89,16 +230,32 @@ bool QwertyKeyboardController::handleKeyPressed(MainComponent& comp, const juce:
 
 void QwertyKeyboardController::pollKeyReleases(MainComponent& comp)
 {
-    if (!comp.qwertyKeyboardEnabled || comp.qwertyTargetNodeId.isEmpty())
+    bool anyHeld = false;
+    for (int i = 0; i < 16; ++i)
+        if (comp.qwertyActiveNotes[i] >= 0) { anyHeld = true; break; }
+    if (!anyHeld)
         return;
+
+    const auto activeKbds = findActivePcKeyboardNodes(comp);
+    if (activeKbds.empty() && !comp.qwertyKeyboardEnabled)
+    {
+        releaseAllActiveNotes(comp);
+        comp.repaint();
+        return;
+    }
 
     static const int kKeys[16] = { 'A', 'W', 'S', 'E', 'D', 'F', 'T', 'G', 'Y', 'H', 'U', 'J', 'K', 'O', 'L', 'P' };
     bool anyChanged = false;
     for (int i = 0; i < 16; ++i)
     {
-        if (comp.qwertyActiveNotes[i] >= 0 && !juce::KeyPress::isKeyCurrentlyDown(kKeys[i]))
+        const int note = comp.qwertyActiveNotes[i];
+        if (note >= 0 && !juce::KeyPress::isKeyCurrentlyDown(kKeys[i]))
         {
-            comp.audioEngine.triggerMidiFromSource(comp.qwertyTargetNodeId, comp.qwertyActiveNotes[i], 0.0f, false);
+            for (const auto& n : comp.nodes)
+                if (n.id.startsWith("hw-midi-keyboard"))
+                    comp.audioEngine.triggerMidiFromSource(n.id, note, 0.0f, false);
+            if (comp.qwertyTargetNodeId.isNotEmpty())
+                comp.audioEngine.triggerMidiFromSource(comp.qwertyTargetNodeId, note, 0.0f, false);
             comp.qwertyActiveNotes[i] = -1;
             anyChanged = true;
         }
@@ -110,6 +267,8 @@ void QwertyKeyboardController::pollKeyReleases(MainComponent& comp)
 void QwertyKeyboardController::paintFloatingHud(juce::Graphics& g, MainComponent& comp)
 {
     if (!comp.qwertyKeyboardEnabled || (comp.activeTab != ActiveTab::Studio && comp.activeTab != ActiveTab::Timeline))
+        return;
+    if (!findActivePcKeyboardNodes(comp).empty())
         return;
 
     const float rightReserved = comp.sidebarOpen ? 316.0f : 16.0f;

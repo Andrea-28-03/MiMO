@@ -250,7 +250,7 @@ private:
             pyCmd.add(workerScript.getFullPathName());
             pyCmd.add(juce::String(localPort));
 
-            if (!child.start(pyCmd, 0))
+            if (!child.start(pyCmd, juce::ChildProcess::wantStdErr | juce::ChildProcess::wantStdOut))
             {
                 owner.setWorkerHealth(WorkerState::Error, "Impossibile avviare processo Python AI");
                 juce::Thread::sleep(1500);
@@ -261,6 +261,14 @@ private:
             {
                 if (!child.isRunning())
                 {
+                    const juce::String procOut = child.readAllProcessOutput().trim();
+                    if (procOut.isNotEmpty())
+                    {
+                        const auto logFile = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+                            .getParentDirectory().getChildFile("Local/MiMOHub/worker.log");
+                        logFile.getParentDirectory().createDirectory();
+                        logFile.appendText("[ChildOutput] " + procOut + "\n");
+                    }
                     ++crashRestarts;
                     owner.handsModelReady.store(false);
                     owner.faceModelReady.store(false);

@@ -230,6 +230,8 @@ void HardwareManager::startRealCamera(MainComponent& comp)
     const juce::String label = getCameraDeviceLabel(comp);
     setCameraStatus(comp, HwState::Starting, "Avvio videocamera: " + label);
     syncVisionConfig(comp);
+    if (comp.eyeServer != nullptr && comp.eyeServer->getWorkerState() == MiMOEyeServer::WorkerState::Error)
+        comp.eyeServer->restartWorker();
     if (comp.cameraWorker != nullptr)
     {
         comp.cameraWorker->setWanted(true);

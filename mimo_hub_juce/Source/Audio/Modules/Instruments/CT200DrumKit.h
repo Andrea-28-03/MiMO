@@ -73,8 +73,8 @@ public:
             case 0: triggerKick(v); break;
             case 1: triggerSnare(v); break;
             case 2: triggerHat(v, false); break;
-            case 3: triggerClap(v); break;
-            case 4: triggerTom(v, 115.0f); break;
+            case 3: triggerTom(v, 115.0f); break;
+            case 4: triggerClap(v); break;
             case 5: default: triggerCymbal(v, false); break;
         }
     }

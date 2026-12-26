@@ -30,6 +30,10 @@ struct DesignWorkbenchState
     int selectedWidgetIdx = -1;
     int selectedCatalogIdx = -1;
     bool inspectorOnModule = true;
+    bool inspectorOnHand = false;
+    int handPreviewPose = 1;
+    int activeHandSlider = -1;
+    bool handPreviewDarkBg = true;
     bool newModPickerOpen = false;
 
     // Sidebar sinistra unificata con STUDIO (4 macro-sezioni + custom + sottocartelle + ricerca)

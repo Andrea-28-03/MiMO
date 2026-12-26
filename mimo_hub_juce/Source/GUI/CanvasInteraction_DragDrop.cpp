@@ -7,6 +7,8 @@
 #include "BuddyBandUi.h"
 #include "MixingEffectsUi.h"
 #include "MainComponent.h"
+#include "OnboardingController.h"
+#include "CanvasLayoutSolver.h"
 #include "MiMOLookAndFeel.h"
 #include "SidebarComponent.h"
 #include "BottomDock.h"
@@ -270,6 +272,11 @@ bool CanvasInteraction::tryInsertNodeOnCable(MainComponent& comp, const juce::St
     if (!findBestSplicePinsForCable(comp.collectAllPins(), nodeId, orig, bestIn, bestOut))
         return false;
 
+    juce::Point<float> nodeSize { 260.0f, 165.0f };
+    for (const auto& n : comp.nodes)
+        if (n.id == nodeId) { nodeSize = n.size; break; }
+    const auto midSlot = CanvasLayoutSolver::computeCableMidpointSlot(comp, cableId, nodeSize);
+
     juce::Colour nodeColour = orig.colour;
     for (const auto& n : comp.nodes)
         if (n.id == nodeId && !n.crayonColour.isTransparent())
@@ -290,15 +297,28 @@ bool CanvasInteraction::tryInsertNodeOnCable(MainComponent& comp, const juce::St
         orig.targetNodeId, orig.targetPinId,
         orig.isModulation, nodeColour, {}, orig.isTrigger, orig.isSync
     });
+    for (auto& n : comp.nodes)
+    {
+        if (n.id == nodeId)
+        {
+            n.targetPos = midSlot;
+            n.isAnimatingPos = true;
+            break;
+        }
+    }
+    CanvasLayoutSolver::resolveOverlapsSmoothly(comp, nodeId);
     return true;
 }
 
 void CanvasInteraction::autoConnectModuleToFirstFreeMimoPort(MainComponent& comp, const juce::String& sourceNodeId)
 {
-    if (sourceNodeId.startsWithIgnoreCase("hw-midi-keyboard") || sourceNodeId.startsWithIgnoreCase("hw-midi-controller"))
+    const auto itSrc = std::find_if(comp.nodes.begin(), comp.nodes.end(),
+                                    [&](const CanvasNode& n) { return n.id == sourceNodeId; });
+    if (itSrc == comp.nodes.end() || itSrc->type != NodeType::HardwareModule ||
+        sourceNodeId.startsWithIgnoreCase("hw-midi-controller"))
         return;
 
-    // Fase 12.1.1: Auto-Connessione Ordinata al Modulo MiMO Core (In 1..5 in ordine crescente)
+    // Auto-connessione ordinata dei soli Moduli (Hardware/Controllo) a MiMO Core (In 1..5)
     for (const auto& c : comp.cables)
     {
         if (c.sourceNodeId == sourceNodeId && c.sourcePinId == "audio:out")
@@ -643,7 +663,7 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
                                 comp.audioEngine.setNodeBpm(n.id, p.value);
                                 for (const auto& c : comp.cables)
                                 {
-                                    if (c.sourceNodeId == n.id && (c.sourcePinId == "sync:bpm" || c.sourcePinId.startsWith("sync:")))
+                                    if (c.sourceNodeId == n.id && c.sourcePinId.startsWith("sync:bpm"))
                                     {
                                         comp.audioEngine.setNodeBpm(c.targetNodeId, p.value);
                                         for (auto& tn : comp.nodes)
@@ -664,15 +684,16 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
                                 comp.audioEngine.setNodeSteps(n.id, newSteps);
                                 for (const auto& c : comp.cables)
                                 {
-                                    if (c.sourceNodeId == n.id && (c.sourcePinId == "sync:steps" || c.sourcePinId.startsWith("sync:step")))
+                                    if (c.sourceNodeId == n.id && c.sourcePinId.startsWith("sync:step"))
                                     {
                                         comp.audioEngine.setNodeSteps(c.targetNodeId, newSteps);
                                         for (auto& tn : comp.nodes)
                                         {
                                             if (tn.id == c.targetNodeId)
                                             {
-                                                for (auto& tp : tn.directParams) if (tp.key == "steps") tp.value = static_cast<float>(newSteps);
-                                                for (auto& tb : tn.innerBlocks) for (auto& tp : tb.params) if (tp.key == "steps") tp.value = static_cast<float>(newSteps);
+                                                for (auto& tp : tn.directParams) if (tp.key == "steps" || tp.key == "length") tp.value = static_cast<float>(newSteps);
+                                                for (auto& tb : tn.innerBlocks) for (auto& tp : tb.params) if (tp.key == "steps" || tp.key == "length") tp.value = static_cast<float>(newSteps);
+                                                if (newSteps <= 32) tn.drumPage = 0;
                                                 CanvasGraphHelper::syncSequencerNodeWidthForSteps(tn, newSteps);
                                                 break;
                                             }
@@ -830,7 +851,23 @@ void CanvasInteraction::handleMouseDrag(MainComponent& comp, const juce::MouseEv
         }
         else
         {
-            const auto nearCable = comp.findAudioCableNear(worldPt, 45.0f);
+            const float hoverTol = comp.draggedCatalogItem.isEffect ? 64.0f : 45.0f;
+            auto nearCable = comp.findAudioCableNear(worldPt, hoverTol);
+            if (comp.draggedCatalogItem.isEffect && nearCable.isEmpty() &&
+                comp.onboarding.phase == OnboardingPhase::Active &&
+                comp.onboarding.activeChapter == OnboardingChapter::Sound &&
+                comp.onboarding.activeSubStep == 2 &&
+                comp.onboarding.hasSpotlight &&
+                comp.onboarding.targetSpotlight.expanded(18.0f).contains(pt))
+            {
+                for (const auto& c : comp.cables)
+                    if (!c.isModulation && !c.isTrigger && !c.isSync && c.sourceNodeId == "rockpi")
+                        { nearCable = c.id; break; }
+                if (nearCable.isEmpty())
+                    for (const auto& c : comp.cables)
+                        if (!c.isModulation && !c.isTrigger && !c.isSync && c.targetNodeId == "rockpi")
+                            { nearCable = c.id; break; }
+            }
             if (comp.draggedCatalogItem.isEffect && nearCable.isNotEmpty())
             {
                 bool isAudioCable = false;
@@ -1058,6 +1095,7 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                 isTrig,
                 isSync
             });
+            OnboardingController::notifyManualCableDrawn(comp, isMod);
 
             if (dstPin == "inst:in")
             {
@@ -1086,8 +1124,9 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                     {
                         if (dn.id == dstNode)
                         {
-                            for (auto& p : dn.directParams) if (p.key == "steps") p.value = static_cast<float>(srcSteps);
-                            for (auto& b : dn.innerBlocks) for (auto& p : b.params) if (p.key == "steps") p.value = static_cast<float>(srcSteps);
+                            for (auto& p : dn.directParams) if (p.key == "steps" || p.key == "length") p.value = static_cast<float>(srcSteps);
+                            for (auto& b : dn.innerBlocks) for (auto& p : b.params) if (p.key == "steps" || p.key == "length") p.value = static_cast<float>(srcSteps);
+                            if (srcSteps <= 32) dn.drumPage = 0;
                             CanvasGraphHelper::syncSequencerNodeWidthForSteps(dn, srcSteps);
                             break;
                         }
@@ -1182,7 +1221,10 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
             isNodeCompletelyUnconnected(comp, comp.draggedNodeId))
         {
             if (tryInsertNodeOnCable(comp, comp.draggedNodeId, comp.hoveredAudioCableId))
+            {
                 comp.syncAudioRoutes();
+                OnboardingController::notifyManualCableDrawn(comp, false);
+            }
         }
 
         std::vector<juce::String> movedIds;
@@ -1191,6 +1233,8 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                 movedIds.push_back(n.id);
         TrackCardGroupUi::finalizeNodeDropIntoGroup(comp, movedIds);
         comp.dragStartGroupBoundsMap.clear();
+        if (comp.draggedNodeId.isNotEmpty())
+            CanvasLayoutSolver::resolveOverlapsSmoothly(comp, comp.draggedNodeId);
 
         comp.hoveredAudioCableId.clear();
         comp.pushUndoSnapshot();
@@ -1286,7 +1330,13 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
             }
 
             if (comp.hoveredAudioCableId.isNotEmpty() && droppedNodeId.isNotEmpty())
+            {
                 tryInsertNodeOnCable(comp, droppedNodeId, comp.hoveredAudioCableId);
+            }
+            // Nessun cablaggio automatico su drop libero: l'utente collega i nodi reali come nell'hardware.
+
+            if (droppedNodeId.isNotEmpty())
+                OnboardingController::notifySidebarItemDropped(comp, droppedNodeId, comp.draggedCatalogItem);
 
             if (droppedNodeId.isNotEmpty())
             {
@@ -1302,6 +1352,9 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
             }
 
             comp.syncAudioRoutes();
+            comp.updateHardwareDeviceStates();
+            if (droppedNodeId.isNotEmpty())
+                CanvasLayoutSolver::resolveOverlapsSmoothly(comp, droppedNodeId);
             comp.pushUndoSnapshot();
         }
         comp.hoveredHwNodeId.clear();
@@ -1376,6 +1429,11 @@ void CanvasInteraction::handleMouseUp(MainComponent& comp, const juce::MouseEven
                 }
             }
         }
+
+        if ((comp.dragMode == MainComponent::DragMode::TurnKnob ||
+             comp.dragMode == MainComponent::DragMode::InteractModule) &&
+            comp.draggedNodeId.isNotEmpty())
+            OnboardingController::notifyParamOrSeqEdited(comp, comp.draggedNodeId);
 
         comp.dragMode = MainComponent::DragMode::None;
         comp.rightMouseDownPos = { 0.0f, 0.0f };
