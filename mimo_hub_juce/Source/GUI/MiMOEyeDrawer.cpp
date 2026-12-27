@@ -1,4 +1,5 @@
 #include "MiMOEyeDrawer.h"
+#include "../Devices/MimoLightProcessor.h"
 #include "CanvasGraphEditor.h"
 #include "MainComponent.h"
 #include "MiMOLookAndFeel.h"
@@ -224,8 +225,8 @@ void drawPointChain(juce::Graphics& g, const std::vector<juce::Point<float>>& pt
 // =============================================================================
 juce::Rectangle<float> getModalBounds(int compWidth, int compHeight)
 {
-    const float mw = std::min(1040.0f, static_cast<float>(compWidth) - 28.0f);
-    const float mh = std::min(660.0f, static_cast<float>(compHeight) - 28.0f);
+    const float mw = std::min(1040.0f, static_cast<float>(compWidth) - 24.0f);
+    const float mh = std::min(660.0f, static_cast<float>(compHeight) - 24.0f);
     return { (static_cast<float>(compWidth) - mw) * 0.5f,
              (static_cast<float>(compHeight) - mh) * 0.5f,
              mw, mh };
@@ -246,11 +247,13 @@ juce::Rectangle<float> getModalTabBounds(int w, int h, int tabIdx)
 
 struct LightCrowdUiLayout
 {
+    juce::Rectangle<float> lightPreviewBox;
+    juce::Rectangle<float> compareRawBtn;
     juce::Rectangle<float> autoModeBtn;
     juce::Rectangle<float> manualModeBtn;
     juce::Rectangle<float> resetLightBtn;
     juce::Rectangle<float> presetBtns[4];
-    juce::Rectangle<float> lightSliders[5];
+    juce::Rectangle<float> lightSliders[3];
     juce::Rectangle<float> crowdAddBtn;
     juce::Rectangle<float> crowdConcertBtn;
     juce::Rectangle<float> crowdExhibitBtn;
@@ -261,43 +264,64 @@ struct LightCrowdUiLayout
     juce::Rectangle<float> crowdHeatmapBox;
 };
 
+static bool& lightPreviewCompareRaw()
+{
+    static bool showRaw = false;
+    return showRaw;
+}
+
 static LightCrowdUiLayout buildLightCrowdLayout(juce::Rectangle<float> rp)
 {
     LightCrowdUiLayout L;
     const float x0 = rp.getX() + 14.0f;
-    const float bw = rp.getWidth() - 28.0f;
-    float y = rp.getY() + 38.0f;
+    const float bw = std::max(300.0f, rp.getWidth() - 28.0f);
+    const float topY = rp.getY() + 60.0f;
 
-    // Row 1: Mode (Auto | Manual | Reset) + 4 Presets
-    L.autoModeBtn   = { x0, y + 22.0f, 112.0f, 24.0f };
-    L.manualModeBtn = { x0 + 118.0f, y + 22.0f, 96.0f, 24.0f };
-    L.resetLightBtn = { x0 + 220.0f, y + 22.0f, 64.0f, 24.0f };
+    // Colonna sinistra: Anteprima Video Live + bottone Confronta Originale / Feed AI
+    const float prevW = std::min(252.0f, bw * 0.37f);
+    const float prevH = 142.0f;
+    L.lightPreviewBox = { x0, topY, prevW, prevH };
+    L.compareRawBtn   = { x0, topY + prevH + 6.0f, prevW, 24.0f };
 
-    const float pStart = x0 + 294.0f;
-    const float pw = std::max(54.0f, (x0 + bw - pStart - 15.0f) * 0.25f);
+    // Colonna destra: Comandi reali (Auto | Manuale | Reset, 4 preset, 3 slider)
+    const float rx = x0 + prevW + 14.0f;
+    const float rw = std::max(180.0f, bw - prevW - 14.0f);
+
+    const float modeGap = 6.0f;
+    const float modeW = (rw - 2.0f * modeGap) / 3.0f;
+    L.autoModeBtn   = { rx, topY, modeW, 26.0f };
+    L.manualModeBtn = { rx + modeW + modeGap, topY, modeW, 26.0f };
+    L.resetLightBtn = { rx + 2.0f * (modeW + modeGap), topY, modeW, 26.0f };
+
+    const float pGap = 5.0f;
+    const float pw = (rw - 3.0f * pGap) * 0.25f;
     for (int i = 0; i < 4; ++i)
-        L.presetBtns[i] = { pStart + static_cast<float>(i) * (pw + 5.0f), y + 22.0f, pw, 24.0f };
+        L.presetBtns[i] = { rx + static_cast<float>(i) * (pw + pGap), topY + 34.0f, pw, 24.0f };
 
-    y += 54.0f;
-    for (int si = 0; si < 5; ++si)
-    {
-        L.lightSliders[si] = { x0 + 170.0f, y + static_cast<float>(si) * 30.0f, bw - 224.0f, 24.0f };
-    }
+    const float sLblW = 128.0f;
+    const float sValW = 46.0f;
+    const float sBarW = std::max(70.0f, rw - sLblW - sValW);
+    for (int si = 0; si < 3; ++si)
+        L.lightSliders[si] = { rx + sLblW, topY + 72.0f + static_cast<float>(si) * 34.0f, sBarW, 22.0f };
 
-    // Bottom section: Crowd & Spazio
-    const float cy = rp.getY() + 266.0f;
-    L.crowdAddBtn = { x0 + bw - 168.0f, cy, 168.0f, 24.0f };
+    // Sezione Crowd / Spazio & Pubblico
+    const float cy = topY + 188.0f;
+    const float addW = std::min(190.0f, bw * 0.38f);
+    L.crowdAddBtn = { x0 + bw - addW, cy, addW, 24.0f };
 
-    const float cBtnW = (bw - 20.0f) * 0.20f;
+    const float gap = 6.0f;
+    const float cBtnW = (bw - 4.0f * gap) * 0.20f;
     const float r2y = cy + 32.0f;
-    L.crowdConcertBtn   = { x0 + 0.0f * (cBtnW + 5.0f), r2y, cBtnW, 26.0f };
-    L.crowdExhibitBtn   = { x0 + 1.0f * (cBtnW + 5.0f), r2y, cBtnW, 26.0f };
-    L.crowdCaptureBgBtn = { x0 + 2.0f * (cBtnW + 5.0f), r2y, cBtnW, 26.0f };
-    L.crowdExclTopBtn   = { x0 + 3.0f * (cBtnW + 5.0f), r2y, cBtnW, 26.0f };
-    L.crowdFreezeBtn    = { x0 + 4.0f * (cBtnW + 5.0f), r2y, cBtnW, 26.0f };
+    L.crowdConcertBtn   = { x0 + 0.0f * (cBtnW + gap), r2y, cBtnW, 26.0f };
+    L.crowdExhibitBtn   = { x0 + 1.0f * (cBtnW + gap), r2y, cBtnW, 26.0f };
+    L.crowdCaptureBgBtn = { x0 + 2.0f * (cBtnW + gap), r2y, cBtnW, 26.0f };
+    L.crowdExclTopBtn   = { x0 + 3.0f * (cBtnW + gap), r2y, cBtnW, 26.0f };
+    L.crowdFreezeBtn    = { x0 + 4.0f * (cBtnW + gap), r2y, cBtnW, 26.0f };
 
-    L.crowdSensSlider = { x0 + 170.0f, r2y + 34.0f, bw - 224.0f, 24.0f };
-    L.crowdHeatmapBox = { x0, r2y + 66.0f, bw, std::max(90.0f, rp.getBottom() - (r2y + 66.0f) - 12.0f) };
+    const float labelW = 136.0f;
+    const float valW = 46.0f;
+    L.crowdSensSlider = { x0 + labelW, r2y + 34.0f, std::max(80.0f, bw - labelW - valW), 22.0f };
+    L.crowdHeatmapBox = { x0, r2y + 64.0f, bw, std::max(100.0f, rp.getBottom() - (r2y + 64.0f) - 12.0f) };
     return L;
 }
 
@@ -344,20 +368,21 @@ juce::Rectangle<float> getFastResBounds(int w, int h, int idx)
 juce::Rectangle<float> getBackendModeBounds(int w, int h, int idx)
 {
     const auto lp = getLeftPanel(w, h);
-    const float bw = (lp.getWidth() - 20.0f - 8.0f) / 3.0f;
-    return { lp.getX() + 10.0f + static_cast<float>(idx) * (bw + 4.0f), lp.getY() + 287.0f, bw, 21.0f };
+    const float bw = (lp.getWidth() - 26.0f) * 0.5f;
+    return { lp.getX() + 10.0f + static_cast<float>(idx) * (bw + 6.0f), lp.getY() + 289.0f, bw, 24.0f };
 }
 
-juce::Rectangle<float> getKinematicLeadBounds(int w, int h)
+juce::Rectangle<float> getFastShutterToggleBounds(int w, int h)
 {
     const auto lp = getLeftPanel(w, h);
-    return { lp.getX() + 10.0f, lp.getY() + 312.0f, lp.getWidth() - 20.0f, 21.0f };
+    return { lp.getX() + 10.0f, lp.getY() + 322.0f, lp.getWidth() - 20.0f, 24.0f };
 }
 
 juce::Rectangle<float> getRestartWorkerBounds(int w, int h)
 {
     const auto lp = getLeftPanel(w, h);
-    return { lp.getRight() - 88.0f, lp.getBottom() - 74.0f, 78.0f, 22.0f };
+    // Allineato dentro diagBox (lp.getBottom()-130 .. lp.getBottom()-42), zero overlap con Mani/Volto/Corpo
+    return { lp.getRight() - 90.0f, lp.getBottom() - 69.0f, 74.0f, 21.0f };
 }
 
 juce::Rectangle<float> getViewToggleBounds(int w, int h)
@@ -406,7 +431,26 @@ juce::Rectangle<float> getInvertSidesBounds(int w, int h)
     const auto rp = getRightPanel(w, h);
     const float rowY = getControlsStartY(w, h) + 27.0f;
     const float startX = rp.getX() + 140.0f;
-    return { startX, rowY, rp.getRight() - 12.0f - startX, 22.0f };
+    const float bw = (rp.getRight() - 12.0f - startX - 12.0f) / 3.0f;
+    return { startX + 2.0f * (bw + 6.0f), rowY, bw, 22.0f };
+}
+
+juce::Rectangle<float> getZoneModeToggleBounds(int w, int h)
+{
+    const auto rp = getRightPanel(w, h);
+    const float rowY = getControlsStartY(w, h) + 27.0f;
+    const float startX = rp.getX() + 140.0f;
+    const float bw = (rp.getRight() - 12.0f - startX - 12.0f) / 3.0f;
+    return { startX, rowY, bw, 22.0f };
+}
+
+juce::Rectangle<float> getManualSwapBounds(int w, int h)
+{
+    const auto rp = getRightPanel(w, h);
+    const float rowY = getControlsStartY(w, h) + 27.0f;
+    const float startX = rp.getX() + 140.0f;
+    const float bw = (rp.getRight() - 12.0f - startX - 12.0f) / 3.0f;
+    return { startX + (bw + 6.0f), rowY, bw, 22.0f };
 }
 
 juce::Rectangle<float> getPinchSensBounds(int w, int h, int idx)
@@ -450,17 +494,32 @@ juce::Rectangle<float> getFullMonFrameBounds(int w, int h)
 {
     const float marginX = 24.0f;
     const float topY = 52.0f;
-    const float bottomBarH = 62.0f;
+    const float bottomBarH = 66.0f;
     return { marginX, topY, static_cast<float>(w) - marginX * 2.0f, std::max(240.0f, static_cast<float>(h) - topY - bottomBarH - 12.0f) };
+}
+
+juce::Rectangle<float> getFullMonLowLightBannerBounds(int w, int h)
+{
+    const auto fb = getFullMonFrameBounds(w, h);
+    const float bw = std::min(560.0f, fb.getWidth() - 28.0f);
+    return { fb.getCentreX() - bw * 0.5f, fb.getY() + 12.0f, bw, 36.0f };
+}
+
+juce::Rectangle<float> getLearnCustomGestureBounds(int w, int h)
+{
+    const auto rp = getRightPanel(w, h);
+    const float ctrlY = getControlsStartY(w, h);
+    return { rp.getRight() - 166.0f, ctrlY + 78.0f, 154.0f, 20.0f };
 }
 
 juce::Rectangle<float> getFullMonButtonBounds(int w, int h, int btnIdx)
 {
-    const float y = static_cast<float>(h) - 52.0f;
-    const float totalW = std::min(960.0f, static_cast<float>(w) - 40.0f);
+    const float y = static_cast<float>(h) - 54.0f;
+    const float totalW = std::min(1180.0f, static_cast<float>(w) - 32.0f);
     const float x0 = (static_cast<float>(w) - totalW) * 0.5f;
-    const float bw = (totalW - 6.0f * 6.0f) / 7.0f;
-    return { x0 + static_cast<float>(btnIdx) * (bw + 6.0f), y, bw, 36.0f };
+    const float gap = 10.0f;
+    const float bw = (totalW - 7.0f * gap) / 8.0f;
+    return { x0 + static_cast<float>(btnIdx) * (bw + gap), y, bw, 44.0f };
 }
 } // namespace
 
@@ -643,7 +702,7 @@ void drawFaceModuleOverlay(juce::Graphics& g, juce::Rectangle<float> bounds,
         {
             g.setColour(MiMOLookAndFeel::inkMuted);
             g.setFont(juce::Font(9.5f, juce::Font::bold));
-            g.drawText("Volto non rilevato — guarda la camera", bounds.reduced(6.0f).toNearestInt(), juce::Justification::centred);
+            g.drawText("Volto non rilevato - guarda la camera", bounds.reduced(6.0f).toNearestInt(), juce::Justification::centred);
         }
         return;
     }
@@ -797,7 +856,7 @@ void drawBodySkeletonOverlay(juce::Graphics& g, juce::Rectangle<float> bounds,
         {
             g.setColour(MiMOLookAndFeel::inkMuted);
             g.setFont(juce::Font(9.5f, juce::Font::bold));
-            g.drawText("Corpo non rilevato — allontanati o usa ESPANDI FULL",
+            g.drawText("Corpo non rilevato - allontanati o usa ESPANDI FULL",
                        bounds.reduced(6.0f).toNearestInt(), juce::Justification::centred, true);
         }
         return;
@@ -1100,7 +1159,7 @@ void drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp)
     g.fillRoundedRectangle(mb.getX() + 4.0f, mb.getY() + 4.0f, mb.getWidth() - 8.0f, 44.0f, 8.0f);
     g.setColour(MiMOLookAndFeel::fountainInk);
     g.setFont(juce::Font(16.5f, juce::Font::bold));
-    g.drawText("MiMO Vision Studio — Mani, Volto, Corpo, Luce & Crowd",
+    g.drawText("MiMO Vision Studio - Mani, Volto, Corpo & Spazio",
                static_cast<int>(mb.getX() + 18), static_cast<int>(mb.getY() + 6),
                static_cast<int>(mb.getWidth() - 468), 22, juce::Justification::centredLeft, true);
 
@@ -1200,32 +1259,26 @@ void drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp)
 
     g.setColour(MiMOLookAndFeel::fountainInk);
     g.setFont(juce::Font(9.5f, juce::Font::bold));
-    g.drawText("ACCELERAZIONE GPU / SDK:", static_cast<int>(lp.getX() + 10), static_cast<int>(lp.getY() + 270),
+    g.drawText("MOTORE AI:", static_cast<int>(lp.getX() + 10), static_cast<int>(lp.getY() + 271),
                static_cast<int>(lp.getWidth() - 20), 15, juce::Justification::centredLeft);
-    const int curBackend = (comp.eyeServer != nullptr) ? comp.eyeServer->getBackendMode() : 0;
-    static const char* backendLbls[3] = { "Auto RTX/GPU", "Maxine AR", "MP Video" };
-    for (int bi = 0; bi < 3; ++bi)
-    {
-        const auto bb = getBackendModeBounds(w, h, bi);
-        const bool sel = (curBackend == bi);
-        MiMOLookAndFeel::drawSketchBox(g, bb, 696 + bi, sel ? MiMOLookAndFeel::crayonMint : MiMOLookAndFeel::paperBg,
-                                       sel ? 0.72f : 0.42f, juce::Colours::transparentBlack, sel ? 1.4f : 1.0f);
-        g.setColour(MiMOLookAndFeel::fountainInk);
-        g.setFont(juce::Font(8.4f, sel ? juce::Font::bold : juce::Font::plain));
-        g.drawText(backendLbls[bi], bb.toNearestInt(), juce::Justification::centred);
-    }
-
-    const bool leadOn = (comp.eyeServer == nullptr) || comp.eyeServer->isKinematicLeadEnabled();
-    const auto leadBox = getKinematicLeadBounds(w, h);
-    MiMOLookAndFeel::drawSketchBox(g, leadBox, 699, leadOn ? MiMOLookAndFeel::crayonPeach : MiMOLookAndFeel::paperBg,
-                                   leadOn ? 0.65f : 0.40f, juce::Colours::transparentBlack, leadOn ? 1.4f : 1.0f);
+    const juce::Rectangle<float> engineBadge(lp.getX() + 10.0f, lp.getY() + 289.0f, lp.getWidth() - 20.0f, 36.0f);
+    MiMOLookAndFeel::drawSketchBox(g, engineBadge, 696, MiMOLookAndFeel::crayonMint, 0.52f,
+                                   MiMOLookAndFeel::crayonMint, 1.3f);
     g.setColour(MiMOLookAndFeel::fountainInk);
-    g.setFont(juce::Font(8.6f, juce::Font::bold));
-    g.drawText(leadOn ? "Anticipo Pinch +14ms (Zero-Wait): ON" : "Anticipo Cinematica Pinch: OFF",
-               leadBox.toNearestInt(), juce::Justification::centred);
+    g.setFont(juce::Font(8.8f, juce::Font::bold));
+    g.drawText("MediaPipe High-Speed 3D",
+               juce::Rectangle<int>(static_cast<int>(engineBadge.getX() + 6), static_cast<int>(engineBadge.getY() + 3),
+                                    static_cast<int>(engineBadge.getWidth() - 12), 16),
+               juce::Justification::centred, true);
+    g.setColour(MiMOLookAndFeel::inkMuted);
+    g.setFont(juce::Font(7.8f, juce::Font::plain));
+    g.drawText("Zero-GPU Lag | Crop Mani 224px | Auto-Exposure Safe",
+               juce::Rectangle<int>(static_cast<int>(engineBadge.getX() + 6), static_cast<int>(engineBadge.getY() + 18),
+                                    static_cast<int>(engineBadge.getWidth() - 12), 14),
+               juce::Justification::centred, true);
 
     // Hardware + AI Worker diagnostics box
-    const juce::Rectangle<float> diagBox(lp.getX() + 10.0f, lp.getBottom() - 126.0f, lp.getWidth() - 20.0f, 84.0f);
+    const juce::Rectangle<float> diagBox(lp.getX() + 10.0f, lp.getBottom() - 130.0f, lp.getWidth() - 20.0f, 88.0f);
     const auto camHw = static_cast<HwState>(comp.cameraState.load());
     const auto wrkSt = (comp.eyeServer != nullptr) ? comp.eyeServer->getWorkerState() : mimo::MiMOEyeServer::WorkerState::Idle;
     const bool hasErr = (camHw == HwState::Error || wrkSt == mimo::MiMOEyeServer::WorkerState::Error);
@@ -1255,12 +1308,12 @@ void drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp)
     const bool poseRdy  = (comp.eyeServer != nullptr && comp.eyeServer->isPoseModelReady());
     const bool bgLoadingRest = (wrkSt == mimo::MiMOEyeServer::WorkerState::Ready && handsRdy);
     g.setColour(MiMOLookAndFeel::inkMuted);
-    g.setFont(juce::Font(8.5f, juce::Font::bold));
-    g.drawText("Mani:" + juce::String(handsRdy ? "OK" : (wrkSt == mimo::MiMOEyeServer::WorkerState::Starting ? "..." : "OFF"))
-               + " Volto:" + juce::String(faceRdy ? "OK" : (bgLoadingRest ? "..." : "OFF"))
-               + " Corpo:" + juce::String(poseRdy ? "OK" : (bgLoadingRest ? "..." : "OFF")),
-               static_cast<int>(diagBox.getX() + 7), static_cast<int>(diagBox.getBottom() - 20),
-               static_cast<int>(diagBox.getWidth() - 94), 15, juce::Justification::centredLeft);
+    g.setFont(juce::Font(8.2f, juce::Font::bold));
+    g.drawText("M:" + juce::String(handsRdy ? "OK" : (wrkSt == mimo::MiMOEyeServer::WorkerState::Starting ? "..." : "OFF"))
+               + " V:" + juce::String(faceRdy ? "OK" : (bgLoadingRest ? "..." : "OFF"))
+               + " C:" + juce::String(poseRdy ? "OK" : (bgLoadingRest ? "..." : "OFF")),
+               static_cast<int>(diagBox.getX() + 7), static_cast<int>(diagBox.getBottom() - 22),
+               static_cast<int>(diagBox.getWidth() - 94), 16, juce::Justification::centredLeft, true);
 
     const auto restartBtn = getRestartWorkerBounds(w, h);
     MiMOLookAndFeel::drawSketchBox(g, restartBtn, 693, MiMOLookAndFeel::crayonOchre, 0.40f, juce::Colours::transparentBlack, 1.0f);
@@ -1293,15 +1346,22 @@ void drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp)
     const bool hasFace = comp.latestFaceState.detected;
     const bool hasBody = comp.latestBodyState.detected;
     const float fps = (comp.eyeServer != nullptr) ? static_cast<float>(comp.eyeServer->getClientFps()) : 0.0f;
+    const float capFps = comp.cameraCaptureFps.load(std::memory_order_relaxed);
+    juce::String fmtTag;
+    {
+        const juce::ScopedLock sl(comp.cameraInfoLock);
+        fmtTag = comp.cameraCaptureFormatDesc;
+    }
     MiMOLookAndFeel::drawSketchBox(g, statusRow, 697,
                                    (anyHand || hasFace || hasBody) ? MiMOLookAndFeel::crayonSage : MiMOLookAndFeel::crayonOchre,
                                    0.24f, juce::Colours::transparentBlack, 1.1f);
     juce::String stLine;
     stLine << "DX:" << (comp.latestEyeState.hasHand ? juce::String(juce::roundToInt(comp.latestEyeState.dxConfidence * 100.0f)) + "%" : "--")
            << " SX:" << (comp.latestEyeState.hasSecondaryHand ? juce::String(juce::roundToInt(comp.latestEyeState.sxConfidence * 100.0f)) + "%" : "--")
-           << " | Volto:" << (hasFace ? "ON" : "--")
-           << " | Corpo:" << (hasBody ? "ON" : "--")
-           << " | " << juce::String(fps, 0) << " FPS";
+           << " | AI:" << juce::String(juce::roundToInt(fps)) << "fps"
+           << (capFps > 0.5f ? (" Cam:" + juce::String(juce::roundToInt(capFps)) + "fps") : juce::String())
+           << (fmtTag.isNotEmpty() ? (" [" + fmtTag.upToFirstOccurrenceOf(" ", false, false) + "]") : juce::String())
+           << (comp.eyeSpatialZoneMode ? " | ZONE" : " | LOCK");
     g.setColour(MiMOLookAndFeel::fountainInk);
     g.setFont(juce::Font(9.5f, juce::Font::bold));
     g.drawText(stLine, statusRow.reduced(6.0f, 0.0f).toNearestInt(), juce::Justification::centred, true);
@@ -1349,7 +1409,7 @@ void drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp)
 
             g.setColour(MiMOLookAndFeel::fountainInk);
             g.setFont(juce::Font(11.5f, juce::Font::bold));
-            g.drawText(node.label + " — Categorie & Gesture ON/OFF",
+            g.drawText(node.label + " - Categorie & Gesture ON/OFF",
                        static_cast<int>(rp.getX() + 14), static_cast<int>(cy),
                        static_cast<int>(rp.getWidth() - 28), 22, juce::Justification::centredLeft);
             cy += 24.0f;
@@ -1451,83 +1511,151 @@ void drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp)
     {
         const auto L = buildLightCrowdLayout(rp);
         const float x0 = rp.getX() + 14.0f;
+        const float bw = std::max(300.0f, rp.getWidth() - 28.0f);
         const auto& gs = comp.latestGestureState;
 
-        const bool autoOn   = (comp.eyeServer == nullptr) || comp.eyeServer->isLightAutoMode();
-        const float gammaV  = (comp.eyeServer != nullptr) ? comp.eyeServer->getLightGamma() : 1.0f;
-        const float claheV  = (comp.eyeServer != nullptr) ? comp.eyeServer->getLightClahe() : 0.0f;
-        const float denoiseV= (comp.eyeServer != nullptr) ? comp.eyeServer->getLightDenoise() : 0.0f;
-        const float sharpV  = (comp.eyeServer != nullptr) ? comp.eyeServer->getLightSharpen() : 0.0f;
-        const float wbV     = (comp.eyeServer != nullptr) ? comp.eyeServer->getLightWbNeutralize() : 0.0f;
+        const bool autoOn = (comp.eyeServer == nullptr) || comp.eyeServer->isLightAutoMode();
+        const float gammaV = (comp.eyeServer != nullptr) ? comp.eyeServer->getLightGamma() : 1.0f;
+        const float contrastV = (comp.eyeServer != nullptr) ? comp.eyeServer->getLightClahe() : 0.0f;
+        const float wbV = (comp.eyeServer != nullptr) ? comp.eyeServer->getLightWbNeutralize() : 0.0f;
+        const bool showRaw = lightPreviewCompareRaw();
 
+        // Copia live della camera scalata a thumb (16x piu' veloce sul thread GUI!)
+        juce::Image liveImg;
+        {
+            const juce::ScopedLock sl(comp.cameraLock);
+            if (comp.latestWebcamImage.isValid())
+                liveImg = comp.latestWebcamImage;
+        }
+        juce::Image thumb;
+        LightStats curStats;
+        if (liveImg.isValid())
+        {
+            const int pw = std::max(64, static_cast<int>(L.lightPreviewBox.getWidth() - 4.0f));
+            const int ph = std::max(48, static_cast<int>(L.lightPreviewBox.getHeight() - 4.0f));
+            thumb = liveImg.rescaled(pw, ph, juce::Graphics::lowResamplingQuality);
+            curStats = measureLightStats(thumb);
+        }
+        const LightLutResult lut = buildLightLut(curStats, autoOn, gammaV, contrastV, wbV);
+
+        // Titolo + telemetria live
         g.setColour(MiMOLookAndFeel::fountainInk);
-        g.setFont(juce::Font(11.5f, juce::Font::bold));
-        g.drawText("LUCE & OTTICA AI (Solo feed AI — zero impatto sullo Stage)",
-                   static_cast<int>(x0), static_cast<int>(rp.getY() + 36), 440, 18, juce::Justification::centredLeft);
+        g.setFont(juce::Font(11.0f, juce::Font::bold));
+        g.drawText("LUCE & OTTICA AI (Live su GPU Nativo + MediaPipe)",
+                   static_cast<int>(x0), static_cast<int>(rp.getY() + 36.0f),
+                   static_cast<int>(bw * 0.60f), 20, juce::Justification::centredLeft, true);
 
         g.setColour(MiMOLookAndFeel::inkMuted);
-        g.setFont(juce::Font(9.5f, juce::Font::bold));
-        g.drawText("Luma: " + juce::String(gs.lightMeanY, 0) + " | " + gs.lightStatus,
-                   static_cast<int>(rp.getRight() - 240), static_cast<int>(rp.getY() + 36), 226, 18, juce::Justification::centredRight);
+        g.setFont(juce::Font(9.3f, juce::Font::bold));
+        g.drawText("Luma: " + juce::String(juce::roundToInt(curStats.initialized ? curStats.meanY : gs.lightMeanY))
+                   + " | " + lut.status,
+                   static_cast<int>(x0 + bw * 0.60f), static_cast<int>(rp.getY() + 36.0f),
+                   static_cast<int>(bw * 0.40f), 20, juce::Justification::centredRight, true);
 
-        MiMOLookAndFeel::drawSketchBox(g, L.autoModeBtn, 790, autoOn ? MiMOLookAndFeel::crayonMint : MiMOLookAndFeel::paperBg,
-                                       autoOn ? 0.72f : 0.42f, juce::Colours::transparentBlack, autoOn ? 1.5f : 1.0f);
-        MiMOLookAndFeel::drawSketchBox(g, L.manualModeBtn, 791, !autoOn ? MiMOLookAndFeel::crayonCyan : MiMOLookAndFeel::paperBg,
-                                       !autoOn ? 0.72f : 0.42f, juce::Colours::transparentBlack, !autoOn ? 1.5f : 1.0f);
-        MiMOLookAndFeel::drawSketchBox(g, L.resetLightBtn, 792, MiMOLookAndFeel::crayonOchre, 0.35f, juce::Colours::transparentBlack, 1.0f);
+        // Colonna sinistra: Anteprima video live del feed AI corretto (o originale RAW)
+        MiMOLookAndFeel::drawSketchBox(g, L.lightPreviewBox, 789, juce::Colour(0xFF141821), 0.95f,
+                                       MiMOLookAndFeel::fountainInk.withAlpha(0.45f), 1.2f);
+        if (thumb.isValid())
+        {
+            if (!showRaw && lut.active)
+                applyLightLutInPlace(thumb, lut);
+
+            const auto inner = L.lightPreviewBox.reduced(2.0f);
+            g.saveState();
+            g.reduceClipRegion(inner.toNearestInt());
+            g.drawImageWithin(thumb,
+                              static_cast<int>(inner.getX()), static_cast<int>(inner.getY()),
+                              static_cast<int>(inner.getWidth()), static_cast<int>(inner.getHeight()),
+                              juce::RectanglePlacement::centred);
+            g.restoreState();
+
+            // Badge in sovrimpressione
+            const juce::Rectangle<float> badge(inner.getX() + 5.0f, inner.getY() + 5.0f, 134.0f, 17.0f);
+            g.setColour((showRaw ? juce::Colour(0xCC333945) : juce::Colour(0xCC1E6F5C)));
+            g.fillRoundedRectangle(badge, 4.0f);
+            g.setColour(juce::Colours::white);
+            g.setFont(juce::Font(8.0f, juce::Font::bold));
+            g.drawText(showRaw ? "ORIGINALE (RAW)" : "FEED AI (CORRETTO)",
+                       badge.toNearestInt(), juce::Justification::centred);
+        }
+        else
+        {
+            g.setColour(juce::Colours::white.withAlpha(0.75f));
+            g.setFont(juce::Font(9.5f, juce::Font::plain));
+            g.drawText("In attesa video...", L.lightPreviewBox.toNearestInt(), juce::Justification::centred);
+        }
+
+        MiMOLookAndFeel::drawSketchBox(g, L.compareRawBtn, 790,
+                                       showRaw ? MiMOLookAndFeel::crayonOchre : MiMOLookAndFeel::crayonMint,
+                                       0.65f, juce::Colours::transparentBlack, 1.1f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(8.8f, juce::Font::bold));
+        g.drawText(showRaw ? "Mostra: Feed AI Corretto" : "Mostra: Originale (RAW)",
+                   L.compareRawBtn.toNearestInt(), juce::Justification::centred, true);
+
+        // Colonna destra: Bottoni Modalita' + 4 Preset + 3 Slider reali
+        MiMOLookAndFeel::drawSketchBox(g, L.autoModeBtn, 791, autoOn ? MiMOLookAndFeel::crayonMint : MiMOLookAndFeel::paperBg,
+                                       autoOn ? 0.75f : 0.45f, juce::Colours::transparentBlack, autoOn ? 1.5f : 1.0f);
+        MiMOLookAndFeel::drawSketchBox(g, L.manualModeBtn, 792, !autoOn ? MiMOLookAndFeel::crayonCyan : MiMOLookAndFeel::paperBg,
+                                       !autoOn ? 0.75f : 0.45f, juce::Colours::transparentBlack, !autoOn ? 1.5f : 1.0f);
+        MiMOLookAndFeel::drawSketchBox(g, L.resetLightBtn, 793, MiMOLookAndFeel::crayonOchre, 0.42f, juce::Colours::transparentBlack, 1.0f);
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(9.0f, juce::Font::bold));
-        g.drawText("Auto Adattivo", L.autoModeBtn.toNearestInt(), juce::Justification::centred);
-        g.drawText("Manuale", L.manualModeBtn.toNearestInt(), juce::Justification::centred);
-        g.drawText("Reset", L.resetLightBtn.toNearestInt(), juce::Justification::centred);
+        g.drawText("Auto Adattivo", L.autoModeBtn.toNearestInt(), juce::Justification::centred, true);
+        g.drawText("Manuale", L.manualModeBtn.toNearestInt(), juce::Justification::centred, true);
+        g.drawText("Reset", L.resetLightBtn.toNearestInt(), juce::Justification::centred, true);
 
         static const char* presetNames[4] = { "Studio", "Palco Buio", "Controluce", "Luci RGB" };
         for (int pi = 0; pi < 4; ++pi)
         {
-            MiMOLookAndFeel::drawSketchBox(g, L.presetBtns[pi], 793 + pi, MiMOLookAndFeel::paperBg, 0.55f,
+            MiMOLookAndFeel::drawSketchBox(g, L.presetBtns[pi], 794 + pi, MiMOLookAndFeel::paperBg, 0.55f,
                                            MiMOLookAndFeel::inkMuted.withAlpha(0.35f), 1.0f);
             g.setColour(MiMOLookAndFeel::fountainInk);
-            g.setFont(juce::Font(8.8f, juce::Font::bold));
-            g.drawText(presetNames[pi], L.presetBtns[pi].toNearestInt(), juce::Justification::centred);
+            g.setFont(juce::Font(8.6f, juce::Font::bold));
+            g.drawText(presetNames[pi], L.presetBtns[pi].toNearestInt(), juce::Justification::centred, true);
         }
 
-        static const char* sLabels[5] = {
-            "Gamma / Luce", "Contrasto CLAHE", "Denoise Buio", "Nitidezza Blur", "Neutralizza RGB"
+        const float rxLbl = L.autoModeBtn.getX();
+        static const char* sLabels[3] = { "Esposizione / Gamma", "Apertura Ombre", "Neutralizza RGB" };
+        const float dispG = autoOn ? lut.effGamma : gammaV;
+        const float dispC = autoOn ? lut.effContrast : contrastV;
+        const float dispW = autoOn ? lut.effWb : wbV;
+        const float sNorms[3] = {
+            juce::jlimit(0.0f, 1.0f, (dispG - 0.40f) / 2.00f),
+            juce::jlimit(0.0f, 1.0f, dispC),
+            juce::jlimit(0.0f, 1.0f, dispW)
         };
-        const float sNorms[5] = {
-            juce::jlimit(0.0f, 1.0f, (gammaV - 0.40f) / 2.00f),
-            claheV, denoiseV, sharpV, wbV
+        const juce::String sVals[3] = {
+            juce::String(dispG, 2) + "x",
+            juce::String(juce::roundToInt(dispC * 100.0f)) + "%",
+            juce::String(juce::roundToInt(dispW * 100.0f)) + "%"
         };
-        const juce::String sVals[5] = {
-            juce::String(gammaV, 2) + "x",
-            juce::String(juce::roundToInt(claheV * 100.0f)) + "%",
-            juce::String(juce::roundToInt(denoiseV * 100.0f)) + "%",
-            juce::String(juce::roundToInt(sharpV * 100.0f)) + "%",
-            juce::String(juce::roundToInt(wbV * 100.0f)) + "%"
-        };
-        const juce::Colour sCols[5] = {
-            MiMOLookAndFeel::crayonOchre, MiMOLookAndFeel::crayonCyan, MiMOLookAndFeel::crayonLilac,
-            MiMOLookAndFeel::crayonMint, MiMOLookAndFeel::crayonPeach
+        const juce::Colour sCols[3] = {
+            MiMOLookAndFeel::crayonOchre, MiMOLookAndFeel::crayonCyan, MiMOLookAndFeel::crayonPeach
         };
 
-        for (int si = 0; si < 5; ++si)
+        for (int si = 0; si < 3; ++si)
         {
             const auto& sb = L.lightSliders[si];
             g.setColour(MiMOLookAndFeel::fountainInk);
-            g.setFont(juce::Font(9.4f, juce::Font::bold));
-            g.drawText(sLabels[si], static_cast<int>(x0), static_cast<int>(sb.getY()), 164, 24, juce::Justification::centredLeft);
+            g.setFont(juce::Font(8.8f, juce::Font::bold));
+            g.drawText(sLabels[si], static_cast<int>(rxLbl), static_cast<int>(sb.getY()), 124, 22, juce::Justification::centredLeft, true);
 
             g.setColour(MiMOLookAndFeel::paperBg);
             g.fillRoundedRectangle(sb, 5.0f);
-            g.setColour(sCols[si].withAlpha(autoOn ? 0.35f : 0.78f));
+            g.setColour(sCols[si].withAlpha(autoOn ? 0.42f : 0.82f));
             g.fillRoundedRectangle(sb.withWidth(std::max(6.0f, sb.getWidth() * sNorms[si])), 5.0f);
             g.setColour(MiMOLookAndFeel::fountainInk.withAlpha(0.45f));
             g.drawRoundedRectangle(sb, 5.0f, 1.1f);
 
             g.setColour(MiMOLookAndFeel::fountainInk);
-            g.setFont(juce::Font(9.0f, juce::Font::bold));
-            g.drawText(sVals[si], static_cast<int>(sb.getRight() + 8), static_cast<int>(sb.getY()), 48, 24, juce::Justification::centredLeft);
+            g.setFont(juce::Font(8.8f, juce::Font::bold));
+            g.drawText(sVals[si], static_cast<int>(sb.getRight() + 6), static_cast<int>(sb.getY()), 42, 22, juce::Justification::centredLeft);
         }
+
+        // Linea separatrice leggera tra Luce e Crowd
+        g.setColour(MiMOLookAndFeel::inkMuted.withAlpha(0.25f));
+        g.drawHorizontalLine(static_cast<int>(L.crowdAddBtn.getY() - 8.0f), x0, x0 + bw);
 
         // Sezione Crowd / Spazio & Pubblico
         const bool crowdIn = std::any_of(comp.nodes.begin(), comp.nodes.end(),
@@ -1538,16 +1666,18 @@ void drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp)
         const float crSens   = (comp.eyeServer != nullptr) ? comp.eyeServer->getCrowdSensitivity() : 0.5f;
 
         g.setColour(MiMOLookAndFeel::fountainInk);
-        g.setFont(juce::Font(11.5f, juce::Font::bold));
-        g.drawText("CROWD / SPAZIO & PUBBLICO (Concerti & Mostre Interattive)",
-                   static_cast<int>(x0), static_cast<int>(L.crowdAddBtn.getY() + 2), 500, 20, juce::Justification::centredLeft);
+        g.setFont(juce::Font(11.0f, juce::Font::bold));
+        g.drawText("CROWD / SPAZIO & PUBBLICO",
+                   static_cast<int>(x0), static_cast<int>(L.crowdAddBtn.getY() + 1),
+                   static_cast<int>(std::max(120.0f, bw - L.crowdAddBtn.getWidth() - 10.0f)), 22,
+                   juce::Justification::centredLeft, true);
 
         MiMOLookAndFeel::drawSketchBox(g, L.crowdAddBtn, 800, crowdIn ? MiMOLookAndFeel::crayonSage : MiMOLookAndFeel::crayonCyan,
                                        crowdIn ? 0.52f : 0.72f, juce::Colours::transparentBlack, 1.2f);
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.setFont(juce::Font(9.0f, juce::Font::bold));
         g.drawText(crowdIn ? "[OK] Crowd nel Canvas" : "+ Aggiungi Crowd al Canvas",
-                   L.crowdAddBtn.toNearestInt(), juce::Justification::centred);
+                   L.crowdAddBtn.toNearestInt(), juce::Justification::centred, true);
 
         MiMOLookAndFeel::drawSketchBox(g, L.crowdConcertBtn, 801, !exhibitOn ? MiMOLookAndFeel::crayonCyan : MiMOLookAndFeel::paperBg,
                                        !exhibitOn ? 0.70f : 0.45f, juce::Colours::transparentBlack, !exhibitOn ? 1.4f : 1.0f);
@@ -1560,15 +1690,15 @@ void drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp)
                                        freezeOn ? 0.55f : 0.45f, juce::Colours::transparentBlack, freezeOn ? 1.4f : 1.0f);
 
         g.setColour(MiMOLookAndFeel::fountainInk);
-        g.setFont(juce::Font(8.4f, juce::Font::bold));
-        g.drawText("Concerto / Live",   L.crowdConcertBtn.toNearestInt(),   juce::Justification::centred);
-        g.drawText("Mostra / Spazio",   L.crowdExhibitBtn.toNearestInt(),   juce::Justification::centred);
-        g.drawText("Cattura Sfondo",    L.crowdCaptureBgBtn.toNearestInt(), juce::Justification::centred);
-        g.drawText(exclTop ? "Escl.Alto ON" : "Escl.Alto OFF", L.crowdExclTopBtn.toNearestInt(), juce::Justification::centred);
-        g.drawText(freezeOn ? "Freeze ON" : "Freeze OFF",      L.crowdFreezeBtn.toNearestInt(),  juce::Justification::centred);
+        g.setFont(juce::Font(8.6f, juce::Font::bold));
+        g.drawText("Concerto / Live",   L.crowdConcertBtn.toNearestInt(),   juce::Justification::centred, true);
+        g.drawText("Mostra / Spazio",   L.crowdExhibitBtn.toNearestInt(),   juce::Justification::centred, true);
+        g.drawText("Cattura Sfondo",    L.crowdCaptureBgBtn.toNearestInt(), juce::Justification::centred, true);
+        g.drawText(exclTop ? "Escl.Alto ON" : "Escl.Alto OFF", L.crowdExclTopBtn.toNearestInt(), juce::Justification::centred, true);
+        g.drawText(freezeOn ? "Freeze ON" : "Freeze OFF",      L.crowdFreezeBtn.toNearestInt(),  juce::Justification::centred, true);
 
-        g.setFont(juce::Font(9.4f, juce::Font::bold));
-        g.drawText("Sensibilita' Spazio", static_cast<int>(x0), static_cast<int>(L.crowdSensSlider.getY()), 164, 24, juce::Justification::centredLeft);
+        g.setFont(juce::Font(9.2f, juce::Font::bold));
+        g.drawText("Sensibilita' Spazio", static_cast<int>(x0), static_cast<int>(L.crowdSensSlider.getY()), 130, 22, juce::Justification::centredLeft);
         g.setColour(MiMOLookAndFeel::paperBg);
         g.fillRoundedRectangle(L.crowdSensSlider, 5.0f);
         g.setColour(MiMOLookAndFeel::crayonMint.withAlpha(0.78f));
@@ -1577,11 +1707,11 @@ void drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp)
         g.drawRoundedRectangle(L.crowdSensSlider, 5.0f, 1.1f);
         g.setColour(MiMOLookAndFeel::fountainInk);
         g.drawText(juce::String(juce::roundToInt(crSens * 100.0f)) + "%",
-                   static_cast<int>(L.crowdSensSlider.getRight() + 8), static_cast<int>(L.crowdSensSlider.getY()), 48, 24, juce::Justification::centredLeft);
+                   static_cast<int>(L.crowdSensSlider.getRight() + 6), static_cast<int>(L.crowdSensSlider.getY()), 42, 22, juce::Justification::centredLeft);
 
         const auto hm = L.crowdHeatmapBox;
         MiMOLookAndFeel::drawSketchBox(g, hm, 806, MiMOLookAndFeel::paperBg, 0.80f, MiMOLookAndFeel::inkMuted.withAlpha(0.35f), 1.0f);
-        const float zGridW = hm.getWidth() * 0.56f;
+        const float zGridW = hm.getWidth() * 0.62f;
         const float zw = (zGridW - 18.0f) * 0.5f;
         const float zh = (hm.getHeight() - 18.0f) * 0.5f;
         const juce::Colour zCols[4] = {
@@ -1599,23 +1729,23 @@ void drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp)
             g.setColour(zCols[zi]);
             g.drawRoundedRectangle(zr, 5.0f, 1.2f);
             g.setColour(MiMOLookAndFeel::fountainInk);
-            g.setFont(juce::Font(9.4f, juce::Font::bold));
+            g.setFont(juce::Font(9.6f, juce::Font::bold));
             g.drawText("ZONA " + juce::String(zi + 1) + ": " + juce::String(juce::roundToInt(zv * 100.0f)) + "%",
                        zr.toNearestInt(), juce::Justification::centred);
         }
 
-        const float tx = hm.getX() + zGridW + 10.0f;
-        const float tw = hm.getRight() - tx - 10.0f;
+        const float tx = hm.getX() + zGridW + 12.0f;
+        const float tw = std::max(60.0f, hm.getRight() - tx - 10.0f);
         g.setColour(MiMOLookAndFeel::fountainInk);
-        g.setFont(juce::Font(9.5f, juce::Font::bold));
+        g.setFont(juce::Font(9.6f, juce::Font::bold));
         g.drawText("Energia Folla: " + juce::String(juce::roundToInt(gs.crEnergy * 100.0f)) + "%",
-                   static_cast<int>(tx), static_cast<int>(hm.getY() + 10), static_cast<int>(tw), 18, juce::Justification::centredLeft);
+                   static_cast<int>(tx), static_cast<int>(hm.getY() + 14), static_cast<int>(tw), 18, juce::Justification::centredLeft, true);
         g.drawText("Densita': " + juce::String(juce::roundToInt(gs.crDensity * 100.0f)) + "%",
-                   static_cast<int>(tx), static_cast<int>(hm.getY() + 34), static_cast<int>(tw), 18, juce::Justification::centredLeft);
+                   static_cast<int>(tx), static_cast<int>(hm.getY() + 38), static_cast<int>(tw), 18, juce::Justification::centredLeft, true);
         g.drawText("Sincronia: " + juce::String(juce::roundToInt(gs.crSync * 100.0f)) + "%",
-                   static_cast<int>(tx), static_cast<int>(hm.getY() + 58), static_cast<int>(tw), 18, juce::Justification::centredLeft);
+                   static_cast<int>(tx), static_cast<int>(hm.getY() + 62), static_cast<int>(tw), 18, juce::Justification::centredLeft, true);
         g.drawText("Flusso X/Y: " + juce::String(gs.crFlowX, 2) + " / " + juce::String(gs.crFlowY, 2),
-                   static_cast<int>(tx), static_cast<int>(hm.getY() + 82), static_cast<int>(tw), 18, juce::Justification::centredLeft);
+                   static_cast<int>(tx), static_cast<int>(hm.getY() + 86), static_cast<int>(tw), 18, juce::Justification::centredLeft, true);
         return;
     }
 
@@ -1642,7 +1772,7 @@ void drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp)
                        innerSkelBox);
         g.setColour(juce::Colour(0xff14161c));
         g.fillRect(innerSkelBox);
-        g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
+        g.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);
         g.drawImageWithin(liveImg,
                           static_cast<int>(innerSkelBox.getX()), static_cast<int>(innerSkelBox.getY()),
                           static_cast<int>(innerSkelBox.getWidth()), static_cast<int>(innerSkelBox.getHeight()),
@@ -1676,14 +1806,27 @@ void drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp)
     g.setFont(juce::Font(9.6f, juce::Font::bold));
     g.drawText("2. LATI DX / SX:", static_cast<int>(rp.getX() + 12), static_cast<int>(ctrlY + 27.0f), 124, 22, juce::Justification::centredLeft);
     {
+        const auto zoneBox = getZoneModeToggleBounds(w, h);
+        MiMOLookAndFeel::drawSketchBox(g, zoneBox, 704,
+                                       comp.eyeSpatialZoneMode ? MiMOLookAndFeel::crayonMint : MiMOLookAndFeel::crayonCyan,
+                                       0.65f, juce::Colours::transparentBlack, 1.2f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(8.8f, juce::Font::bold));
+        g.drawText(comp.eyeSpatialZoneMode ? "Zone SX|DX" : "Lock Anatomico", zoneBox.toNearestInt(), juce::Justification::centred);
+
+        const auto swapBox = getManualSwapBounds(w, h);
+        MiMOLookAndFeel::drawSketchBox(g, swapBox, 706, MiMOLookAndFeel::crayonLilac, 0.55f, juce::Colours::transparentBlack, 1.1f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(8.8f, juce::Font::bold));
+        g.drawText("Scambia Ora", swapBox.toNearestInt(), juce::Justification::centred);
+
         const auto invBox = getInvertSidesBounds(w, h);
         MiMOLookAndFeel::drawSketchBox(g, invBox, 705,
                                        comp.eyeInvertSides ? MiMOLookAndFeel::crayonOchre : MiMOLookAndFeel::paperBg,
                                        comp.eyeInvertSides ? 0.68f : 0.45f, juce::Colours::transparentBlack, 1.1f);
         g.setColour(MiMOLookAndFeel::fountainInk);
-        g.setFont(juce::Font(9.0f, juce::Font::bold));
-        g.drawText(comp.eyeInvertSides ? "Inverti DX <-> SX: ATTIVO" : "Orientamento Naturale (DX / SX bloccati)",
-                   invBox.toNearestInt(), juce::Justification::centred);
+        g.setFont(juce::Font(8.8f, juce::Font::bold));
+        g.drawText(comp.eyeInvertSides ? "Inverti: ON" : "Inverti: OFF", invBox.toNearestInt(), juce::Justification::centred);
     }
 
     g.setColour(MiMOLookAndFeel::fountainInk);
@@ -1705,7 +1848,26 @@ void drawModernFlatEyeModal(juce::Graphics& g, MainComponent& comp)
     g.setColour(MiMOLookAndFeel::fountainInk);
     g.setFont(juce::Font(9.4f, juce::Font::bold));
     g.drawText("4. USCITE ATTIVE MODULO MANI:", static_cast<int>(rp.getX() + 12), static_cast<int>(ctrlY + 82.0f),
-               static_cast<int>(rp.getWidth() - 24), 16, juce::Justification::centredLeft);
+               static_cast<int>(rp.getWidth() - 190), 16, juce::Justification::centredLeft);
+
+    {
+        const auto lgb = getLearnCustomGestureBounds(w, h);
+        const bool learning = (comp.eyeServer != nullptr && comp.eyeServer->isLearningCustomGesture());
+        const bool hasCust  = (comp.eyeServer != nullptr && comp.eyeServer->hasCustomGesture());
+        const float prog    = (comp.eyeServer != nullptr) ? comp.eyeServer->getLearnCustomGestureProgress() : 0.0f;
+        const float sim     = (comp.eyeServer != nullptr) ? comp.eyeServer->getCustomGestureSimilarity() : 0.0f;
+        const juce::Colour bg = learning ? MiMOLookAndFeel::crayonOchre
+                              : (hasCust ? MiMOLookAndFeel::crayonMint : MiMOLookAndFeel::paperBg);
+        MiMOLookAndFeel::drawSketchBox(g, lgb, 718, bg, (learning || hasCust) ? 0.78f : 0.48f,
+                                       juce::Colours::transparentBlack, (learning || hasCust) ? 1.4f : 1.0f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(8.4f, juce::Font::bold));
+        const juce::String txt = learning
+            ? ("Imparo... " + juce::String((1.0f - prog) * 2.0f, 1) + "s")
+            : (hasCust ? ("Custom " + juce::String(juce::roundToInt(sim * 100.0f)) + "% (x)")
+                       : "Impara Gesto (2s)");
+        g.drawText(txt, lgb.toNearestInt(), juce::Justification::centred);
+    }
     const bool gestOn[4] = { comp.eyeGesturePos3D, comp.eyeGestureFistTilt, comp.eyeGestureFingerFlex, comp.eyeGesturePinchTrig };
     static const char* gestLbls[4] = {
         "Palmo 3D (X/Y/Z)", "Pugno & Inclinazione", "Flessione 5 Dita", "Trigger Pinch (Note)"
@@ -1813,25 +1975,6 @@ bool handleMouseDown(MainComponent& comp, const juce::Point<float>& pt)
             comp.repaint();
             return true;
         }
-    }
-
-    for (int bi = 0; bi < 3; ++bi)
-    {
-        if (getBackendModeBounds(w, h, bi).contains(pt))
-        {
-            if (comp.eyeServer != nullptr)
-                comp.eyeServer->setBackendMode(bi);
-            comp.repaint();
-            return true;
-        }
-    }
-
-    if (getKinematicLeadBounds(w, h).contains(pt))
-    {
-        if (comp.eyeServer != nullptr)
-            comp.eyeServer->setKinematicLeadEnabled(!comp.eyeServer->isKinematicLeadEnabled());
-        comp.repaint();
-        return true;
     }
 
     if (getRestartWorkerBounds(w, h).contains(pt))
@@ -1953,30 +2096,34 @@ bool handleMouseDown(MainComponent& comp, const juce::Point<float>& pt)
     if (comp.eyeModalTab == 2)
     {
         const auto L = buildLightCrowdLayout(getRightPanel(w, h));
+        if (L.compareRawBtn.contains(pt) || L.lightPreviewBox.contains(pt))
+        {
+            lightPreviewCompareRaw() = !lightPreviewCompareRaw();
+            comp.repaint();
+            return true;
+        }
         if (comp.eyeServer != nullptr)
         {
-            const bool autoOn   = comp.eyeServer->isLightAutoMode();
-            float gammaV        = comp.eyeServer->getLightGamma();
-            float claheV        = comp.eyeServer->getLightClahe();
-            float denoiseV      = comp.eyeServer->getLightDenoise();
-            float sharpV        = comp.eyeServer->getLightSharpen();
-            float wbV           = comp.eyeServer->getLightWbNeutralize();
+            float gammaV = comp.eyeServer->getLightGamma();
+            float contrastV = comp.eyeServer->getLightClahe();
+            float wbV = comp.eyeServer->getLightWbNeutralize();
 
             if (L.autoModeBtn.contains(pt))
             {
-                comp.eyeServer->setLightConfig(true, gammaV, claheV, denoiseV, sharpV, wbV);
+                comp.eyeServer->setLightConfig(true, gammaV, contrastV, 0.0f, 0.0f, wbV);
                 comp.repaint();
                 return true;
             }
             if (L.manualModeBtn.contains(pt))
             {
-                comp.eyeServer->setLightConfig(false, gammaV, claheV, denoiseV, sharpV, wbV);
+                comp.eyeServer->setLightConfig(false, gammaV, contrastV, 0.0f, 0.0f, wbV);
                 comp.repaint();
                 return true;
             }
             if (L.resetLightBtn.contains(pt))
             {
                 comp.eyeServer->setLightConfig(true, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+                lightPreviewCompareRaw() = false;
                 comp.repaint();
                 return true;
             }
@@ -1984,25 +2131,25 @@ bool handleMouseDown(MainComponent& comp, const juce::Point<float>& pt)
             {
                 if (L.presetBtns[pi].contains(pt))
                 {
-                    if (pi == 0)      comp.eyeServer->setLightConfig(true,  1.00f, 0.00f, 0.00f, 0.00f, 0.00f);
-                    else if (pi == 1) comp.eyeServer->setLightConfig(false, 1.80f, 0.55f, 0.35f, 0.25f, 0.00f);
-                    else if (pi == 2) comp.eyeServer->setLightConfig(false, 1.45f, 0.75f, 0.15f, 0.20f, 0.00f);
-                    else if (pi == 3) comp.eyeServer->setLightConfig(false, 1.35f, 0.45f, 0.25f, 0.20f, 0.85f);
+                    if (pi == 0)      comp.eyeServer->setLightConfig(true,  1.00f, 0.00f, 0.0f, 0.0f, 0.00f);
+                    else if (pi == 1) comp.eyeServer->setLightConfig(false, 1.85f, 0.55f, 0.0f, 0.0f, 0.00f);
+                    else if (pi == 2) comp.eyeServer->setLightConfig(false, 1.45f, 0.80f, 0.0f, 0.0f, 0.00f);
+                    else if (pi == 3) comp.eyeServer->setLightConfig(false, 1.35f, 0.45f, 0.0f, 0.0f, 0.85f);
+                    lightPreviewCompareRaw() = false;
                     comp.repaint();
                     return true;
                 }
             }
-            for (int si = 0; si < 5; ++si)
+            for (int si = 0; si < 3; ++si)
             {
                 if (L.lightSliders[si].contains(pt))
                 {
                     const float norm = juce::jlimit(0.0f, 1.0f, (pt.x - L.lightSliders[si].getX()) / std::max(1.0f, L.lightSliders[si].getWidth()));
                     if (si == 0) gammaV = 0.40f + norm * 2.00f;
-                    else if (si == 1) claheV = norm;
-                    else if (si == 2) denoiseV = norm;
-                    else if (si == 3) sharpV = norm;
-                    else if (si == 4) wbV = norm;
-                    comp.eyeServer->setLightConfig(false, gammaV, claheV, denoiseV, sharpV, wbV);
+                    else if (si == 1) contrastV = norm;
+                    else if (si == 2) wbV = norm;
+                    comp.eyeServer->setLightConfig(false, gammaV, contrastV, 0.0f, 0.0f, wbV);
+                    lightPreviewCompareRaw() = false;
                     comp.repaint();
                     return true;
                 }
@@ -2056,7 +2203,6 @@ bool handleMouseDown(MainComponent& comp, const juce::Point<float>& pt)
                 comp.repaint();
                 return true;
             }
-            juce::ignoreUnused(autoOn);
         }
         return true;
     }
@@ -2074,11 +2220,41 @@ bool handleMouseDown(MainComponent& comp, const juce::Point<float>& pt)
         }
     }
 
+    if (getZoneModeToggleBounds(w, h).contains(pt))
+    {
+        comp.eyeSpatialZoneMode = !comp.eyeSpatialZoneMode;
+        comp.syncVisionConfig();
+        comp.saveSettings();
+        comp.repaint();
+        return true;
+    }
+
+    if (getManualSwapBounds(w, h).contains(pt))
+    {
+        if (comp.eyeServer != nullptr)
+            comp.eyeServer->triggerManualHandSwap();
+        comp.repaint();
+        return true;
+    }
+
     if (getInvertSidesBounds(w, h).contains(pt))
     {
         comp.eyeInvertSides = !comp.eyeInvertSides;
         comp.syncVisionConfig();
         comp.saveSettings();
+        comp.repaint();
+        return true;
+    }
+
+    if (getLearnCustomGestureBounds(w, h).contains(pt))
+    {
+        if (comp.eyeServer != nullptr)
+        {
+            if (comp.eyeServer->hasCustomGesture() && !comp.eyeServer->isLearningCustomGesture())
+                comp.eyeServer->clearCustomGesture();
+            else
+                comp.eyeServer->startLearnCustomGesture();
+        }
         comp.repaint();
         return true;
     }
@@ -2169,17 +2345,25 @@ void drawFullCameraMonitor(juce::Graphics& g, MainComponent& comp)
 
     g.setColour(juce::Colours::white);
     g.setFont(juce::Font(15.0f, juce::Font::bold));
-    juce::String title = "MONITOR CAMERA INTERO (ZERO CROP) — " + comp.getCameraDeviceLabel();
+    juce::String title = "MONITOR CAMERA INTERO (ZERO CROP) - " + comp.getCameraDeviceLabel();
     g.drawText(title, 26, 12, std::max(240, w - 360), 28, juce::Justification::centredLeft, true);
 
+    const float capFps = comp.cameraCaptureFps.load(std::memory_order_relaxed);
+    juce::String capFmt;
+    {
+        const juce::ScopedLock sl(comp.cameraInfoLock);
+        capFmt = comp.cameraCaptureFormatDesc;
+    }
     juce::String badge = liveImg.isValid()
-        ? (juce::String(liveImg.getWidth()) + "x" + juce::String(liveImg.getHeight()) + " | "
-           + (shmOn ? "SHM Zero-Copy " : "HTTP ")
-           + juce::String(infMs, 1) + " ms | " + juce::String(fpsVal) + " FPS")
+        ? ((capFmt.isNotEmpty() ? (capFmt + " | ") : (juce::String(liveImg.getWidth()) + "x" + juce::String(liveImg.getHeight()) + " | "))
+           + (shmOn ? "SHM " : "HTTP ")
+           + juce::String(infMs, 1) + " ms | AI " + juce::String(fpsVal) + " FPS"
+           + (capFps > 0.5f ? (" | Cam " + juce::String(juce::roundToInt(capFps)) + " FPS") : juce::String())
+           + (comp.eyeSpatialZoneMode ? " | ZONE SX|DX" : " | LOCK DX/SX"))
         : comp.getCameraStatusText();
     g.setColour(MiMOLookAndFeel::crayonCyan);
-    g.setFont(juce::Font(12.0f, juce::Font::bold));
-    g.drawText(badge, std::max(24, w - 340), 12, 314, 28, juce::Justification::centredRight, true);
+    g.setFont(juce::Font(11.2f, juce::Font::bold));
+    g.drawText(badge, std::max(24, w - 540), 12, 514, 28, juce::Justification::centredRight, true);
 
     g.setColour(juce::Colour(0xFF141821));
     g.fillRoundedRectangle(frameBox, 10.0f);
@@ -2197,7 +2381,7 @@ void drawFullCameraMonitor(juce::Graphics& g, MainComponent& comp)
         drawTarget = juce::RectanglePlacement(juce::RectanglePlacement::centred)
             .appliedTo(juce::Rectangle<float>(0.0f, 0.0f, static_cast<float>(liveImg.getWidth()), static_cast<float>(liveImg.getHeight())),
                        innerFrame);
-        g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
+        g.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);
         g.drawImageWithin(liveImg,
                           static_cast<int>(innerFrame.getX()), static_cast<int>(innerFrame.getY()),
                           static_cast<int>(innerFrame.getWidth()), static_cast<int>(innerFrame.getHeight()),
@@ -2214,35 +2398,79 @@ void drawFullCameraMonitor(juce::Graphics& g, MainComponent& comp)
     }
 
     MiMOEyeDrawerAccess::drawCompositeVisionOverlays(g, drawTarget, comp, drawOverVideo);
+
+    // Semaforo Diagnostico Onesto: mostra il banner Fast-Shutter solo se la camera usa MediaFoundation
+    const bool mfSupportedMon = capFmt.isNotEmpty() && !capFmt.containsIgnoreCase("DirectShow");
+    if (mfSupportedMon && capFps > 0.5f && capFps < 24.0f && comp.latestGestureState.lightMeanY < 75.0f && !comp.cameraFastShutter)
+    {
+        const auto banner = getFullMonLowLightBannerBounds(w, h);
+        g.setColour(juce::Colour(0xE6F29E2E));
+        g.fillRoundedRectangle(banner, 8.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.85f));
+        g.drawRoundedRectangle(banner, 8.0f, 1.4f);
+        g.setColour(MiMOLookAndFeel::fountainInk);
+        g.setFont(juce::Font(11.5f, juce::Font::bold));
+        g.drawText("Webcam a " + juce::String(juce::roundToInt(capFps)) + " FPS per poca luce - clicca qui per attivare Fast-Shutter 60 FPS",
+                   banner.reduced(10.0f, 0.0f).toNearestInt(), juce::Justification::centred, true);
+    }
     g.restoreState();
 
-    // Bottom floating control strip (>=36px comfortable touch/live targets)
-    static const char* fovBtns[4] = { "FOV: Auto Intera", "FOV: 4:3 Corpo", "FOV: 16:9 Wide", "FOV: Verticale" };
-    for (int i = 0; i < 7; ++i)
+    // Bottom floating control strip: solo i controlli CFG piu' usati dal vivo (44px, gap 10px)
+    const bool freezeOn = (comp.eyeServer != nullptr && comp.eyeServer->isHandsFreezeHold());
+    const juce::String pinchLbl = (comp.eyePinchSensitivity < 0.90f) ? "Pinch: Precisa"
+                                : (comp.eyePinchSensitivity > 1.15f) ? "Pinch: Alta"
+                                                                     : "Pinch: Bilanciata";
+    for (int i = 0; i < 8; ++i)
     {
         const auto bb = getFullMonButtonBounds(w, h, i);
         juce::Colour bgCol = juce::Colour(0xFF1E2430);
         juce::String lbl;
+        bool darkText = false;
         if (i == 0)
         {
-            bgCol = comp.eyeShowVideo ? MiMOLookAndFeel::crayonCyan.withAlpha(0.85f) : juce::Colour(0xFF283040);
+            bgCol = comp.eyeShowVideo ? MiMOLookAndFeel::crayonCyan.withAlpha(0.88f) : juce::Colour(0xFF283040);
             lbl = comp.eyeShowVideo ? "Video + AI" : "Solo Scheletro";
+            darkText = comp.eyeShowVideo;
         }
         else if (i == 1)
         {
-            bgCol = comp.cameraMirror ? MiMOLookAndFeel::crayonMint.withAlpha(0.85f) : juce::Colour(0xFF283040);
+            bgCol = comp.cameraMirror ? MiMOLookAndFeel::crayonMint.withAlpha(0.88f) : juce::Colour(0xFF283040);
             lbl = comp.cameraMirror ? "Specchio: ON" : "Specchio: OFF";
+            darkText = comp.cameraMirror;
         }
-        else if (i >= 2 && i <= 5)
+        else if (i == 2)
         {
-            const int fi = i - 2;
-            const bool activeFov = (comp.cameraFovMode == fi);
-            bgCol = activeFov ? MiMOLookAndFeel::crayonOchre.withAlpha(0.88f) : juce::Colour(0xFF1E2430);
-            lbl = fovBtns[fi];
+            bgCol = comp.eyeSpatialZoneMode ? MiMOLookAndFeel::crayonMint.withAlpha(0.90f) : MiMOLookAndFeel::crayonCyan.withAlpha(0.85f);
+            lbl = comp.eyeSpatialZoneMode ? "Zone SX|DX" : "Lock Anatomico";
+            darkText = true;
+        }
+        else if (i == 3)
+        {
+            bgCol = MiMOLookAndFeel::crayonLilac.withAlpha(0.88f);
+            lbl = "Scambia DX/SX";
+            darkText = true;
+        }
+        else if (i == 4)
+        {
+            bgCol = MiMOLookAndFeel::crayonSage.withAlpha(0.88f);
+            lbl = pinchLbl;
+            darkText = true;
+        }
+        else if (i == 5)
+        {
+            bgCol = freezeOn ? MiMOLookAndFeel::crayonCherry.withAlpha(0.90f) : juce::Colour(0xFF283040);
+            lbl = freezeOn ? "Freeze: ON" : "Freeze / Hold";
+            darkText = false;
+        }
+        else if (i == 6)
+        {
+            bgCol = MiMOLookAndFeel::crayonOchre.withAlpha(0.88f);
+            lbl = "Apri CFG";
+            darkText = true;
         }
         else
         {
-            bgCol = MiMOLookAndFeel::crayonCherry.withAlpha(0.85f);
+            bgCol = MiMOLookAndFeel::crayonCherry.withAlpha(0.88f);
             lbl = "Chiudi [ESC]";
         }
 
@@ -2250,7 +2478,6 @@ void drawFullCameraMonitor(juce::Graphics& g, MainComponent& comp)
         g.fillRoundedRectangle(bb, 6.0f);
         g.setColour(juce::Colours::white.withAlpha(0.28f));
         g.drawRoundedRectangle(bb, 6.0f, 1.1f);
-        const bool darkText = (i == 0 && comp.eyeShowVideo) || (i == 1 && comp.cameraMirror) || (i >= 2 && i <= 5 && comp.cameraFovMode == (i - 2));
         g.setColour(darkText ? MiMOLookAndFeel::fountainInk : juce::Colours::white);
         g.setFont(juce::Font(10.5f, juce::Font::bold));
         g.drawText(lbl, bb.toNearestInt(), juce::Justification::centred, true);
@@ -2265,7 +2492,25 @@ bool handleFullMonitorMouseDown(MainComponent& comp, const juce::Point<float>& p
     const int w = comp.getWidth();
     const int h = comp.getHeight();
 
-    for (int i = 0; i < 7; ++i)
+    juce::String capFmtClick;
+    {
+        const juce::ScopedLock sl(comp.cameraInfoLock);
+        capFmtClick = comp.cameraCaptureFormatDesc;
+    }
+    const bool mfSupportedMon = capFmtClick.isNotEmpty() && !capFmtClick.containsIgnoreCase("DirectShow");
+    const float capFps = comp.cameraCaptureFps.load(std::memory_order_relaxed);
+    if (mfSupportedMon && capFps > 0.5f && capFps < 24.0f && comp.latestGestureState.lightMeanY < 75.0f && !comp.cameraFastShutter
+        && getFullMonLowLightBannerBounds(w, h).contains(pt))
+    {
+        comp.cameraFastShutter = true;
+        if (comp.cameraWorker != nullptr)
+            comp.cameraWorker->setFastShutter(true);
+        comp.saveSettings();
+        comp.repaint();
+        return true;
+    }
+
+    for (int i = 0; i < 8; ++i)
     {
         if (getFullMonButtonBounds(w, h, i).contains(pt))
         {
@@ -2279,12 +2524,35 @@ bool handleFullMonitorMouseDown(MainComponent& comp, const juce::Point<float>& p
                 comp.syncVisionConfig();
                 comp.saveSettings();
             }
-            else if (i >= 2 && i <= 5)
+            else if (i == 2)
             {
-                comp.cameraFovMode = i - 2;
-                if (comp.cameraWorker != nullptr && comp.isCameraInCanvas())
-                    comp.cameraWorker->requestReopen();
+                comp.eyeSpatialZoneMode = !comp.eyeSpatialZoneMode;
+                comp.syncVisionConfig();
                 comp.saveSettings();
+            }
+            else if (i == 3)
+            {
+                if (comp.eyeServer != nullptr)
+                    comp.eyeServer->triggerManualHandSwap();
+            }
+            else if (i == 4)
+            {
+                // Cicla esattamente i 3 preset CFG: 0.78 (Precisa) -> 1.00 (Bilanciata) -> 1.32 (Alta)
+                if (comp.eyePinchSensitivity < 0.90f) comp.eyePinchSensitivity = 1.00f;
+                else if (comp.eyePinchSensitivity < 1.15f) comp.eyePinchSensitivity = 1.32f;
+                else comp.eyePinchSensitivity = 0.78f;
+                comp.syncVisionConfig();
+                comp.saveSettings();
+            }
+            else if (i == 5)
+            {
+                if (comp.eyeServer != nullptr)
+                    comp.eyeServer->setHandsFreezeHold(!comp.eyeServer->isHandsFreezeHold());
+            }
+            else if (i == 6)
+            {
+                comp.visionFullMonitorOpen = false;
+                comp.eyeDrawerOpen = true;
             }
             else
             {

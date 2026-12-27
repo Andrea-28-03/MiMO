@@ -385,9 +385,12 @@ private:
     juce::CriticalSection cameraInfoLock;
     juce::String cameraStatusText;
     juce::String cameraDeviceName;
+    juce::String cameraCaptureFormatDesc;
     juce::StringArray cameraDeviceList;
     std::atomic<int> cameraDeviceIndex { -1 };
     std::atomic<int> cameraFrameCounter { 0 };
+    std::atomic<float> cameraCaptureFps { 0.0f };
+    std::atomic<juce::int64> lastCameraFrameMs { 0 };
     bool isCameraRecording = false;
     juce::CriticalSection cameraLock;
     juce::Image latestWebcamImage;
@@ -450,6 +453,8 @@ private:
     int eyeHandFilter = 0;
     int eyePhalanxDetail = 2;
     bool eyeInvertSides = false;
+    bool eyeSpatialZoneMode = false;
+    bool cameraFastShutter = false;
     float eyePinchSensitivity = 1.0f;
     bool eyeGesturePos3D = true;
     bool eyeGestureFistTilt = true;

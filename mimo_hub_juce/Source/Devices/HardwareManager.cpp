@@ -1,4 +1,5 @@
 #include "HardwareManager.h"
+#include "MimoLightProcessor.h"
 #include "../GUI/MainComponent.h"
 #include "../GUI/MiMOEyeDrawer.h"
 #include <algorithm>
@@ -17,54 +18,90 @@ void HardwareManager::processWebcamImage(MainComponent& comp, const juce::Image&
     if (srcW <= 0 || srcH <= 0)
         return;
 
-    const int maxEdge = comp.visionFastRes ? 480 : 640;
-    int targetW = srcW;
-    int targetH = srcH;
-    if (srcW >= srcH)
+    // Misura FPS reali di cattura hardware (EMA leggera)
+    const juce::int64 nowCapMs = juce::Time::currentTimeMillis();
+    const juce::int64 prevCapMs = comp.lastCameraFrameMs.exchange(nowCapMs, std::memory_order_relaxed);
+    if (prevCapMs > 0 && nowCapMs > prevCapMs)
     {
-        targetW = std::min(srcW, maxEdge);
-        targetH = std::max(1, (targetW * srcH) / srcW);
-    }
-    else
-    {
-        targetH = std::min(srcH, maxEdge);
-        targetW = std::max(1, (targetH * srcW) / srcH);
-    }
-    targetW = std::max(64, targetW);
-    targetH = std::max(64, targetH);
-
-    // 1. Single-pass rescale + mirror a bassissima latenza preservando il 100% del campo visivo (zero crop)
-    juce::Image analysisFrame(juce::Image::RGB, targetW, targetH, false);
-    {
-        juce::Graphics mg(analysisFrame);
-        mg.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
-        if (comp.cameraMirror)
+        const float dtMs = static_cast<float>(nowCapMs - prevCapMs);
+        if (dtMs >= 4.0f && dtMs <= 500.0f)
         {
-            const float sx = -static_cast<float>(targetW) / static_cast<float>(srcW);
-            const float sy = static_cast<float>(targetH) / static_cast<float>(srcH);
-            mg.drawImageTransformed(image, juce::AffineTransform::scale(sx, sy).translated(static_cast<float>(targetW), 0.0f));
+            const float instFps = 1000.0f / dtMs;
+            const float prevFps = comp.cameraCaptureFps.load(std::memory_order_relaxed);
+            const float emaFps = (prevFps > 0.5f) ? (prevFps * 0.85f + instFps * 0.15f) : instFps;
+            comp.cameraCaptureFps.store(emaFps, std::memory_order_relaxed);
+        }
+    }
+
+    auto makeScaledMirrored = [&](int maxEdge, juce::Graphics::ResamplingQuality q) -> juce::Image
+    {
+        int tw = srcW;
+        int th = srcH;
+        if (srcW >= srcH)
+        {
+            tw = std::min(srcW, maxEdge);
+            th = std::max(1, (tw * srcH) / srcW);
         }
         else
         {
-            mg.drawImageWithin(image, 0, 0, targetW, targetH, juce::RectanglePlacement::centred);
+            th = std::min(srcH, maxEdge);
+            tw = std::max(1, (th * srcW) / srcH);
         }
-    }
+        tw = std::max(64, tw);
+        th = std::max(64, th);
 
-    // 2. Pubblica istantaneamente il fotogramma alla GUI
+        juce::Image out(juce::Image::RGB, tw, th, false);
+        juce::Graphics mg(out);
+        mg.setImageResamplingQuality(q);
+        if (comp.cameraMirror)
+        {
+            const float sx = -static_cast<float>(tw) / static_cast<float>(srcW);
+            const float sy = static_cast<float>(th) / static_cast<float>(srcH);
+            mg.drawImageTransformed(image, juce::AffineTransform::scale(sx, sy).translated(static_cast<float>(tw), 0.0f));
+        }
+        else
+        {
+            mg.drawImageWithin(image, 0, 0, tw, th, juce::RectanglePlacement::centred);
+        }
+        return out;
+    };
+
+    // Dual-Stream leggero: HD solo quando Full Monitor o Vision Studio sono aperti
+    const int aiMaxEdge = comp.visionFastRes ? 480 : 640;
+    const bool needHdPreview = comp.visionFullMonitorOpen || comp.eyeDrawerOpen;
+    const juce::Image analysisFrame = makeScaledMirrored(aiMaxEdge, juce::Graphics::lowResamplingQuality);
+    const juce::Image previewFrame = needHdPreview
+        ? makeScaledMirrored(comp.visionFullMonitorOpen ? 1280 : 960, juce::Graphics::lowResamplingQuality)
+        : analysisFrame;
+
+    // 2. Pubblica il fotogramma alla GUI
     {
         const juce::ScopedLock sl(comp.cameraLock);
-        comp.latestWebcamImage = analysisFrame;
+        comp.latestWebcamImage = previewFrame;
         comp.cameraFrameCounter.fetch_add(1);
         comp.hasNewWebcamFrame.store(true);
         comp.cameraState.store(static_cast<int>(HwState::Running));
         comp.cameraStatusText = "Attiva: " + getCameraDeviceLabel(comp);
     }
 
-    // 3. Invia config live + frame al motore MediaPipe Python locale
+    // 3. Correzione Luce AI unificata (C++ LUT) applicata SOLO a una COPIA per l'AI (zero impatto su preview e Stage!)
     if (comp.eyeServer != nullptr)
     {
+        static LightStats sEmaLight;
+        const LightStats curStats = measureLightStats(analysisFrame);
+        updateLightStatsEma(sEmaLight, curStats, 0.12f);
+        const LightLutResult lut = buildLightLut(
+            sEmaLight,
+            comp.eyeServer->isLightAutoMode(),
+            comp.eyeServer->getLightGamma(),
+            comp.eyeServer->getLightClahe(),
+            comp.eyeServer->getLightWbNeutralize());
+        juce::Image aiFrame = lut.active ? analysisFrame.createCopy() : analysisFrame;
+        if (lut.active)
+            applyLightLutInPlace(aiFrame, lut);
+
         syncVisionConfig(comp);
-        comp.eyeServer->pushVideoFrameForAnalysis(analysisFrame);
+        comp.eyeServer->pushVideoFrameForAnalysis(aiFrame);
     }
 
     // 4. Telemetria ottica leggera (Motion/Light) — nessun fallback pelle falsa!
@@ -318,7 +355,7 @@ juce::String HardwareManager::getCameraDeviceLabel(const MainComponent& comp)
 static juce::String formatCameraFriendlyLabel(const juce::String& rawName)
 {
     if (rawName.containsIgnoreCase("camo"))
-        return "Camo • Smartphone USB/Wi-Fi (" + rawName + ")";
+        return "Camo - Smartphone USB/Wi-Fi (" + rawName + ")";
     if (rawName.containsIgnoreCase("phone link") || rawName.containsIgnoreCase("collegamento"))
         return "Collegamento al telefono Win11 (" + rawName + ")";
     if (rawName.containsIgnoreCase("droidcam") || rawName.containsIgnoreCase("iriun"))
@@ -432,7 +469,28 @@ void HardwareManager::syncVisionConfig(MainComponent& comp)
     const bool needFace  = comp.isAnyFaceModuleInCanvas();
     const bool needBody  = comp.isAnyBodyModuleInCanvas();
     const bool needCrowd = comp.isAnyCrowdModuleInCanvas();
+
+    const bool hasSocial = std::any_of(comp.nodes.begin(), comp.nodes.end(),
+                                       [](const CanvasNode& n) { return n.id == "hw-gest-social"; });
+
+    int wiredMask = 0;
+    for (const auto& c : comp.cables)
+    {
+        if (c.sourceNodeId == "hw-eye" || c.sourceNodeId == "hw-webcam" || c.sourceNodeId.startsWithIgnoreCase("hw-eye"))
+        {
+            if (c.sourcePinId.startsWith("mod:dx_") || c.sourcePinId == "mod:x" || c.sourcePinId == "mod:y"
+                || c.sourcePinId == "mod:z" || c.sourcePinId == "mod:fist" || c.sourcePinId == "mod:tilt"
+                || c.sourcePinId.startsWith("trigger:dx_"))
+                wiredMask |= 1;
+            else if (c.sourcePinId.startsWith("mod:sx_") || c.sourcePinId.startsWith("trigger:sx_"))
+                wiredMask |= 2;
+        }
+    }
+
     comp.eyeServer->setVisionConfig(needHands, needFace, needBody, comp.cameraMirror, comp.eyeInvertSides, comp.eyePinchSensitivity, needCrowd);
+    comp.eyeServer->setSocialMultiPerson(hasSocial);
+    comp.eyeServer->setSpatialZoneMode(comp.eyeSpatialZoneMode);
+    comp.eyeServer->setWiredHandsMask(wiredMask);
     comp.eyeServer->setHandFilter(comp.eyeHandFilter);
     comp.eyeServer->setPinchTriggerEnabled(comp.eyeGesturePinchTrig);
 }

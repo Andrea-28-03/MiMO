@@ -323,6 +323,8 @@ target_sources(MiMOHub PRIVATE
     Source/GUI/MainComponent.cpp
     Source/Devices/HardwareWorkers.h
     Source/Devices/HardwareWorkers.cpp
+    Source/Devices/MimoMfCameraCapture.h
+    Source/Devices/MimoMfCameraCapture.cpp
     Source/Devices/MidiDeviceRouter.h
     Source/Devices/MidiDeviceRouter.cpp
     Source/Devices/HardwareConsoleTypes.h
@@ -333,6 +335,8 @@ target_sources(MiMOHub PRIVATE
     Source/Devices/RockPiMacroBridge.cpp
     Source/Devices/HardwareManager.h
     Source/Devices/HardwareManager.cpp
+    Source/Vision/MimoNativeOnnxVisionEngine.h
+    Source/Vision/MimoNativeOnnxVisionEngine.cpp
     Source/Networking/MiMOEyeServer.h
     Source/Networking/MiMOEyeServer.cpp
 )
@@ -342,6 +346,12 @@ target_include_directories(MiMOHub PRIVATE
     libs/DaisySP/Source
     libs/TinySoundFont
 )
+
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libs/onnxruntime/include/onnxruntime_c_api.h")
+    target_include_directories(MiMOHub PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/libs/onnxruntime/include")
+    target_compile_definitions(MiMOHub PRIVATE MIMO_HAS_NATIVE_ONNX_C_API=1)
+    message(STATUS "MiMO Native C++ ONNX Runtime DirectML C-API abilitata.")
+endif()
 
 # I sorgenti contengono simboli Unicode (✓, ✕, ●, ...): compila come UTF-8 su MSVC e abilita compilazione multi-processo (/MP)
 target_compile_options(MiMOHub PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8 /MP>)
@@ -386,3 +396,7 @@ target_link_libraries(MiMOHub PRIVATE
     juce::juce_video
     juce::juce_opengl
 )
+
+if (WIN32)
+    target_link_libraries(MiMOHub PRIVATE mfplat mfreadwrite mfuuid mf strmiids)
+endif()

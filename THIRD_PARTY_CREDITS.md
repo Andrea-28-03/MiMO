@@ -11,6 +11,9 @@ Questo documento traccia le librerie di terze parti integrate in **MiMO Hub** (v
 | **JUCE Framework** | Raw Material Software / PACE | JUCE Commercial / GPLv3 (dual-license) | Core GUI, Audio I/O, MIDI, Formats (`mimo_hub_juce`) |
 | **DaisySP** | Electrosmith | **MIT** | Moduli DSP audio e sintesi (`mimo_hub_juce/libs/DaisySP`) |
 | **Lua 5.4** | PUC-Rio | **MIT** | Scripting estensibile moduli (`mimo_hub_juce/libs/lua` / `lua54`) |
+| **ONNX Runtime DirectML (C/C++ API & Python)** | Microsoft (`Microsoft.ML.OnnxRuntime.DirectML`) | **MIT** | Motore vision GPU C++20 in-process (`MimoNativeOnnxVisionEngine`, `libs/onnxruntime/include`) e fallback Python (`onnx_wholebody_engine.py`) |
+| **OpenMMLab RTMPose / RTMW WholeBody & YOLOX-tiny** | OpenMMLab (`COCO-WholeBody`) | **Apache-2.0** | Rilevamento unificato 133 punti corpo+mani+volto anti-scambio DX/SX (`onnx_models/*.onnx`) |
+| **MediaPipe Tasks & OpenCV** | Google / OpenCV Team | **Apache-2.0** | Fallback Landmarker CPU (`mediapipe_worker.py`) e Optical Flow `PyrLK` |
 
 *(Eventuali nuove librerie permissive aggiunte nelle fasi successive — es. `MIT`, `Apache-2.0`, `BSD` — vanno registrate in questa tabella con file di destinazione e link.)*
 

@@ -6,6 +6,7 @@
  #define JUCE_USE_CAMERA 1
 #endif
 #include <juce_video/juce_video.h>
+#include "MimoMfCameraCapture.h"
 #include <atomic>
 #include <memory>
 
@@ -77,6 +78,7 @@ public:
     void setWanted(bool shouldRun);
     void requestReopen();
     void requestRefreshDevices();
+    void setFastShutter(bool enabled);
     void run() override;
 
 private:
@@ -85,6 +87,7 @@ private:
     void closeDevice();
 
     MainComponent& owner;
+    std::unique_ptr<MimoMfCameraCapture> mfCapture;
     std::unique_ptr<juce::CameraDevice> device;
     std::atomic<bool> wanted { false };
     std::atomic<int> reopenGen { 0 };

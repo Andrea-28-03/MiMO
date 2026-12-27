@@ -381,6 +381,12 @@ void CameraWorker::requestRefreshDevices()
     notify();
 }
 
+void CameraWorker::setFastShutter(bool enabled)
+{
+    if (mfCapture != nullptr)
+        mfCapture->setFastShutter(enabled);
+}
+
 void CameraWorker::refreshDeviceListIfNeeded()
 {
     const auto names = juce::CameraDevice::getAvailableDevices();
@@ -437,7 +443,7 @@ void CameraWorker::run()
             closeDevice();
             openDevice();
         }
-        else if (device != nullptr)
+        else if (device != nullptr || (mfCapture != nullptr && mfCapture->isOpen()))
         {
             if (owner.cameraFrameCounter.load() > 0)
             {
@@ -450,7 +456,7 @@ void CameraWorker::run()
                     juce::ScopedLock sl(owner.cameraInfoLock);
                     const juce::String dName = owner.cameraDeviceName;
                     if (dName.containsIgnoreCase("camo"))
-                        owner.setCameraStatus(HwState::Starting, "Camo attiva — apri l'app Camo sul telefono");
+                        owner.setCameraStatus(HwState::Starting, "Camo attiva - apri l'app Camo sul telefono");
                     else
                         owner.setCameraStatus(HwState::Starting, "In attesa fotogrammi da: " + dName);
                 }
@@ -575,6 +581,27 @@ bool CameraWorker::openDevice()
         return d;
     };
 
+    // 1. Backend primario: Windows Media Foundation (MJPG/NV12 @ 60 FPS + Fast-Shutter UVC)
+    if (mfCapture == nullptr)
+        mfCapture = std::make_unique<MimoMfCameraCapture>();
+
+    if (mfCapture->open(owner.preferredCameraName, desiredIdx, owner.cameraFovMode, owner.cameraFastShutter,
+                        [this](const juce::Image& img) { owner.imageReceived(img); }))
+    {
+        const juce::String openedName = mfCapture->getDeviceName().isNotEmpty()
+            ? mfCapture->getDeviceName()
+            : names[desiredIdx];
+        owner.cameraDeviceIndex.store(desiredIdx);
+        {
+            const juce::ScopedLock sl(owner.cameraInfoLock);
+            owner.cameraDeviceName = openedName;
+            owner.cameraCaptureFormatDesc = mfCapture->getFormatDescription();
+        }
+        owner.setCameraStatus(HwState::Running, "Attiva: " + openedName + " (" + mfCapture->getFormatDescription() + ")");
+        return true;
+    }
+
+    // 2. Fallback compatibilita': DirectShow / juce::CameraDevice
     if (auto d = tryOpenAtIndex(desiredIdx))
     {
         d->addListener(&owner);
@@ -583,6 +610,7 @@ bool CameraWorker::openDevice()
         {
             const juce::ScopedLock sl(owner.cameraInfoLock);
             owner.cameraDeviceName = names[desiredIdx];
+            owner.cameraCaptureFormatDesc = "DirectShow Legacy";
         }
         owner.setCameraStatus(HwState::Running, "Attiva: " + names[desiredIdx]);
         return true;
@@ -602,6 +630,7 @@ bool CameraWorker::openDevice()
             {
                 const juce::ScopedLock sl(owner.cameraInfoLock);
                 owner.cameraDeviceName = names[i];
+                owner.cameraCaptureFormatDesc = "DirectShow Legacy";
             }
             owner.setCameraStatus(HwState::Running, "Attiva (fallback): " + names[i]);
             return true;
@@ -614,6 +643,9 @@ bool CameraWorker::openDevice()
 
 void CameraWorker::closeDevice()
 {
+    if (mfCapture != nullptr)
+        mfCapture->close();
+
     if (device != nullptr)
     {
         device->removeListener(&owner);
@@ -625,6 +657,8 @@ void CameraWorker::closeDevice()
     owner.prevWebcamImage = juce::Image();
     owner.realCameraMotion.store(0.0f);
     owner.realCameraBrightness.store(0.0f);
+    owner.cameraCaptureFps.store(0.0f);
+    owner.lastCameraFrameMs.store(0);
     owner.hasNewWebcamFrame.store(false);
     owner.cameraFrameCounter.store(0);
 }

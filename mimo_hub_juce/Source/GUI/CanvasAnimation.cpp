@@ -8,6 +8,7 @@
 #include "../Audio/Modules/Instruments/MiMOSoundBank.h"
 #include <cmath>
 #include <algorithm>
+#include <unordered_map>
 
 namespace mimo
 {
@@ -161,14 +162,22 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
                             modVal = comp.isGroupEnabled("eye_dx_palm") ? comp.latestEyeState.handTilt : -1.0f;
                         else if (c.sourcePinId == "mod:dx_thumb" || c.sourcePinId == "mod:thumb")
                             modVal = comp.isGroupEnabled("eye_dx_fingers") ? comp.latestEyeState.fingerFlex[0] : -1.0f;
-                        else if (c.sourcePinId == "mod:dx_idx" || c.sourcePinId == "mod:idx" || c.sourcePinId == "mod:pinch_idx")
+                        else if (c.sourcePinId == "mod:dx_idx" || c.sourcePinId == "mod:idx")
                             modVal = comp.isGroupEnabled("eye_dx_fingers") ? comp.latestEyeState.fingerFlex[1] : -1.0f;
-                        else if (c.sourcePinId == "mod:dx_mid" || c.sourcePinId == "mod:mid" || c.sourcePinId == "mod:pinch_mid")
+                        else if (c.sourcePinId == "mod:dx_mid" || c.sourcePinId == "mod:mid")
                             modVal = comp.isGroupEnabled("eye_dx_fingers") ? comp.latestEyeState.fingerFlex[2] : -1.0f;
-                        else if (c.sourcePinId == "mod:dx_rng" || c.sourcePinId == "mod:rng" || c.sourcePinId == "mod:pinch_rng")
+                        else if (c.sourcePinId == "mod:dx_rng" || c.sourcePinId == "mod:rng")
                             modVal = comp.isGroupEnabled("eye_dx_fingers") ? comp.latestEyeState.fingerFlex[3] : -1.0f;
-                        else if (c.sourcePinId == "mod:dx_pky" || c.sourcePinId == "mod:pky" || c.sourcePinId == "mod:pinch_pky")
+                        else if (c.sourcePinId == "mod:dx_pky" || c.sourcePinId == "mod:pky")
                             modVal = comp.isGroupEnabled("eye_dx_fingers") ? comp.latestEyeState.fingerFlex[4] : -1.0f;
+                        else if (c.sourcePinId == "mod:pinch_idx" || c.sourcePinId == "mod:dx_pinch_idx")
+                            modVal = comp.isGroupEnabled("eye_dx_fingers") ? comp.latestEyeState.pinches[0] : -1.0f;
+                        else if (c.sourcePinId == "mod:pinch_mid" || c.sourcePinId == "mod:dx_pinch_mid")
+                            modVal = comp.isGroupEnabled("eye_dx_fingers") ? comp.latestEyeState.pinches[1] : -1.0f;
+                        else if (c.sourcePinId == "mod:pinch_rng" || c.sourcePinId == "mod:dx_pinch_rng")
+                            modVal = comp.isGroupEnabled("eye_dx_fingers") ? comp.latestEyeState.pinches[2] : -1.0f;
+                        else if (c.sourcePinId == "mod:pinch_pky" || c.sourcePinId == "mod:dx_pinch_pky")
+                            modVal = comp.isGroupEnabled("eye_dx_fingers") ? comp.latestEyeState.pinches[3] : -1.0f;
                     }
 
                     if (sxOn && hasSx && modVal < 0.0f)
@@ -193,6 +202,14 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
                             modVal = comp.isGroupEnabled("eye_sx_fingers") ? comp.latestEyeState.secondaryFingerFlex[3] : -1.0f;
                         else if (c.sourcePinId == "mod:sx_pky")
                             modVal = comp.isGroupEnabled("eye_sx_fingers") ? comp.latestEyeState.secondaryFingerFlex[4] : -1.0f;
+                        else if (c.sourcePinId == "mod:sx_pinch_idx")
+                            modVal = comp.isGroupEnabled("eye_sx_fingers") ? comp.latestEyeState.secondaryPinches[0] : -1.0f;
+                        else if (c.sourcePinId == "mod:sx_pinch_mid")
+                            modVal = comp.isGroupEnabled("eye_sx_fingers") ? comp.latestEyeState.secondaryPinches[1] : -1.0f;
+                        else if (c.sourcePinId == "mod:sx_pinch_rng")
+                            modVal = comp.isGroupEnabled("eye_sx_fingers") ? comp.latestEyeState.secondaryPinches[2] : -1.0f;
+                        else if (c.sourcePinId == "mod:sx_pinch_pky")
+                            modVal = comp.isGroupEnabled("eye_sx_fingers") ? comp.latestEyeState.secondaryPinches[3] : -1.0f;
                     }
                 }
                 else if (comp.isCameraRecording && !handsAiReady)
@@ -333,6 +350,23 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
 
             const juce::String srcHumanLabel = describeModSource(srcNode, c.sourcePinId);
             modVal = juce::jlimit(0.0f, 1.0f, modVal);
+
+            // One-Pole smoother (tau ~8ms @ 60Hz) sulle modulazioni continue da videocamera: elimina zipper-noise
+            if (srcNode != nullptr && srcNode->isAnyVisionNode())
+            {
+                static std::unordered_map<std::string, float> sVisionModSmooth;
+                const std::string key = (c.sourceNodeId + "|" + c.sourcePinId + "->" + c.targetNodeId + "|" + c.targetPinId).toStdString();
+                auto itSm = sVisionModSmooth.find(key);
+                if (itSm != sVisionModSmooth.end() && std::abs(modVal - itSm->second) < 0.35f)
+                {
+                    itSm->second = itSm->second + 0.88f * (modVal - itSm->second);
+                    modVal = itSm->second;
+                }
+                else
+                {
+                    sVisionModSmooth[key] = modVal;
+                }
+            }
             if (c.targetPinId == "inst:tone")
             {
                 if (!isDrivenByTimelineGhost(c.targetNodeId, "tone"))
@@ -918,10 +952,10 @@ void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)
             needsRepaint = true;
         }
 
-        if (((comp.latestEyeState.hasHand || comp.latestEyeState.hasSecondaryHand || comp.latestFaceState.detected || comp.latestBodyState.detected) && comp.isCameraInCanvas()) ||
-            (comp.isCameraRecording && comp.isCameraInCanvas()) ||
-            (comp.visionFullMonitorOpen) ||
-            (comp.eyeDrawerOpen && comp.frameCounter % 2 == 0))
+        if (((comp.latestEyeState.hasHand || comp.latestEyeState.hasSecondaryHand || comp.latestFaceState.detected || comp.latestBodyState.detected) && comp.isCameraInCanvas())
+            || (comp.isCameraRecording && comp.isCameraInCanvas())
+            || comp.visionFullMonitorOpen
+            || comp.eyeDrawerOpen)
         {
             needsRepaint = true;
         }

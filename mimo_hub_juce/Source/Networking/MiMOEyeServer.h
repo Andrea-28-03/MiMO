@@ -11,6 +11,9 @@
 namespace mimo
 {
 
+class MimoNativeOnnxVisionEngine;
+struct NativeVisionOutput;
+
 struct HandLandmark
 {
     float x = 0.5f;
@@ -23,6 +26,45 @@ struct FacePoint
     float x = 0.5f;
     float y = 0.5f;
 };
+
+#pragma pack(push, 1)
+struct MimoVisionBinaryHandSlot
+{
+    uint8_t  active = 0;
+    uint8_t  lostFrames = 0;
+    uint8_t  pinchActiveMask = 0;
+    uint8_t  pad = 0;
+    float    confidence = 0.0f;
+    float    palmX = 0.5f;
+    float    palmY = 0.5f;
+    float    palmZ = 0.5f;
+    float    vx = 0.0f;
+    float    vy = 0.0f;
+    float    fist = 0.0f;
+    float    tilt = 0.5f;
+    float    fingerFlex[5] {};
+    float    pinches[4] {};
+    float    pinchVel[4] {};
+    float    landmarks[21 * 3] {};
+};
+
+struct MimoVisionBinaryPacket
+{
+    uint32_t magic = 0x4D495242u; // "MIRB"
+    uint32_t seqlock = 0;         // odd = writing, even = stable
+    uint16_t version = 1;
+    uint16_t flags = 0;           // bit0=handsReady, bit1=faceReady, bit2=poseReady, bit3=gpuActive
+    uint64_t timestampUs = 0;
+    float    fps = 0.0f;
+    float    inferenceMs = 0.0f;
+    uint8_t  backendId = 0;       // 0=MP, 1=RTMW-GPU, 2=Maxine
+    uint8_t  pad[3] {};
+    MimoVisionBinaryHandSlot hands[2]; // [0]=Right/DX, [1]=Left/SX
+};
+#pragma pack(pop)
+
+static_assert(sizeof(MimoVisionBinaryHandSlot) == 340, "MimoVisionBinaryHandSlot layout mismatch");
+static_assert(sizeof(MimoVisionBinaryPacket) == 712, "MimoVisionBinaryPacket layout mismatch");
 
 struct ExtraHandOverlay
 {
@@ -226,7 +268,7 @@ struct TouchLink
 
 struct GestureTrackingState
 {
-    static constexpr size_t kNumTriggers = 66;
+    static constexpr size_t kNumTriggers = 67;
 
     float gDxConf = 0.0f;
     float gSxConf = 0.0f;
@@ -348,14 +390,33 @@ public:
     bool isCrowdFreezeHold() const { return crowdFreezeHold.load(); }
     float getCrowdSensitivity() const { return crowdSensitivity.load(); }
     bool isCrowdExcludeTopStrip() const { return crowdExcludeTopStrip.load(); }
-    void setHandFilter(int filterMode) { handFilterMode.store(filterMode); }
+    void setHandFilter(int filterMode) { handFilterMode.store(juce::jlimit(0, 2, filterMode)); writeSharedMemoryHeaderOnly(); }
     int getHandFilter() const { return handFilterMode.load(); }
+    void setSocialMultiPerson(bool enabled) { visionSocialMultiPerson.store(enabled); writeSharedMemoryHeaderOnly(); }
+    bool isSocialMultiPerson() const { return visionSocialMultiPerson.load(); }
+    void setSpatialZoneMode(bool enabled) { visionSpatialZoneMode.store(enabled); writeSharedMemoryHeaderOnly(); }
+    bool isSpatialZoneMode() const { return visionSpatialZoneMode.load(); }
+    void setWiredHandsMask(int mask) { wiredHandsMask.store(mask & 3); writeSharedMemoryHeaderOnly(); }
+    int getWiredHandsMask() const { return wiredHandsMask.load(); }
+    void triggerManualHandSwap() { manualSwapSeq.fetch_add(1); writeSharedMemoryHeaderOnly(); }
+    void setUpperBodyAnchorEnabled(bool enabled) { visionUpperBodyAnchor.store(enabled); writeSharedMemoryHeaderOnly(); }
+    bool isUpperBodyAnchorEnabled() const { return visionUpperBodyAnchor.load(); }
+    void setHandsFreezeHold(bool freeze);
+    bool isHandsFreezeHold() const { return handsFreezeHold.load(); }
+    void startLearnCustomGesture();
+    void clearCustomGesture();
+    bool isLearningCustomGesture() const { return learningCustomGesture.load(); }
+    float getLearnCustomGestureProgress() const;
+    bool hasCustomGesture() const { return customGestureReady.load(); }
+    float getCustomGestureSimilarity() const { return customGestureSim.load(); }
+    bool isNativeOnnxActive() const;
     void setPinchTriggerEnabled(bool enabled) { pinchTriggerEnabled.store(enabled); }
-    void setBackendMode(int mode) { visionBackendMode.store(juce::jlimit(0, 2, mode)); writeSharedMemoryHeaderOnly(); }
+    void setBackendMode(int mode);
     int getBackendMode() const { return visionBackendMode.load(); }
     void setKinematicLeadEnabled(bool enabled) { visionKinematicLead.store(enabled); writeSharedMemoryHeaderOnly(); }
     bool isKinematicLeadEnabled() const { return visionKinematicLead.load(); }
     bool isBidirectionalShmActive() const { return resShmActive.load(); }
+    bool isBinarySeqlockActive() const { return binShmActive.load(); }
     juce::String getActiveBackendName() const;
 
     // Callback immediati trigger audio
@@ -381,6 +442,12 @@ private:
     void shutdownSharedMemory();
     void writeSharedMemoryHeaderOnly();
     void waitAndConsumeResultSharedMemory(unsigned long waitMs);
+    bool consumeBinaryHandSeqlock();
+    bool shouldUseNativeOnnx() const;
+    void ensurePythonWorkerRunning();
+    void handleNativeOnnxResult(const NativeVisionOutput& out);
+    void evaluateCustomGestureLocked(const HandTrackingState& st, juce::int64 nowMs,
+                                     std::vector<VisionTriggerEvent>& outEvents);
 
     void setWorkerHealth(WorkerState state, const juce::String& statusMsg);
 
@@ -401,6 +468,13 @@ private:
     std::array<bool, 4> prevSecondaryPinchActiveState { false, false, false, false };
     std::array<bool, 13> prevFaceTriggerState {};
     std::array<bool, GestureTrackingState::kNumTriggers> prevGestureTriggerState {};
+    std::array<float, 2> prevAcceptedPalmX { 0.5f, 0.5f };
+    std::array<float, 2> prevAcceptedPalmY { 0.5f, 0.5f };
+    std::array<juce::int64, 2> prevAcceptedMs { 0, 0 };
+    std::array<bool, 2> prevSlotHadHand { false, false };
+    std::array<int, 2> pendingJumpFrames { 0, 0 };
+    std::array<float, 2> pendingJumpX { 0.5f, 0.5f };
+    std::array<float, 2> pendingJumpY { 0.5f, 0.5f };
 
     juce::CriticalSection frameLock;
     juce::MemoryBlock latestFrameJpeg;
@@ -417,6 +491,18 @@ private:
     void* resShmPtr = nullptr;
     void* resShmEvent = nullptr;
     uint32_t lastResShmSeq = 0;
+    void* binShmHandle = nullptr;
+    void* binShmPtr = nullptr;
+    uint32_t lastBinShmSeq = 0;
+
+    struct HandInterpMeta
+    {
+        double lastUpdateSec = 0.0;
+        float vx = 0.0f;
+        float vy = 0.0f;
+        bool valid = false;
+    };
+    std::array<HandInterpMeta, 2> handInterp {};
 
     std::atomic<int> handFilterMode { 0 }; // 0 = Entrambe, 1 = Solo DX, 2 = Solo SX
     std::atomic<bool> pinchTriggerEnabled { true };
@@ -429,6 +515,24 @@ private:
     std::atomic<float> visionPinchSensitivity { 1.0f };
     std::atomic<int> visionBackendMode { 0 }; // 0 = Auto RTX/GPU, 1 = Maxine AR SDK, 2 = MediaPipe VIDEO
     std::atomic<bool> visionKinematicLead { true }; // Anticipo cinematico +14ms per pinch zero-latency
+    std::atomic<bool> visionSocialMultiPerson { false };
+    std::atomic<bool> visionSpatialZoneMode { false };
+    std::atomic<int> wiredHandsMask { 0 }; // bit 0 = DX cablata, bit 1 = SX cablata
+    std::atomic<uint32_t> manualSwapSeq { 0 };
+    std::atomic<bool> visionUpperBodyAnchor { true };
+    std::atomic<bool> handsFreezeHold { false };
+    HandTrackingState frozenHandState;
+
+    // 1-Shot Custom Gesture Learner (cosine embedding nel frame locale del palmo)
+    std::atomic<bool> learningCustomGesture { false };
+    std::atomic<juce::int64> learnCustomStartMs { 0 };
+    std::atomic<bool> customGestureReady { false };
+    std::atomic<float> customGestureSim { 0.0f };
+    std::array<float, 63> customGestureAccum {};
+    int customGestureSamples = 0;
+    std::array<float, 63> customGestureTemplate {};
+    bool prevCustomGestureTrig = false;
+    juce::int64 lastCustomGestureFireMs = 0;
 
     // Controlli Luce & Pre-Processing AI (zero-copy SHM hdr[6]/hdr[7])
     std::atomic<bool> lightAutoMode { true };
@@ -450,6 +554,7 @@ private:
     std::atomic<float> workerInferenceMs { 0.0f };
     std::atomic<bool> shmWorkerAttached { false };
     std::atomic<bool> resShmActive { false };
+    std::atomic<bool> binShmActive { false };
     std::atomic<bool> handsModelReady { false };
     std::atomic<bool> faceModelReady { false };
     std::atomic<bool> poseModelReady { false };
@@ -460,6 +565,8 @@ private:
 
     class LocalMediaPipeWorker;
     std::unique_ptr<LocalMediaPipeWorker> mpWorker;
+    std::unique_ptr<MimoNativeOnnxVisionEngine> nativeOnnx;
+    juce::CriticalSection workerLifecycleLock;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MiMOEyeServer)
 };

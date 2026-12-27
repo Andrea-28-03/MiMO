@@ -1,4 +1,6 @@
 #include "MiMOEyeServer.h"
+#include "../Vision/MimoNativeOnnxVisionEngine.h"
+#include <cmath>
 #include <cstring>
 
 #if JUCE_WINDOWS
@@ -28,6 +30,9 @@ constexpr size_t kShmMaxBytes = kShmHeaderSize + 1280u * 960u * 3u;
 constexpr uint32_t kResShmMagic = 0x4D495253u; // "MIRS"
 constexpr size_t kResShmHeaderSize = 16u;
 constexpr size_t kResShmMaxBytes = 65536u;
+
+constexpr uint32_t kBinShmMagic = 0x4D495242u; // "MIRB"
+constexpr size_t kBinShmMaxBytes = 4096u;
 }
 
 const std::array<GestureTriggerSpec, GestureTrackingState::kNumTriggers>& MiMOEyeServer::getGestureTriggerSpecs()
@@ -107,6 +112,8 @@ const std::array<GestureTriggerSpec, GestureTrackingState::kNumTriggers>& MiMOEy
         { "cr_z2_pulse",      "hw-crowd-space", "trigger:cr_z2_pulse", "Impulso Zona 2",       8 },
         { "cr_z3_pulse",      "hw-crowd-space", "trigger:cr_z3_pulse", "Impulso Zona 3",       9 },
         { "cr_z4_pulse",      "hw-crowd-space", "trigger:cr_z4_pulse", "Impulso Zona 4",      10 },
+        // 66: Custom 1-Shot Gesture Learner (Blocco 1.5)
+        { "g_custom_1",       "hw-gest-hands",  "trigger:g_custom_1",  "Gesto Custom 1-Shot", 30 },
     }};
     return specs;
 }
@@ -315,6 +322,8 @@ MiMOEyeServer::MiMOEyeServer(int httpPortToUse, int oscPortToUse)
       httpPort(httpPortToUse),
       oscPort(oscPortToUse)
 {
+    // Default sicuro: MediaPipe CPU (0% GPU -> OpenGL fluidissimo a 60 FPS + pinch 3D metrico)
+    visionBackendMode.store(2);
     juce::OSCReceiver::addListener(this, "/mimo/eye/palm");
     juce::OSCReceiver::addListener(this, "/mimo/eye/hand");
     juce::OSCReceiver::addListener(this, "/mimo/eye/pinch");
@@ -329,6 +338,8 @@ void MiMOEyeServer::startServer()
 {
     initSharedMemory();
     connect(oscPort);
+
+    // DirectML GPU (nativeOnnx) viene avviato solo su scelta esplicita dell'utente per non saturare OpenGL!
     startThread();
 }
 
@@ -337,7 +348,16 @@ void MiMOEyeServer::stopServer()
     signalThreadShouldExit();
     disconnect();
 
-    mpWorker.reset();
+    if (nativeOnnx != nullptr)
+    {
+        nativeOnnx->stopEngine();
+        nativeOnnx.reset();
+    }
+
+    {
+        const juce::ScopedLock sl(workerLifecycleLock);
+        mpWorker.reset();
+    }
 
     if (serverSocket != nullptr)
     {
@@ -348,6 +368,328 @@ void MiMOEyeServer::stopServer()
     httpPool.removeAllJobs(true, 1000);
     stopThread(1500);
     shutdownSharedMemory();
+}
+
+bool MiMOEyeServer::shouldUseNativeOnnx() const
+{
+    return nativeOnnx != nullptr
+        && nativeOnnx->isReady()
+        && visionBackendMode.load() != 2
+        && !visionFaceEnabled.load()
+        && !visionCrowdEnabled.load()
+        && !visionSocialMultiPerson.load()
+        && !visionSpatialZoneMode.load();
+}
+
+bool MiMOEyeServer::isNativeOnnxActive() const
+{
+    return shouldUseNativeOnnx();
+}
+
+void MiMOEyeServer::ensurePythonWorkerRunning()
+{
+    const juce::ScopedLock sl(workerLifecycleLock);
+    if (mpWorker == nullptr && isThreadRunning())
+        mpWorker = std::make_unique<LocalMediaPipeWorker>(*this, httpPort);
+}
+
+void MiMOEyeServer::setHandsFreezeHold(bool freeze)
+{
+    const juce::ScopedLock sl(stateLock);
+    if (freeze && !handsFreezeHold.load())
+        frozenHandState = currentState;
+    handsFreezeHold.store(freeze);
+}
+
+static bool computePalmAlignedEmbedding(const std::array<HandLandmark, 21>& lms, std::array<float, 63>& outVec)
+{
+    const float wx = lms[0].x, wy = lms[0].y, wz = lms[0].z;
+    float eyx = lms[9].x - wx, eyy = lms[9].y - wy;
+    const float eyLen = std::hypot(eyx, eyy);
+    if (eyLen < 0.025f)
+        return false;
+    eyx /= eyLen;
+    eyy /= eyLen;
+    // Asse ortogonale x nel piano del palmo
+    const float exx = -eyy;
+    const float exy = eyx;
+    const float invScale = 1.0f / eyLen;
+
+    float normSq = 0.0f;
+    for (size_t i = 0; i < 21; ++i)
+    {
+        const float dx = lms[i].x - wx;
+        const float dy = lms[i].y - wy;
+        const float dz = lms[i].z - wz;
+        const float lx = (dx * exx + dy * exy) * invScale;
+        const float ly = (dx * eyx + dy * eyy) * invScale;
+        const float lz = dz * invScale;
+        outVec[i * 3 + 0] = lx;
+        outVec[i * 3 + 1] = ly;
+        outVec[i * 3 + 2] = lz;
+        normSq += lx * lx + ly * ly + lz * lz;
+    }
+    if (normSq < 1e-4f)
+        return false;
+    const float invNorm = 1.0f / std::sqrt(normSq);
+    for (float& v : outVec)
+        v *= invNorm;
+    return true;
+}
+
+void MiMOEyeServer::startLearnCustomGesture()
+{
+    const juce::ScopedLock sl(stateLock);
+    customGestureAccum.fill(0.0f);
+    customGestureSamples = 0;
+    customGestureSim.store(0.0f);
+    prevCustomGestureTrig = false;
+    learnCustomStartMs.store(juce::Time::currentTimeMillis());
+    learningCustomGesture.store(true);
+}
+
+void MiMOEyeServer::clearCustomGesture()
+{
+    const juce::ScopedLock sl(stateLock);
+    learningCustomGesture.store(false);
+    customGestureReady.store(false);
+    customGestureSim.store(0.0f);
+    customGestureSamples = 0;
+    customGestureTemplate.fill(0.0f);
+    prevCustomGestureTrig = false;
+}
+
+float MiMOEyeServer::getLearnCustomGestureProgress() const
+{
+    if (!learningCustomGesture.load())
+        return customGestureReady.load() ? 1.0f : 0.0f;
+    const juce::int64 elapsed = juce::Time::currentTimeMillis() - learnCustomStartMs.load();
+    return juce::jlimit(0.0f, 1.0f, static_cast<float>(elapsed) / 2000.0f);
+}
+
+void MiMOEyeServer::evaluateCustomGestureLocked(const HandTrackingState& st, juce::int64 nowMs,
+                                                std::vector<VisionTriggerEvent>& outEvents)
+{
+    const bool hasAny = st.hasHand || st.hasSecondaryHand;
+    if (!hasAny)
+    {
+        customGestureSim.store(0.0f);
+        currentGestureState.activeTriggers[66] = false;
+        prevCustomGestureTrig = false;
+        return;
+    }
+
+    const auto& activeLms = st.hasHand ? st.landmarks : st.secondaryLandmarks;
+    std::array<float, 63> emb {};
+    if (!computePalmAlignedEmbedding(activeLms, emb))
+        return;
+
+    if (learningCustomGesture.load())
+    {
+        const juce::int64 elapsed = nowMs - learnCustomStartMs.load();
+        for (size_t i = 0; i < 63; ++i)
+            customGestureAccum[i] += emb[i];
+        customGestureSamples++;
+        if (elapsed >= 2000)
+        {
+            float normSq = 0.0f;
+            for (size_t i = 0; i < 63; ++i)
+            {
+                customGestureTemplate[i] = customGestureAccum[i] / static_cast<float>(std::max(1, customGestureSamples));
+                normSq += customGestureTemplate[i] * customGestureTemplate[i];
+            }
+            if (normSq > 1e-4f)
+            {
+                const float invN = 1.0f / std::sqrt(normSq);
+                for (float& v : customGestureTemplate)
+                    v *= invN;
+                customGestureReady.store(true);
+            }
+            learningCustomGesture.store(false);
+        }
+        return;
+    }
+
+    if (!customGestureReady.load())
+        return;
+
+    float dot = 0.0f;
+    for (size_t i = 0; i < 63; ++i)
+        dot += emb[i] * customGestureTemplate[i];
+    const float sim = juce::jlimit(0.0f, 1.0f, dot);
+    customGestureSim.store(sim);
+
+    const bool trigOn = (!prevCustomGestureTrig && sim >= 0.92f && (nowMs - lastCustomGestureFireMs) >= 180)
+                     || (prevCustomGestureTrig && sim > 0.84f);
+    currentGestureState.activeTriggers[66] = trigOn;
+    if (trigOn && !prevCustomGestureTrig)
+    {
+        lastCustomGestureFireMs = nowMs;
+        currentGestureState.lastTriggerMs[66] = nowMs;
+        VisionTriggerEvent ev { "hw-gest-hands", "trigger:g_custom_1", 30, juce::jlimit(0.55f, 1.0f, sim) };
+        pendingVisionEvents.push_back(ev);
+        outEvents.push_back(ev);
+    }
+    prevCustomGestureTrig = trigOn;
+}
+
+void MiMOEyeServer::handleNativeOnnxResult(const NativeVisionOutput& out)
+{
+    if (!shouldUseNativeOnnx())
+        return;
+
+    const juce::int64 nowMs = juce::Time::currentTimeMillis();
+    const double nowSec = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    clientConnected.store(true);
+    lastMediaPipeDataMs.store(nowMs);
+    handsModelReady.store(true);
+    if (out.wantPose)
+        poseModelReady.store(true);
+    if (out.fps > 0.0f)
+        clientFps.store(juce::roundToInt(out.fps));
+    workerInferenceMs.store(out.inferenceMs);
+
+    const juce::String lbl = nativeOnnx != nullptr ? nativeOnnx->getBackendLabel() : "C++ Native DirectML GPU";
+    {
+        const juce::ScopedLock sl(healthLock);
+        activeBackendName = lbl;
+    }
+    setWorkerHealth(WorkerState::Ready, lbl + " [In-Process]");
+
+    std::vector<PinchEvent> newlyTriggeredPinches;
+    std::vector<VisionTriggerEvent> newlyTriggeredVision;
+    {
+        juce::ScopedLock sl(stateLock);
+        currentState.lastTimestamp = nowMs;
+        currentState.fps = out.fps;
+        currentState.frameCount++;
+
+        const int filter = handFilterMode.load();
+        const bool trigOn = pinchTriggerEnabled.load();
+
+        auto applyNativeSlot = [&](size_t idx,
+                                   bool allowed,
+                                   const NativeHandOutput& src,
+                                   bool& hasFlag,
+                                   float& conf,
+                                   juce::String& label,
+                                   const char* fixedLabel,
+                                   std::array<HandLandmark, 21>& lmsOut,
+                                   float& palmX, float& palmY, float& palmZ,
+                                   float& fistOut, float& tiltOut,
+                                   std::array<float, 5>& flexOut,
+                                   std::array<float, 4>& pinchValsOut,
+                                   std::array<bool, 4>& pinchActiveOut,
+                                   std::array<bool, 4>& pinchTriggerOut,
+                                   std::array<float, 4>& pinchVelOut,
+                                   std::array<bool, 4>& prevPinchActive,
+                                   bool isSecondary)
+        {
+            label = fixedLabel;
+            if (!allowed || !src.active)
+            {
+                hasFlag = false;
+                conf = 0.0f;
+                pinchActiveOut.fill(false);
+                pinchTriggerOut.fill(false);
+                pinchValsOut.fill(0.0f);
+                prevPinchActive.fill(false);
+                handInterp[idx].valid = false;
+                return;
+            }
+            hasFlag = true;
+            conf = src.confidence;
+            palmX = src.palmX;
+            palmY = src.palmY;
+            palmZ = src.palmZ;
+            fistOut = src.fist;
+            tiltOut = src.tilt;
+            flexOut = src.fingerFlex;
+            lmsOut = src.landmarks;
+            pinchValsOut = src.pinches;
+            pinchVelOut = src.pinchVel;
+            handInterp[idx].lastUpdateSec = nowSec;
+            handInterp[idx].vx = src.vx;
+            handInterp[idx].vy = src.vy;
+            handInterp[idx].valid = true;
+
+            for (size_t pi = 0; pi < 4; ++pi)
+            {
+                const bool isAct = src.pinchActive[pi];
+                pinchActiveOut[pi] = isAct;
+                if (trigOn && isAct && !prevPinchActive[pi])
+                {
+                    pinchTriggerOut[pi] = true;
+                    PinchEvent ev { static_cast<int>(pi), src.pinchVel[pi], isSecondary };
+                    pendingPinchEvents.push_back(ev);
+                    newlyTriggeredPinches.push_back(ev);
+                }
+                prevPinchActive[pi] = isAct;
+            }
+        };
+
+        applyNativeSlot(0, (filter != 2), out.rightHand,
+                        currentState.hasHand, currentState.dxConfidence, currentState.handedness, "Right",
+                        currentState.landmarks,
+                        currentState.palmX, currentState.palmY, currentState.palmZ,
+                        currentState.fist, currentState.handTilt,
+                        currentState.fingerFlex, currentState.pinches,
+                        currentState.pinchActive, currentState.pinchTrigger, currentState.pinchVelocity,
+                        prevPinchActiveState, false);
+
+        applyNativeSlot(1, (filter != 1), out.leftHand,
+                        currentState.hasSecondaryHand, currentState.sxConfidence, currentState.secondaryHandedness, "Left",
+                        currentState.secondaryLandmarks,
+                        currentState.secondaryPalmX, currentState.secondaryPalmY, currentState.secondaryPalmZ,
+                        currentState.secondaryFist, currentState.secondaryHandTilt,
+                        currentState.secondaryFingerFlex, currentState.secondaryPinches,
+                        currentState.secondaryPinchActive, currentState.secondaryPinchTrigger, currentState.secondaryPinchVelocity,
+                        prevSecondaryPinchActiveState, true);
+
+        if (out.wantPose)
+        {
+            currentBodyState.bodyReady = true;
+            currentBodyState.lastTimestamp = nowMs;
+            currentBodyState.detected = out.poseDetected;
+            if (out.poseDetected)
+            {
+                currentBodyState.joints = out.poseJoints;
+                currentBodyState.jointVis = out.poseVis;
+                currentBodyState.headX = out.poseJoints[0].x;
+                currentBodyState.headY = 1.0f - out.poseJoints[0].y;
+                const float shMx = 0.5f * (out.poseJoints[1].x + out.poseJoints[2].x);
+                const float shMy = 0.5f * (out.poseJoints[1].y + out.poseJoints[2].y);
+                const float hpMx = 0.5f * (out.poseJoints[7].x + out.poseJoints[8].x);
+                const float hpMy = 0.5f * (out.poseJoints[7].y + out.poseJoints[8].y);
+                currentBodyState.bodyX = 0.5f * (shMx + hpMx);
+                currentBodyState.bodyY = 1.0f - 0.5f * (shMy + hpMy);
+                currentBodyState.armDxX = out.poseJoints[5].x;
+                currentBodyState.armDxY = 1.0f - out.poseJoints[5].y;
+                currentBodyState.elbowDxX = out.poseJoints[3].x;
+                currentBodyState.elbowDxY = 1.0f - out.poseJoints[3].y;
+                currentBodyState.armDxVis = out.poseVis[5];
+                currentBodyState.armSxX = out.poseJoints[6].x;
+                currentBodyState.armSxY = 1.0f - out.poseJoints[6].y;
+                currentBodyState.elbowSxX = out.poseJoints[4].x;
+                currentBodyState.elbowSxY = 1.0f - out.poseJoints[4].y;
+                currentBodyState.armSxVis = out.poseVis[6];
+            }
+        }
+
+        currentGestureState.lastTimestamp = nowMs;
+        evaluateCustomGestureLocked(currentState, nowMs, newlyTriggeredVision);
+    }
+
+    if (onPinchTrigger)
+    {
+        for (const auto& ev : newlyTriggeredPinches)
+            onPinchTrigger(ev.fingerIndex, ev.velocity, ev.isSecondary);
+    }
+    if (onVisionTrigger)
+    {
+        for (const auto& ev : newlyTriggeredVision)
+            onVisionTrigger(ev.sourceNodeId, ev.triggerPinId, ev.subVoice, ev.velocity);
+    }
 }
 
 void MiMOEyeServer::initSharedMemory()
@@ -376,12 +718,25 @@ void MiMOEyeServer::initSharedMemory()
     if (resShmHandle != nullptr)
     {
         resShmPtr = MapViewOfFile(resShmHandle, 0x000F001F /*FILE_MAP_ALL_ACCESS*/, 0, 0, kResShmMaxBytes);
-        if (resShmPtr != nullptr)
+    if (resShmPtr != nullptr)
+    {
+        std::memset(resShmPtr, 0, kResShmHeaderSize);
+        resShmEvent = CreateEventW(nullptr, 0 /*auto-reset*/, 0, resEvtName.toWideCharPointer());
+        lastResShmSeq = 0;
+    }
+
+    const juce::String binShmName = "MiMO_Vision_BinSHM_" + juce::String(httpPort);
+    binShmHandle = CreateFileMappingW(reinterpret_cast<void*>(-1), nullptr, 0x04 /*PAGE_READWRITE*/,
+                                      0, static_cast<unsigned long>(kBinShmMaxBytes), binShmName.toWideCharPointer());
+    if (binShmHandle != nullptr)
+    {
+        binShmPtr = MapViewOfFile(binShmHandle, 0x000F001F /*FILE_MAP_ALL_ACCESS*/, 0, 0, kBinShmMaxBytes);
+        if (binShmPtr != nullptr)
         {
-            std::memset(resShmPtr, 0, kResShmHeaderSize);
-            resShmEvent = CreateEventW(nullptr, 0 /*auto-reset*/, 0, resEvtName.toWideCharPointer());
-            lastResShmSeq = 0;
+            std::memset(binShmPtr, 0, sizeof(MimoVisionBinaryPacket));
+            lastBinShmSeq = 0;
         }
+    }
     }
 #endif
 }
@@ -389,6 +744,16 @@ void MiMOEyeServer::initSharedMemory()
 void MiMOEyeServer::shutdownSharedMemory()
 {
 #if JUCE_WINDOWS
+    if (binShmPtr != nullptr)
+    {
+        UnmapViewOfFile(binShmPtr);
+        binShmPtr = nullptr;
+    }
+    if (binShmHandle != nullptr)
+    {
+        CloseHandle(binShmHandle);
+        binShmHandle = nullptr;
+    }
     if (resShmEvent != nullptr)
     {
         CloseHandle(resShmEvent);
@@ -441,10 +806,16 @@ void MiMOEyeServer::writeSharedMemoryHeaderOnly()
     if (visionCrowdEnabled.load())  flags |= 64u;
     if (visionKinematicLead.load()) flags |= 256u;
     flags |= (static_cast<uint32_t>(visionBackendMode.load() & 3) << 9);
-    if (lightAutoMode.load())       flags |= 2048u;
-    if (crowdExhibitionMode.load()) flags |= 4096u;
-    if (crowdFreezeHold.load())     flags |= 8192u;
+    if (lightAutoMode.load())          flags |= 2048u;
+    if (crowdExhibitionMode.load())    flags |= 4096u;
+    if (crowdFreezeHold.load())        flags |= 8192u;
     flags |= 16384u; // light/crowd pack config valid
+    if (visionSocialMultiPerson.load()) flags |= (1u << 15);
+    flags |= (static_cast<uint32_t>(handFilterMode.load() & 3) << 16);
+    if (visionSpatialZoneMode.load())  flags |= (1u << 18);
+    flags |= (static_cast<uint32_t>(wiredHandsMask.load() & 3) << 19);
+    flags |= ((manualSwapSeq.load() & 0xFu) << 21);
+    if (visionUpperBodyAnchor.load())  flags |= (1u << 25);
     hdr[4] = flags;
     hdr[5] = static_cast<uint32_t>(juce::roundToInt(visionPinchSensitivity.load() * 1000.0f));
 
@@ -476,6 +847,8 @@ void MiMOEyeServer::waitAndConsumeResultSharedMemory(unsigned long waitMs)
     const unsigned long wr = WaitForSingleObject(resShmEvent, waitMs);
     if (wr != 0 && wr != 0x00000102UL /*WAIT_TIMEOUT*/)
         return;
+
+    consumeBinaryHandSeqlock();
 
     uint32_t hdr[4] {};
     std::memcpy(hdr, resShmPtr, sizeof(hdr));
@@ -562,9 +935,198 @@ bool MiMOEyeServer::isMediaPipeActive() const
     return (lastData > 0) && ((now - lastData) < 2500);
 }
 
+bool MiMOEyeServer::consumeBinaryHandSeqlock()
+{
+#if JUCE_WINDOWS
+    if (binShmPtr == nullptr)
+        return false;
+
+    const auto* raw = static_cast<const volatile uint8_t*>(binShmPtr);
+    MimoVisionBinaryPacket pkt {};
+    bool validRead = false;
+
+    for (int attempt = 0; attempt < 3; ++attempt)
+    {
+        uint32_t magic = 0;
+        uint32_t seq1 = 0;
+        std::memcpy(&magic, const_cast<const uint8_t*>(reinterpret_cast<const volatile uint8_t*>(raw)), 4);
+        std::memcpy(&seq1, const_cast<const uint8_t*>(reinterpret_cast<const volatile uint8_t*>(raw + 4)), 4);
+        std::atomic_thread_fence(std::memory_order_acquire);
+
+        if (magic != kBinShmMagic || seq1 == 0 || (seq1 & 1u) != 0u || seq1 == lastBinShmSeq)
+            return false;
+
+        std::memcpy(&pkt, const_cast<const uint8_t*>(reinterpret_cast<const volatile uint8_t*>(raw)), sizeof(pkt));
+        std::atomic_thread_fence(std::memory_order_acquire);
+
+        uint32_t seq2 = 0;
+        std::memcpy(&seq2, const_cast<const uint8_t*>(reinterpret_cast<const volatile uint8_t*>(raw + 4)), 4);
+        if (seq1 == seq2 && (seq2 & 1u) == 0u)
+        {
+            lastBinShmSeq = seq1;
+            validRead = true;
+            break;
+        }
+    }
+
+    if (!validRead)
+        return false;
+
+    binShmActive.store(true);
+    clientConnected.store(true);
+    const juce::int64 nowMs = juce::Time::currentTimeMillis();
+    const double nowSec = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    lastMediaPipeDataMs.store(nowMs);
+
+    handsModelReady.store((pkt.flags & 1u) != 0u);
+    if ((pkt.flags & 2u) != 0u) faceModelReady.store(true);
+    if ((pkt.flags & 4u) != 0u) poseModelReady.store(true);
+    if (pkt.fps > 0.0f) clientFps.store(juce::roundToInt(pkt.fps));
+    if (pkt.inferenceMs > 0.0f) workerInferenceMs.store(pkt.inferenceMs);
+
+    if (pkt.backendId == 1u)
+    {
+        const juce::ScopedLock sl(healthLock);
+        activeBackendName = ((pkt.flags & 8u) != 0u)
+            ? "RTX DirectML + RTMW WholeBody (133pt)"
+            : "ONNX RTMW WholeBody (133pt)";
+        setWorkerHealth(WorkerState::Ready, activeBackendName + " [BinSeqlock]");
+    }
+    else if (pkt.backendId == 0u && handsModelReady.load())
+    {
+        const juce::ScopedLock sl(healthLock);
+        activeBackendName = "MediaPipe VIDEO + PyrLK";
+        setWorkerHealth(WorkerState::Ready, activeBackendName + " [BinSeqlock]");
+    }
+
+    std::vector<PinchEvent> newlyTriggeredPinches;
+    {
+        juce::ScopedLock sl(stateLock);
+        currentState.lastTimestamp = nowMs;
+        currentState.fps = static_cast<float>(clientFps.load());
+        currentState.frameCount++;
+
+        const int filter = handFilterMode.load();
+        const bool trigOn = pinchTriggerEnabled.load();
+
+        auto applyBinSlot = [&](size_t idx,
+                                bool allowed,
+                                bool& hasFlag,
+                                float& conf,
+                                juce::String& label,
+                                const char* fixedLabel,
+                                std::array<HandLandmark, 21>& lmsOut,
+                                float& palmX, float& palmY, float& palmZ,
+                                float& fistOut, float& tiltOut,
+                                std::array<float, 5>& flexOut,
+                                std::array<float, 4>& pinchValsOut,
+                                std::array<bool, 4>& pinchActiveOut,
+                                std::array<bool, 4>& pinchTriggerOut,
+                                std::array<float, 4>& pinchVelOut,
+                                std::array<bool, 4>& prevPinchActive,
+                                bool isSecondary)
+        {
+            label = fixedLabel;
+            const auto& src = pkt.hands[idx];
+            if (!allowed || src.active == 0)
+            {
+                hasFlag = false;
+                conf = 0.0f;
+                pinchActiveOut.fill(false);
+                pinchTriggerOut.fill(false);
+                pinchValsOut.fill(0.0f);
+                prevPinchActive.fill(false);
+                prevSlotHadHand[idx] = false;
+                pendingJumpFrames[idx] = 0;
+                handInterp[idx].valid = false;
+                return;
+            }
+
+            hasFlag = true;
+            conf = juce::jlimit(0.0f, 1.0f, src.confidence);
+            palmX = juce::jlimit(0.0f, 1.0f, src.palmX);
+            palmY = juce::jlimit(0.0f, 1.0f, src.palmY);
+            palmZ = juce::jlimit(0.0f, 1.0f, src.palmZ);
+            fistOut = juce::jlimit(0.0f, 1.0f, src.fist);
+            tiltOut = juce::jlimit(0.0f, 1.0f, src.tilt);
+
+            prevAcceptedPalmX[idx] = palmX;
+            prevAcceptedPalmY[idx] = palmY;
+            prevAcceptedMs[idx] = nowMs;
+            prevSlotHadHand[idx] = true;
+
+            handInterp[idx].lastUpdateSec = nowSec;
+            handInterp[idx].vx = juce::jlimit(-4.5f, 4.5f, src.vx);
+            handInterp[idx].vy = juce::jlimit(-4.5f, 4.5f, src.vy);
+            handInterp[idx].valid = true;
+
+            for (size_t fi = 0; fi < 5; ++fi)
+                flexOut[fi] = juce::jlimit(0.0f, 1.0f, src.fingerFlex[fi]);
+
+            for (size_t li = 0; li < 21; ++li)
+            {
+                lmsOut[li].x = juce::jlimit(0.0f, 1.0f, src.landmarks[li * 3 + 0]);
+                lmsOut[li].y = juce::jlimit(0.0f, 1.0f, src.landmarks[li * 3 + 1]);
+                lmsOut[li].z = src.landmarks[li * 3 + 2];
+            }
+
+            for (size_t pi = 0; pi < 4; ++pi)
+            {
+                pinchValsOut[pi] = juce::jlimit(0.0f, 1.0f, src.pinches[pi]);
+                const bool isAct = ((src.pinchActiveMask & (1u << pi)) != 0u);
+                const float vel = juce::jlimit(0.35f, 1.0f, src.pinchVel[pi]);
+                pinchActiveOut[pi] = isAct;
+                pinchVelOut[pi] = vel;
+                if (trigOn && isAct && !prevPinchActive[pi])
+                {
+                    pinchTriggerOut[pi] = true;
+                    PinchEvent ev { static_cast<int>(pi), vel, isSecondary };
+                    pendingPinchEvents.push_back(ev);
+                    newlyTriggeredPinches.push_back(ev);
+                }
+                prevPinchActive[pi] = isAct;
+            }
+        };
+
+        applyBinSlot(0, (filter != 2),
+                     currentState.hasHand, currentState.dxConfidence, currentState.handedness, "Right",
+                     currentState.landmarks,
+                     currentState.palmX, currentState.palmY, currentState.palmZ,
+                     currentState.fist, currentState.handTilt,
+                     currentState.fingerFlex, currentState.pinches,
+                     currentState.pinchActive, currentState.pinchTrigger, currentState.pinchVelocity,
+                     prevPinchActiveState, false);
+
+        applyBinSlot(1, (filter != 1),
+                     currentState.hasSecondaryHand, currentState.sxConfidence, currentState.secondaryHandedness, "Left",
+                     currentState.secondaryLandmarks,
+                     currentState.secondaryPalmX, currentState.secondaryPalmY, currentState.secondaryPalmZ,
+                     currentState.secondaryFist, currentState.secondaryHandTilt,
+                     currentState.secondaryFingerFlex, currentState.secondaryPinches,
+                     currentState.secondaryPinchActive, currentState.secondaryPinchTrigger, currentState.secondaryPinchVelocity,
+                     prevSecondaryPinchActiveState, true);
+    }
+
+    if (onPinchTrigger)
+    {
+        for (const auto& ev : newlyTriggeredPinches)
+            onPinchTrigger(ev.fingerIndex, ev.velocity, ev.isSecondary);
+    }
+    return true;
+#else
+    return false;
+#endif
+}
+
 HandTrackingState MiMOEyeServer::getLatestState()
 {
+    if (!shouldUseNativeOnnx())
+        consumeBinaryHandSeqlock();
+
     juce::ScopedLock sl(stateLock);
+    if (handsFreezeHold.load())
+        return frozenHandState;
+
     // Se il worker AI non risponde da oltre 1.2s, non esporre mani congelate/fantasma
     const juce::int64 now = juce::Time::currentTimeMillis();
     if (currentState.lastTimestamp > 0 && (now - currentState.lastTimestamp) > 1200)
@@ -574,8 +1136,38 @@ HandTrackingState MiMOEyeServer::getLatestState()
         currentState.dxConfidence = 0.0f;
         currentState.sxConfidence = 0.0f;
         currentState.extraHands.clear();
+        handInterp[0].valid = false;
+        handInterp[1].valid = false;
+        return currentState;
     }
-    return currentState;
+
+    HandTrackingState out = currentState;
+    // Interpolazione sub-frame cinematica smorzata (60-144 Hz fluidi anche con camera 30 FPS)
+    const double nowSec = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    auto applyHermiteLead = [&](size_t idx, bool active, float& px, float& py, std::array<HandLandmark, 21>& lms)
+    {
+        const auto& meta = handInterp[idx];
+        if (!active || !meta.valid)
+            return;
+        const float dt = static_cast<float>(juce::jlimit(0.0, 0.028, nowSec - meta.lastUpdateSec));
+        if (dt <= 0.0005f)
+            return;
+        const float effDt = dt * std::exp(-12.0f * dt);
+        const float dx = juce::jlimit(-0.04f, 0.04f, meta.vx * effDt);
+        const float dy = juce::jlimit(-0.04f, 0.04f, meta.vy * effDt);
+        if (std::abs(dx) < 0.0002f && std::abs(dy) < 0.0002f)
+            return;
+        px = juce::jlimit(0.0f, 1.0f, px + dx);
+        py = juce::jlimit(0.0f, 1.0f, py + dy);
+        for (auto& lm : lms)
+        {
+            lm.x = juce::jlimit(0.0f, 1.0f, lm.x + dx);
+            lm.y = juce::jlimit(0.0f, 1.0f, lm.y + dy);
+        }
+    };
+    applyHermiteLead(0, out.hasHand, out.palmX, out.palmY, out.landmarks);
+    applyHermiteLead(1, out.hasSecondaryHand, out.secondaryPalmX, out.secondaryPalmY, out.secondaryLandmarks);
+    return out;
 }
 
 FaceTrackingState MiMOEyeServer::getLatestFaceState()
@@ -636,6 +1228,11 @@ void MiMOEyeServer::clearTrackingStates()
     prevSecondaryPinchActiveState.fill(false);
     prevFaceTriggerState.fill(false);
     prevGestureTriggerState.fill(false);
+    prevSlotHadHand.fill(false);
+    prevAcceptedMs.fill(0);
+    pendingJumpFrames.fill(0);
+    handInterp[0].valid = false;
+    handInterp[1].valid = false;
     pendingPinchEvents.clear();
     pendingVisionEvents.clear();
 }
@@ -660,6 +1257,38 @@ std::vector<MiMOEyeServer::VisionTriggerEvent> MiMOEyeServer::consumeVisionTrigg
     return events;
 }
 
+void MiMOEyeServer::setBackendMode(int mode)
+{
+    const int clamped = juce::jlimit(0, 2, mode);
+    visionBackendMode.store(clamped);
+    writeSharedMemoryHeaderOnly();
+    if (clamped != 2)
+    {
+        if (nativeOnnx == nullptr)
+        {
+            nativeOnnx = std::make_unique<MimoNativeOnnxVisionEngine>([this](const NativeVisionOutput& out) {
+                handleNativeOnnxResult(out);
+            });
+            nativeOnnx->startEngine();
+        }
+        if (shouldUseNativeOnnx())
+        {
+            const juce::ScopedLock sl(workerLifecycleLock);
+            if (mpWorker != nullptr)
+                mpWorker.reset();
+        }
+    }
+    else
+    {
+        if (nativeOnnx != nullptr)
+        {
+            nativeOnnx->stopEngine();
+            nativeOnnx.reset();
+        }
+        ensurePythonWorkerRunning();
+    }
+}
+
 void MiMOEyeServer::setVisionConfig(bool enableHands, bool enableFace, bool enablePose,
                                     bool mirror, bool invertSides, float pinchSensitivity,
                                     bool enableCrowd)
@@ -672,6 +1301,19 @@ void MiMOEyeServer::setVisionConfig(bool enableHands, bool enableFace, bool enab
     visionInvertSides.store(invertSides);
     visionPinchSensitivity.store(juce::jlimit(0.65f, 1.60f, pinchSensitivity));
     writeSharedMemoryHeaderOnly();
+    if (shouldUseNativeOnnx())
+    {
+        const juce::ScopedLock sl(workerLifecycleLock);
+        if (mpWorker != nullptr)
+            mpWorker.reset();
+    }
+    else if (nativeOnnx == nullptr || !nativeOnnx->isInitializing()
+             || enableFace || enableCrowd || visionSocialMultiPerson.load()
+             || visionSpatialZoneMode.load() || visionBackendMode.load() == 2)
+    {
+        if (enableFace || enableCrowd || visionSocialMultiPerson.load() || visionSpatialZoneMode.load() || visionBackendMode.load() == 2)
+            ensurePythonWorkerRunning();
+    }
 }
 
 void MiMOEyeServer::setLightConfig(bool autoMode, float gamma, float clahe, float denoise, float sharpen, float wbNeutralize)
@@ -705,6 +1347,27 @@ void MiMOEyeServer::pushVideoFrameForAnalysis(const juce::Image& frame)
     if (!frame.isValid())
         return;
 
+    // Percorso Nativo C++20 In-Process (Zero Python, Zero IPC, Zero JSON!)
+    if (shouldUseNativeOnnx())
+    {
+        nativeOnnx->submitFrame(frame, visionMirror.load(), visionInvertSides.load(),
+                                visionPinchSensitivity.load(), visionPoseEnabled.load());
+        return;
+    }
+
+    // Evita di avviare una seconda sessione DirectML Python mentre il motore C++ nativo sta ancora inizializzando!
+    if (nativeOnnx != nullptr && nativeOnnx->isInitializing()
+        && visionBackendMode.load() != 2
+        && !visionFaceEnabled.load()
+        && !visionCrowdEnabled.load()
+        && !visionSocialMultiPerson.load()
+        && !visionSpatialZoneMode.load())
+    {
+        return;
+    }
+
+    ensurePythonWorkerRunning();
+
     const int fw = frame.getWidth();
     const int fh = frame.getHeight();
     if (fw <= 0 || fh <= 0 || fw > 1280 || fh > 960)
@@ -724,15 +1387,33 @@ void MiMOEyeServer::pushVideoFrameForAnalysis(const juce::Image& frame)
             const juce::ScopedLock sl(frameLock);
             uint8_t* dstPixels = static_cast<uint8_t*>(shmPtr) + kShmHeaderSize;
             juce::Image::BitmapData bd(frame, juce::Image::BitmapData::readOnly);
+            const size_t rowBytes = static_cast<size_t>(fw) * 3u;
+            const int pixelStride = bd.pixelStride;
             for (int y = 0; y < fh; ++y)
             {
-                const auto* srcLine = reinterpret_cast<const juce::PixelRGB*>(bd.getLinePointer(y));
-                uint8_t* dstRow = dstPixels + static_cast<size_t>(y) * static_cast<size_t>(fw) * 3u;
-                for (int x = 0; x < fw; ++x)
+                const uint8_t* srcRow = bd.getLinePointer(y);
+                uint8_t* dstRow = dstPixels + static_cast<size_t>(y) * rowBytes;
+                if (pixelStride == 3)
                 {
-                    dstRow[x * 3 + 0] = srcLine[x].getRed();
-                    dstRow[x * 3 + 1] = srcLine[x].getGreen();
-                    dstRow[x * 3 + 2] = srcLine[x].getBlue();
+                    for (int x = 0; x < fw; ++x)
+                    {
+                        const auto* px = reinterpret_cast<const juce::PixelRGB*>(srcRow + x * 3);
+                        dstRow[0] = px->getRed();
+                        dstRow[1] = px->getGreen();
+                        dstRow[2] = px->getBlue();
+                        dstRow += 3;
+                    }
+                }
+                else
+                {
+                    for (int x = 0; x < fw; ++x)
+                    {
+                        const auto* px = reinterpret_cast<const juce::PixelRGB*>(srcRow + x * pixelStride);
+                        dstRow[0] = px->getRed();
+                        dstRow[1] = px->getGreen();
+                        dstRow[2] = px->getBlue();
+                        dstRow += 3;
+                    }
                 }
             }
             std::atomic_thread_fence(std::memory_order_release);
@@ -872,7 +1553,26 @@ void MiMOEyeServer::run()
         return;
     }
 
-    mpWorker = std::make_unique<LocalMediaPipeWorker>(*this, httpPort);
+    // Default MediaPipe CPU (mode 2): avvia subito Python senza attendere DirectML!
+    if (visionBackendMode.load() == 2)
+    {
+        ensurePythonWorkerRunning();
+    }
+    else if (nativeOnnx != nullptr)
+    {
+        int waitMs = 0;
+        while (!threadShouldExit() && nativeOnnx->isInitializing() && waitMs < 6000)
+        {
+            juce::Thread::sleep(100);
+            waitMs += 100;
+        }
+        if (!threadShouldExit() && !shouldUseNativeOnnx())
+            ensurePythonWorkerRunning();
+    }
+    else
+    {
+        ensurePythonWorkerRunning();
+    }
 
     while (!threadShouldExit())
     {
@@ -1002,7 +1702,13 @@ void MiMOEyeServer::handleHttpRequest(juce::StreamingSocket& client, const juce:
                       << "X-MiMO-Lead: " << (visionKinematicLead.load() ? "1" : "0") << "\r\n"
                       << "X-MiMO-LightAuto: " << (lightAutoMode.load() ? "1" : "0") << "\r\n"
                       << "X-MiMO-Backend: " << visionBackendMode.load() << "\r\n"
-                      << "X-MiMO-PinchSens: " << juce::String(visionPinchSensitivity.load(), 2) << "\r\n";
+                      << "X-MiMO-PinchSens: " << juce::String(visionPinchSensitivity.load(), 2) << "\r\n"
+                      << "X-MiMO-Social: " << (visionSocialMultiPerson.load() ? "1" : "0") << "\r\n"
+                      << "X-MiMO-HandFilter: " << handFilterMode.load() << "\r\n"
+                      << "X-MiMO-ZoneMode: " << (visionSpatialZoneMode.load() ? "1" : "0") << "\r\n"
+                      << "X-MiMO-WiredMask: " << wiredHandsMask.load() << "\r\n"
+                      << "X-MiMO-SwapSeq: " << static_cast<int>(manualSwapSeq.load() & 0xFu) << "\r\n"
+                      << "X-MiMO-UpperAnchor: " << (visionUpperBodyAnchor.load() ? "1" : "0") << "\r\n";
 
         if (jpegCopy.getSize() > 0)
         {
@@ -1111,7 +1817,9 @@ void MiMOEyeServer::parseIncomingVisionJson(const juce::String& jsonText)
     else if (ready)
     {
         const juce::String bName = backendStr.isNotEmpty() ? backendStr : getActiveBackendName();
-        const juce::String trTag = (isResShm || resShmActive.load()) ? " [Dual-SHM Zero-HTTP]" : (isShm ? " [SHM]" : "");
+        const juce::String trTag = binShmActive.load() ? " [BinSeqlock]"
+                                 : ((isResShm || resShmActive.load()) ? " [Dual-SHM Zero-HTTP]"
+                                 : (isShm ? " [SHM]" : ""));
         setWorkerHealth(WorkerState::Ready, bName + trTag);
     }
     else
@@ -1176,6 +1884,7 @@ void MiMOEyeServer::parseIncomingVisionJson(const juce::String& jsonText)
         {
             handednessLabel = fixedSide;
 
+            const size_t slotIdx = isSecondarySlot ? 1u : 0u;
             if (hObj == nullptr)
             {
                 hasFlag = false;
@@ -1184,6 +1893,8 @@ void MiMOEyeServer::parseIncomingVisionJson(const juce::String& jsonText)
                 pinchTriggerOut.fill(false);
                 pinchValsOut.fill(0.0f);
                 prevPinchActive.fill(false);
+                prevSlotHadHand[slotIdx] = false;
+                pendingJumpFrames[slotIdx] = 0;
                 return;
             }
 
@@ -1192,9 +1903,54 @@ void MiMOEyeServer::parseIncomingVisionJson(const juce::String& jsonText)
 
             if (auto* palmObj = hObj->getProperty("palm").getDynamicObject())
             {
-                palmX = juce::jlimit(0.0f, 1.0f, static_cast<float>(palmObj->getProperty("x")));
-                palmY = juce::jlimit(0.0f, 1.0f, static_cast<float>(palmObj->getProperty("y")));
+                float newX = juce::jlimit(0.0f, 1.0f, static_cast<float>(palmObj->getProperty("x")));
+                float newY = juce::jlimit(0.0f, 1.0f, static_cast<float>(palmObj->getProperty("y")));
                 palmZ = juce::jlimit(0.0f, 1.0f, static_cast<float>(palmObj->getProperty("z")));
+
+                // Anti-Teleport Parameter Guard (Blocco 0.4): blocca salti fisicamente impossibili in 1 frame
+                if (prevSlotHadHand[slotIdx])
+                {
+                    const juce::int64 dtMs = nowMs - prevAcceptedMs[slotIdx];
+                    const float prevX = prevAcceptedPalmX[slotIdx];
+                    const float prevY = prevAcceptedPalmY[slotIdx];
+                    const float jumpDist = std::hypot(newX - prevX, newY - prevY);
+                    if (dtMs > 0 && dtMs < 30 && jumpDist > 0.65f)
+                    {
+                        const float pendingDist = (pendingJumpFrames[slotIdx] > 0)
+                            ? std::hypot(newX - pendingJumpX[slotIdx], newY - pendingJumpY[slotIdx])
+                            : 9.9f;
+                        if (pendingJumpFrames[slotIdx] >= 1 && pendingDist < 0.30f)
+                        {
+                            // Confermato su 2 frame consecutivi: accetta la nuova posizione
+                            pendingJumpFrames[slotIdx] = 0;
+                        }
+                        else
+                        {
+                            pendingJumpFrames[slotIdx] = 1;
+                            pendingJumpX[slotIdx] = newX;
+                            pendingJumpY[slotIdx] = newY;
+                            // Limita il singolo frame con slew morbido anti-spike
+                            const float stepScale = 0.08f / std::max(0.001f, jumpDist);
+                            newX = prevX + (newX - prevX) * stepScale;
+                            newY = prevY + (newY - prevY) * stepScale;
+                        }
+                    }
+                    else
+                    {
+                        pendingJumpFrames[slotIdx] = 0;
+                    }
+                }
+                else
+                {
+                    pendingJumpFrames[slotIdx] = 0;
+                }
+
+                palmX = newX;
+                palmY = newY;
+                prevAcceptedPalmX[slotIdx] = palmX;
+                prevAcceptedPalmY[slotIdx] = palmY;
+                prevAcceptedMs[slotIdx] = nowMs;
+                prevSlotHadHand[slotIdx] = true;
             }
 
             if (hObj->hasProperty("fist"))
@@ -1611,6 +2367,11 @@ void MiMOEyeServer::parseIncomingVisionJson(const juce::String& jsonText)
     {
         for (const auto& ev : newlyTriggeredPinches)
             onPinchTrigger(ev.fingerIndex, ev.velocity, ev.isSecondary);
+    }
+
+    {
+        juce::ScopedLock sl(stateLock);
+        evaluateCustomGestureLocked(currentState, nowMs, newlyTriggeredVision);
     }
 
     if (onVisionTrigger)

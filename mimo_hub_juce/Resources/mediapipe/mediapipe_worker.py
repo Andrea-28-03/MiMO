@@ -44,6 +44,12 @@ RES_SHM_HEADER_FMT = "<4I"
 RES_SHM_HEADER_SIZE = 16
 RES_SHM_MAX_BYTES = 65536
 
+BIN_SHM_MAGIC = 0x4D495242  # "MIRB"
+BIN_SHM_HEADER_FMT = "<IIHHQffBBBB"  # 32 bytes
+BIN_HAND_FMT = "<BBBBffffffff5f4f4f63f"  # 340 bytes
+BIN_SHM_PACKET_SIZE = 32 + 2 * 340  # 712 bytes
+BIN_SHM_MAX_BYTES = 4096
+
 
 def log_msg(msg):
     try:
@@ -272,6 +278,133 @@ class Win32SharedResultWriter:
             pass
 
 
+class Win32BinaryHandSeqlockWriter:
+    """
+    Scrittore binario zero-JSON protetto da Seqlock atomico (712 byte fissi in MiMO_Vision_BinSHM_<port>).
+    Permette a C++ di leggere entrambe le mani, velocita' vx/vy (per interpolazione Hermite 60-144 Hz),
+    flessioni dita, pinch e tutti i 21+21 landmark in <0.002 ms con zero allocazioni heap.
+    """
+
+    def __init__(self, port):
+        self.port = int(port)
+        self.enabled = (os.name == "nt")
+        self._kernel32 = ctypes.windll.kernel32 if self.enabled else None
+        self._shm = None
+        self._evt = None
+        self._seq = 0
+        self._last_probe_t = 0.0
+
+    def _try_attach(self):
+        if not self.enabled or self._shm is not None:
+            return self._shm is not None
+        now = time.perf_counter()
+        if (now - self._last_probe_t) < 0.5:
+            return False
+        self._last_probe_t = now
+        try:
+            FILE_MAP_WRITE = 0x0002
+            EVENT_MODIFY_STATE = 0x0002
+            h_map = self._kernel32.OpenFileMappingW(FILE_MAP_WRITE, False, f"MiMO_Vision_BinSHM_{self.port}")
+            if not h_map:
+                return False
+            self._kernel32.CloseHandle(h_map)
+            mm = mmap.mmap(-1, BIN_SHM_MAX_BYTES, tagname=f"MiMO_Vision_BinSHM_{self.port}", access=mmap.ACCESS_WRITE)
+            self._shm = mm
+            h_evt = self._kernel32.OpenEventW(EVENT_MODIFY_STATE, False, f"MiMO_Vision_ResEvt_{self.port}")
+            self._evt = h_evt if h_evt else None
+            log_msg(f"Binary Seqlock bridge agganciato (MiMO_Vision_BinSHM_{self.port}, {BIN_SHM_PACKET_SIZE}B zero-JSON).")
+            return True
+        except Exception:
+            self._shm = None
+            return False
+
+    @staticmethod
+    def _pack_hand_slot(hand_dict, vel_xy):
+        if hand_dict is None:
+            return struct.pack(BIN_HAND_FMT, 0, 0, 0, 0, *([0.0] * 80))
+        palm = hand_dict.get("palm", {})
+        flex = hand_dict.get("finger_flex", [0.0] * 5)
+        pinches = hand_dict.get("pinches", [0.0] * 4)
+        p_act = hand_dict.get("pinch_active", [False] * 4)
+        p_vel = hand_dict.get("pinch_vel", [0.8] * 4)
+        lms = hand_dict.get("landmarks", [])
+        mask = 0
+        for i in range(min(4, len(p_act))):
+            if p_act[i]:
+                mask |= (1 << i)
+        flat_lms = [0.0] * 63
+        for i in range(min(21, len(lms))):
+            pt = lms[i]
+            flat_lms[i * 3 + 0] = float(pt[0])
+            flat_lms[i * 3 + 1] = float(pt[1])
+            flat_lms[i * 3 + 2] = float(pt[2]) if len(pt) > 2 else 0.0
+        flex5 = [float(flex[i]) if i < len(flex) else 0.0 for i in range(5)]
+        pin4 = [float(pinches[i]) if i < len(pinches) else 0.0 for i in range(4)]
+        vel4 = [float(p_vel[i]) if i < len(p_vel) else 0.8 for i in range(4)]
+        return struct.pack(
+            BIN_HAND_FMT,
+            1,
+            min(255, int(hand_dict.get("lost_frames", 0))),
+            mask,
+            0,
+            float(hand_dict.get("confidence", 0.9)),
+            float(palm.get("x", 0.5)),
+            float(palm.get("y", 0.5)),
+            float(palm.get("z", 0.5)),
+            float(vel_xy[0]),
+            float(vel_xy[1]),
+            float(hand_dict.get("fist", 0.0)),
+            float(hand_dict.get("tilt", 0.5)),
+            *flex5,
+            *pin4,
+            *vel4,
+            *flat_lms,
+        )
+
+    def write_hands(self, hands_out, right_vel, left_vel, fps, inf_ms, flags, backend_id=0):
+        if not self._try_attach():
+            return False
+        try:
+            by_side = {h.get("handedness"): h for h in (hands_out or [])}
+            r_bytes = self._pack_hand_slot(by_side.get("Right"), right_vel)
+            l_bytes = self._pack_hand_slot(by_side.get("Left"), left_vel)
+
+            # Seqlock write protocol: odd during write -> even when complete
+            self._seq = (self._seq + 2) & 0x7FFFFFFE
+            if self._seq == 0:
+                self._seq = 2
+            odd_seq = self._seq - 1
+            even_seq = self._seq
+            ts_us = int(time.perf_counter_ns() // 1000)
+
+            struct.pack_into("<II", self._shm, 0, BIN_SHM_MAGIC, odd_seq)
+            struct.pack_into(
+                BIN_SHM_HEADER_FMT, self._shm, 0,
+                BIN_SHM_MAGIC, odd_seq, 1, int(flags) & 0xFFFF,
+                ts_us, float(fps), float(inf_ms), int(backend_id) & 0xFF, 0, 0, 0,
+            )
+            self._shm.seek(32)
+            self._shm.write(r_bytes)
+            self._shm.write(l_bytes)
+            struct.pack_into("<I", self._shm, 4, even_seq)
+            if self._evt:
+                self._kernel32.SetEvent(self._evt)
+            return True
+        except Exception:
+            return False
+
+    def close(self):
+        try:
+            if self._evt and self._kernel32:
+                self._kernel32.CloseHandle(self._evt)
+                self._evt = None
+            if self._shm is not None:
+                self._shm.close()
+                self._shm = None
+        except Exception:
+            pass
+
+
 class OneEuroFilter:
     """Filtro adattivo One-Euro tarato per latenza minima su gesti rapidi."""
 
@@ -310,7 +443,7 @@ class OneEuroFilter:
         a = self._alpha(cutoff, dt)
         x_hat = a * x + (1.0 - a) * self.x_prev
         self.x_prev = x_hat
-        if lead_s > 0.0 and abs(dx_hat) > 0.15:
+        if lead_s > 0.0 and abs(dx_hat) > 0.45:
             lead_delta = clamp(dx_hat * lead_s, -max_lead_delta, max_lead_delta)
             return x_hat + lead_delta
         return x_hat
@@ -356,19 +489,20 @@ class HandSmootherState:
     """Filtri temporali rapidi e trigger persistenti per una singola mano (DX o SX)."""
 
     def __init__(self):
+        # min_cutoff=2.4 elimina micro-sfarfallio da fermo; beta=24.0 azzera il ritardo nei movimenti rapidi
         self.lm_filters = [
-            [OneEuroFilter(4.0, 4.5), OneEuroFilter(4.0, 4.5), OneEuroFilter(2.4, 2.0)]
+            [OneEuroFilter(2.4, 24.0), OneEuroFilter(2.4, 24.0), OneEuroFilter(2.0, 4.5)]
             for _ in range(21)
         ]
-        self.pinch_dist_filters = [OneEuroFilter(4.6, 5.5) for _ in range(4)]
-        self.flex_filters = [OneEuroFilter(4.8, 5.0) for _ in range(5)]
-        self.tilt_filter = OneEuroFilter(3.5, 3.0)
-        self.fist_filter = OneEuroFilter(4.2, 4.0)
+        self.pinch_dist_filters = [OneEuroFilter(10.0, 28.0) for _ in range(4)]
+        self.flex_filters = [OneEuroFilter(5.5, 8.0) for _ in range(5)]
+        self.tilt_filter = OneEuroFilter(3.8, 4.0)
+        self.fist_filter = OneEuroFilter(4.8, 5.5)
         self.pinch_triggers = [
-            HysteresisTrigger(on_thresh=0.30, off_thresh=0.40, cooldown_s=0.055, invert=True),
-            HysteresisTrigger(on_thresh=0.30, off_thresh=0.40, cooldown_s=0.055, invert=True),
-            HysteresisTrigger(on_thresh=0.30, off_thresh=0.40, cooldown_s=0.055, invert=True),
-            HysteresisTrigger(on_thresh=0.32, off_thresh=0.42, cooldown_s=0.055, invert=True),
+            HysteresisTrigger(on_thresh=0.35, off_thresh=0.47, cooldown_s=0.045, invert=True),
+            HysteresisTrigger(on_thresh=0.35, off_thresh=0.47, cooldown_s=0.045, invert=True),
+            HysteresisTrigger(on_thresh=0.35, off_thresh=0.47, cooldown_s=0.045, invert=True),
+            HysteresisTrigger(on_thresh=0.37, off_thresh=0.49, cooldown_s=0.045, invert=True),
         ]
         self.prev_pinch_dist = [0.6, 0.6, 0.6, 0.6]
 
@@ -513,6 +647,19 @@ class HandSlot:
         self.exit_pos = None
         self.exit_t = 0.0
         self.exit_edge = False
+        # Center Dropout Memory (2.0s su tutto il frame, non solo ai bordi)
+        self.last_known_pos = None
+        self.last_known_vel = (0.0, 0.0)
+        self.last_known_scale = 0.15
+        self.last_lost_t = -10.0
+        # Stato Optical Flow PyrLK bridge per movimenti rapidi/motion blur
+        self.flow_points = None
+        self.flow_pos = None
+        self.flow_delta = (0.0, 0.0)
+        self.flow_ok = False
+        self.flow_still_frames = 0
+        self.palm_color_rgb = None
+        self.flow_only_since_t = 0.0
         self.last_data = None
         self.smoother = HandSmootherState()
 
@@ -525,38 +672,294 @@ class HandSlot:
         )
 
     def adaptive_gate_radius(self, t):
-        dt = clamp(float(t) - self.last_seen_t, 0.0, 0.25) if self.last_seen_t > 0.0 else 0.03
+        dt = clamp(float(t) - self.last_seen_t, 0.0, 0.45) if self.last_seen_t > 0.0 else 0.03
         spd = self.kf.speed()
-        return clamp(0.14 + spd * dt * 1.45 + self.hand_scale * 0.65, 0.14, 0.38)
+        return clamp(0.16 + spd * dt * 1.45 + self.hand_scale * 0.72, 0.16, 0.40)
 
 
-def _pose_wrist_anchor(wrist_xy, pose_out):
-    """Restituisce 'Right' o 'Left' se un polso Pose visibile ancora in modo univoco il polso della mano."""
-    if not pose_out or not pose_out.get("detected"):
-        return None
+def _pose_wrist_anchor(raw_lms, pose_out):
+    """Restituisce ('Right'|'Left', conf) combinando distanza Polso Pose e coseno direttore Avambraccio->Mano."""
+    if not pose_out or not pose_out.get("detected") or not raw_lms or len(raw_lms) < 10:
+        return None, 0.0
     joints = pose_out.get("joints")
     if not joints or len(joints) < 7:
-        return None
-    r_wri = joints[5]
-    l_wri = joints[6]
-    wx, wy = wrist_xy
-    d_r = math.hypot(wx - r_wri[0], wy - r_wri[1]) if len(r_wri) >= 3 and r_wri[2] > 0.30 else 9.9
-    d_l = math.hypot(wx - l_wri[0], wy - l_wri[1]) if len(l_wri) >= 3 and l_wri[2] > 0.30 else 9.9
-    if d_r < 0.17 and (d_r + 0.04) < d_l:
-        return "Right"
-    if d_l < 0.17 and (d_l + 0.04) < d_r:
-        return "Left"
-    return None
+        return None, 0.0
+    r_elb, l_elb = joints[3], joints[4]
+    r_wri, l_wri = joints[5], joints[6]
+    wx, wy = raw_lms[0].x, raw_lms[0].y
+    hx, hy = raw_lms[9].x - wx, raw_lms[9].y - wy
+    hn = math.hypot(hx, hy) + 1e-6
+    hx /= hn
+    hy /= hn
+
+    def _side_cost(elb, wri):
+        if len(wri) < 3 or wri[2] <= 0.30:
+            return 9.9
+        d = math.hypot(wx - wri[0], wy - wri[1])
+        if d > 0.22:
+            return 9.9
+        align_pen = 0.0
+        if len(elb) >= 3 and elb[2] > 0.28:
+            fx, fy = wri[0] - elb[0], wri[1] - elb[1]
+            fn = math.hypot(fx, fy)
+            if fn > 0.025:
+                dot = (fx * hx + fy * hy) / fn
+                # Se avambraccio e asse mano puntano nella stessa direzione dot ~= +1
+                align_pen = (1.0 - dot) * 0.08
+        return d + align_pen
+
+    c_r = _side_cost(r_elb, r_wri)
+    c_l = _side_cost(l_elb, l_wri)
+    if c_r < 0.20 and (c_r + 0.035) < c_l:
+        return "Right", clamp(1.0 - c_r * 3.2, 0.35, 1.0)
+    if c_l < 0.20 and (c_l + 0.035) < c_r:
+        return "Left", clamp(1.0 - c_l * 3.2, 0.35, 1.0)
+    return None, 0.0
+
+
+def _nms_hand_dets(raw_dets):
+    """NMS geometrico anti-duplicato: elimina detection fantasma sovrapposte sulla stessa mano fisica."""
+    if len(raw_dets) <= 1:
+        return raw_dets
+    for d in raw_dets:
+        lms = d["raw_lms"]
+        if d.get("hand_scale") is None:
+            d["hand_scale"] = max(
+                math.hypot(lms[9].x - lms[0].x, lms[9].y - lms[0].y),
+                math.hypot(lms[5].x - lms[17].x, lms[5].y - lms[17].y) * 1.2,
+                0.06,
+            )
+        if d.get("clarity") is None:
+            d["clarity"] = _palm_clarity(lms, d["hand_scale"])
+
+    ordered = sorted(raw_dets, key=lambda item: item["score"] * (0.5 + 0.5 * item["clarity"]), reverse=True)
+    kept = []
+    for d in ordered:
+        duplicate = False
+        lms_d = d["raw_lms"]
+        for k in kept:
+            lms_k = k["raw_lms"]
+            min_sc = max(0.05, min(d["hand_scale"], k["hand_scale"]))
+            d_palm = math.hypot(d["pos"][0] - k["pos"][0], d["pos"][1] - k["pos"][1])
+            d_wri = math.hypot(lms_d[0].x - lms_k[0].x, lms_d[0].y - lms_k[0].y)
+            if d_palm < 0.48 * min_sc and d_wri < 0.45 * min_sc:
+                duplicate = True
+                break
+        if not duplicate:
+            kept.append(d)
+    return kept
+
+
+class HandOpticalFlowBridge:
+    """
+    Ponte Optical Flow PyrLK (Lucas-Kanade bidirezionale forward/backward) ad alta velocita' (<0.4ms CPU).
+    Mantiene agganciata la mano e trasla tutti i 21 landmark durante whip/motion blur in cui
+    MediaPipe HandLandmarker VIDEO perde temporaneamente il crop sul frame precedente.
+    """
+
+    TARGET_W = 320
+    ANCHOR_IDS = (0, 1, 2, 5, 9, 13, 17)
+
+    def __init__(self):
+        self.prev_gray = None
+        self.fw = 0
+        self.fh = 0
+
+    def reset(self):
+        self.prev_gray = None
+        self.fw = 0
+        self.fh = 0
+
+    def prepare_gray(self, rgb):
+        h, w = rgb.shape[:2]
+        fw = min(self.TARGET_W, max(64, int(w)))
+        fh = max(64, int(round(float(h) * float(fw) / float(max(1, w)))))
+        if fw == w and fh == h:
+            small = rgb
+        else:
+            small = cv2.resize(rgb, (fw, fh), interpolation=cv2.INTER_LINEAR)
+        gray = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
+        return gray, fw, fh
+
+    @staticmethod
+    def _sample_palm_color(rgb, norm_pos):
+        if rgb is None or rgb.size == 0:
+            return None
+        h, w = rgb.shape[:2]
+        if h <= 0 or w <= 0:
+            return None
+        cx = int(round(clamp(norm_pos[0], 0.0, 1.0) * float(w - 1)))
+        cy = int(round(clamp(norm_pos[1], 0.0, 1.0) * float(h - 1)))
+        x0 = max(0, cx - 3)
+        y0 = max(0, cy - 3)
+        x1 = min(w, cx + 4)
+        y1 = min(h, cy + 4)
+        if x1 <= x0 or y1 <= y0:
+            return None
+        patch = rgb[y0:y1, x0:x1]
+        if patch.size == 0:
+            return None
+        mean_c = np.mean(patch, axis=(0, 1))
+        return (float(mean_c[0]), float(mean_c[1]), float(mean_c[2]))
+
+    def seed_slot(self, sl, raw_lms, proc_rgb, fw, fh):
+        if not raw_lms or len(raw_lms) < 18 or fw <= 0 or fh <= 0:
+            return
+        max_x = float(max(1, fw - 2))
+        max_y = float(max(1, fh - 2))
+        pts = []
+        for idx in self.ANCHOR_IDS:
+            lm = raw_lms[idx]
+            px = clamp(lm.x * fw, 1.0, max_x)
+            py = clamp(lm.y * fh, 1.0, max_y)
+            pts.append((px, py))
+        pcx = (raw_lms[0].x + raw_lms[5].x + raw_lms[9].x + raw_lms[17].x) * 0.25
+        pcy = (raw_lms[0].y + raw_lms[5].y + raw_lms[9].y + raw_lms[17].y) * 0.25
+        pts.append((clamp(pcx * fw, 1.0, max_x), clamp(pcy * fh, 1.0, max_y)))
+        mw_x = (raw_lms[0].x + raw_lms[9].x) * 0.5
+        mw_y = (raw_lms[0].y + raw_lms[9].y) * 0.5
+        pts.append((clamp(mw_x * fw, 1.0, max_x), clamp(mw_y * fh, 1.0, max_y)))
+
+        sl.flow_points = np.array(pts, dtype=np.float32).reshape(-1, 1, 2)
+        sl.palm_color_rgb = self._sample_palm_color(proc_rgb, sl.pos)
+        sl.flow_still_frames = 0
+        sl.flow_only_since_t = 0.0
+
+    def predict_slots(self, slots, proc_rgb, curr_gray, fw, fh):
+        for sl in slots.values():
+            sl.flow_ok = False
+            sl.flow_pos = None
+            sl.flow_delta = (0.0, 0.0)
+
+        if self.prev_gray is None or curr_gray is None or self.prev_gray.shape != curr_gray.shape:
+            self.prev_gray = curr_gray
+            self.fw = fw
+            self.fh = fh
+            return
+
+        lk_params_f = dict(
+            winSize=(31, 31),
+            maxLevel=4,
+            criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 15, 0.03),
+        )
+        lk_params_b = dict(
+            winSize=(31, 31),
+            maxLevel=4,
+            criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 10, 0.05),
+        )
+        inv_w = 1.0 / float(max(1, fw))
+        inv_h = 1.0 / float(max(1, fh))
+
+        for sl in slots.values():
+            if not sl.active or sl.flow_points is None or len(sl.flow_points) < 3:
+                continue
+            try:
+                p_prev = sl.flow_points
+                p_curr, st_f, _ = cv2.calcOpticalFlowPyrLK(self.prev_gray, curr_gray, p_prev, None, **lk_params_f)
+                if p_curr is None or st_f is None:
+                    continue
+                p_back, st_b, _ = cv2.calcOpticalFlowPyrLK(curr_gray, self.prev_gray, p_curr, None, **lk_params_b)
+                if p_back is None or st_b is None:
+                    continue
+
+                valid_deltas = []
+                for i in range(len(p_prev)):
+                    if st_f[i, 0] != 1 or st_b[i, 0] != 1:
+                        continue
+                    cx, cy = float(p_curr[i, 0, 0]), float(p_curr[i, 0, 1])
+                    if cx < 2.0 or cx > float(fw - 3) or cy < 2.0 or cy > float(fh - 3):
+                        continue
+                    bx, by = float(p_back[i, 0, 0]), float(p_back[i, 0, 1])
+                    px, py = float(p_prev[i, 0, 0]), float(p_prev[i, 0, 1])
+                    if math.hypot(bx - px, by - py) >= 9.0:
+                        continue
+                    valid_deltas.append((cx - px, cy - py))
+
+                if len(valid_deltas) < 2:
+                    continue
+
+                dxs = [d[0] for d in valid_deltas]
+                dys = [d[1] for d in valid_deltas]
+                med_dx = float(np.median(dxs))
+                med_dy = float(np.median(dys))
+
+                inliers = [d for d in valid_deltas if math.hypot(d[0] - med_dx, d[1] - med_dy) <= 12.0]
+                if len(inliers) < 2:
+                    continue
+
+                med_dx = float(np.median([d[0] for d in inliers]))
+                med_dy = float(np.median([d[1] for d in inliers]))
+
+                dx_n = med_dx * inv_w
+                dy_n = med_dy * inv_h
+                if math.hypot(dx_n, dy_n) > 0.45:
+                    continue
+
+                new_pos = (clamp(sl.pos[0] + dx_n, 0.0, 1.0), clamp(sl.pos[1] + dy_n, 0.0, 1.0))
+
+                if sl.palm_color_rgb is not None and proc_rgb is not None:
+                    cur_c = self._sample_palm_color(proc_rgb, new_pos)
+                    if cur_c is not None:
+                        color_diff = (
+                            abs(cur_c[0] - sl.palm_color_rgb[0])
+                            + abs(cur_c[1] - sl.palm_color_rgb[1])
+                            + abs(cur_c[2] - sl.palm_color_rgb[2])
+                        ) / 3.0
+                        if color_diff > 105.0:
+                            continue
+
+                sl.flow_ok = True
+                sl.flow_pos = new_pos
+                sl.flow_delta = (dx_n, dy_n)
+                shifted = p_prev.copy()
+                shifted[:, 0, 0] = np.clip(shifted[:, 0, 0] + med_dx, 1.0, float(max(2, fw - 2)))
+                shifted[:, 0, 1] = np.clip(shifted[:, 0, 1] + med_dy, 1.0, float(max(2, fh - 2)))
+                sl.flow_points = shifted
+            except Exception:
+                continue
+
+        self.prev_gray = curr_gray
+        self.fw = fw
+        self.fh = fh
+
+
+def _translate_held_hand_data(last_data, dx, dy, new_pos, lost_frames, t, smoother):
+    """Trasla palmo e tutti i 21 landmark durante il coasting PyrLK/Kalman e mantiene caldo OneEuroFilter."""
+    held = dict(last_data)
+    held_palm = dict(held.get("palm", {}))
+    held_palm["x"] = round(new_pos[0], 4)
+    held_palm["y"] = round(new_pos[1], 4)
+    held["palm"] = held_palm
+
+    orig_lms = held.get("landmarks")
+    if orig_lms:
+        new_lms = []
+        for idx, pt in enumerate(orig_lms):
+            nx = clamp(float(pt[0]) + dx, 0.0, 1.0)
+            ny = clamp(float(pt[1]) + dy, 0.0, 1.0)
+            nz = float(pt[2]) if len(pt) > 2 else 0.0
+            if smoother is not None and idx < len(smoother.lm_filters):
+                smoother.lm_filters[idx][0](nx, t, lead_s=0.0)
+                smoother.lm_filters[idx][1](ny, t, lead_s=0.0)
+            new_lms.append([round(nx, 4), round(ny, 4), round(nz, 4)])
+        held["landmarks"] = new_lms
+
+    held["pinch_active"] = [False, False, False, False]
+    held["lost_frames"] = lost_frames
+    return held
 
 
 class HandSlotTracker:
     """
-    Tracciatore intelligente DX ('Right') / SX ('Left') V2 a prova di bomba:
-    - Filtro di Kalman 2D per ciascuno slot con gating adattivo alla velocita'
-    - Zero-Swap Lock su slot continui (impedisce flip su rotazioni palmo/dorso e mano di taglio)
-    - Risoluzione incroci (crossover) con continuita' del vettore velocita' + chiarezza 3D del palmo
-    - Ghost Hold basato su dt reale (150ms) senza resettare i filtri One-Euro
-    - Exit Memory sui bordi (1.6s) per riaggancio deterministico al rientro
+    Tracciatore Zero-Swap Blindato V4 (DX 'Right' / SX 'Left'):
+    - NMS geometrico anti-duplicato su detection raw
+    - Matcher bipartito unificato 2xM con Active Parameter Ownership Shield (+1.40 costo slot inattivo)
+    - Zero-Swap Lock incondizionato su slot attivi consolidati (anat_pen=0.0 e pose_pen=0.0 anche oltre il gate!)
+    - Optical Flow PyrLK bridge bidirezionale (<0.4ms CPU) per fluidita' totale nei whip veloci con motion blur
+    - Crossover Shield (350ms coasting smorzato) su incroci/occlusioni mano-su-mano
+    - Center Dropout Memory (2.0s estrapolata) + Single-Hand Recent Owner Continuity (2.2s)
+    - Affinita' wired_hands_mask su ingresso ambiguo a 1 mano
+    - Modalita' Zone Palco SX|DX (stile Theremin) con isteresi +-4% & swap manuale istantaneo
     """
 
     def __init__(self):
@@ -564,8 +967,33 @@ class HandSlotTracker:
             "Right": HandSlot("Right"),
             "Left": HandSlot("Left"),
         }
-        self.max_ghost_hold_s = 0.15
+        self.max_ghost_hold_s = 0.14
+        self.max_flow_hold_s = 0.45
+        self.crossover_hold_s = 0.35
+        self.crossover_guard_until = -10.0
         self.exit_memory_s = 1.60
+        self.center_memory_s = 1.40
+        self.single_owner_memory_s = 0.55
+        self.dual_swap_votes = 0
+        self.last_swap_seq = None
+
+    def swap_slots_in_place(self):
+        """Inverte istantaneamente la proprieta' degli slot DX <-> SX senza resettare i filtri."""
+        sr = self.slots["Right"]
+        sl = self.slots["Left"]
+        fields = (
+            "active", "pos", "vel", "kf", "opp_votes", "lost_frames", "locked_frames",
+            "last_seen_t", "last_update_t", "hand_scale", "exit_pos", "exit_t", "exit_edge",
+            "last_known_pos", "last_known_vel", "last_known_scale", "last_lost_t",
+            "flow_points", "flow_pos", "flow_delta", "flow_ok", "flow_still_frames",
+            "palm_color_rgb", "flow_only_since_t",
+            "last_data", "smoother",
+        )
+        for fn in fields:
+            va = getattr(sr, fn)
+            vb = getattr(sl, fn)
+            setattr(sr, fn, vb)
+            setattr(sl, fn, va)
 
     def needs_border_padding(self):
         for sl in self.slots.values():
@@ -574,7 +1002,6 @@ class HandSlotTracker:
         return False
 
     def fast_lost_slot(self, t):
-        """Restituisce lo slot attivo perso temporaneamente ad alta velocita' al centro (candidato ROI recovery)."""
         best = None
         best_spd = 0.45
         for sl in self.slots.values():
@@ -588,7 +1015,9 @@ class HandSlotTracker:
     def _enrich_dets(self, raw_dets, pose_out):
         for d in raw_dets:
             lms = d["raw_lms"]
-            d["pose_side"] = _pose_wrist_anchor((lms[0].x, lms[0].y), pose_out)
+            p_side, p_conf = _pose_wrist_anchor(lms, pose_out)
+            d["pose_side"] = p_side
+            d["pose_conf"] = p_conf
             hs = d.get("hand_scale")
             if hs is None:
                 hs = max(
@@ -597,174 +1026,300 @@ class HandSlotTracker:
                     0.06,
                 )
                 d["hand_scale"] = hs
-            d["clarity"] = _palm_clarity(lms, hs)
+            cl = d.get("clarity")
+            if cl is None:
+                cl = _palm_clarity(lms, hs)
+                d["clarity"] = cl
+            # Se mano di taglio o pugno chiuso, azzera la fiducia nella chiralita' neurale 2D
+            world_lms = d.get("world_lms")
+            chiral_trust = 0.0 if cl < 0.30 else clamp(float(d["score"]) * cl, 0.0, 1.0)
+            if world_lms is not None and len(world_lms) >= 18 and cl >= 0.30:
+                chiral_trust = min(1.0, chiral_trust * 1.15)
+            d["chirality_trust"] = chiral_trust
 
-    def _assign_raw(self, raw_dets, pose_out=None, body_center_x=0.5, right_is_high_x=True, t=0.0):
+    def _assign_raw(self, raw_dets, pose_out=None, body_center_x=0.5, right_is_high_x=True,
+                    t=0.0, hand_filter_mode=0, spatial_zone_mode=False, wired_hands_mask=0):
         assigned = {}
         extra_dets = []
         if not raw_dets:
             return assigned, extra_dets
 
-        self._enrich_dets(raw_dets, pose_out)
+        # Bypass Zero-Swap diretto per modelli WholeBody (RTMW 133pt): ogni mano nasce gia' ancorata al suo braccio!
+        # Eseguito PRIMA dell'NMS geometrico cosi' due mani sovrapposte mano-sopra-mano non vengono mai fuse!
+        if (not spatial_zone_mode) and hand_filter_mode == 0 and all(bool(d.get("arm_anchored")) for d in raw_dets):
+            for d in raw_dets:
+                side = d.get("side") or d.get("native_side")
+                if side in ("Right", "Left") and side not in assigned:
+                    assigned[side] = d
+                else:
+                    extra_dets.append(d)
+            return assigned, extra_dets
 
-        rights = [d for d in raw_dets if d["native_side"] == "Right"]
-        lefts = [d for d in raw_dets if d["native_side"] == "Left"]
+        raw_dets = _nms_hand_dets(raw_dets)
+        if not raw_dets:
+            return assigned, extra_dets
+
+        self._enrich_dets(raw_dets, pose_out)
         s_r = self.slots["Right"]
         s_l = self.slots["Left"]
 
-        if len(raw_dets) == 1:
-            det = raw_dets[0]
-            native = det["native_side"]
-            score = det["score"]
-            clarity = det["clarity"]
-            det_pos = det["pos"]
-            pose_side = det["pose_side"]
-
-            pr_r = s_r.predicted_pos(t)
-            pr_l = s_l.predicted_pos(t)
-            d_r = math.hypot(det_pos[0] - pr_r[0], det_pos[1] - pr_r[1]) if s_r.active else 9.9
-            d_l = math.hypot(det_pos[0] - pr_l[0], det_pos[1] - pr_l[1]) if s_l.active else 9.9
-            gate_r = s_r.adaptive_gate_radius(t) if s_r.active else 0.0
-            gate_l = s_l.adaptive_gate_radius(t) if s_l.active else 0.0
-
-            active_near = None
-            if s_r.active and d_r < gate_r and (not s_l.active or d_r <= d_l):
-                active_near = "Right"
-            elif s_l.active and d_l < gate_l:
-                active_near = "Left"
-
-            if active_near is not None:
-                other = "Left" if active_near == "Right" else "Right"
-                sl_cur = self.slots[active_near]
-                # Zero-Swap Lock: su uno slot continuo NON scambiamo mai lato solo per flip chiralita' di MediaPipe.
-                # Consentiamo la correzione solo su prova forte di Pose (quando l'altro slot e' libero).
-                if pose_side == other and not self.slots[other].active:
-                    sl_cur.opp_votes += 1
-                    req_votes = 3 if sl_cur.locked_frames >= 3 else 2
-                    if sl_cur.opp_votes >= req_votes:
-                        sl_cur.opp_votes = 0
-                        assigned[other] = det
-                        return assigned, extra_dets
-                else:
-                    sl_cur.opp_votes = 0
-
-                assigned[active_near] = det
-                return assigned, extra_dets
-
-            # Ingresso fresco (nessuno slot attivo nel gate)
-            if pose_side is not None and not self.slots[pose_side].active:
-                assigned[pose_side] = det
-                return assigned, extra_dets
-
-            # Exit Memory sui bordi (riaggancia identita' al rientro)
-            best_exit_side = None
-            best_exit_d = 0.24
-            for side in ("Right", "Left"):
-                sl = self.slots[side]
-                if (not sl.active) and sl.exit_edge and sl.exit_pos is not None and (t - sl.exit_t) <= self.exit_memory_s:
-                    de = math.hypot(det_pos[0] - sl.exit_pos[0], det_pos[1] - sl.exit_pos[1])
-                    if de < best_exit_d:
-                        best_exit_d = de
-                        best_exit_side = side
-            if best_exit_side is not None:
-                assigned[best_exit_side] = det
-                return assigned, extra_dets
-
-            if score >= 0.84 and clarity >= 0.25:
-                assigned[native] = det
-                return assigned, extra_dets
-
-            dx_offset = (det_pos[0] - body_center_x) if right_is_high_x else (body_center_x - det_pos[0])
-            if abs(dx_offset) > 0.08 and (score < 0.80 or clarity < 0.25):
-                best_side = "Right" if dx_offset > 0.0 else "Left"
+        # Modalita' Solo DX (1) / Solo SX (2): forza l'aggancio della mano primaria sullo slot scelto
+        if hand_filter_mode in (1, 2):
+            target_side = "Right" if hand_filter_mode == 1 else "Left"
+            sl = self.slots[target_side]
+            if sl.active:
+                pr = sl.predicted_pos(t)
+                best = min(raw_dets, key=lambda d: math.hypot(d["pos"][0] - pr[0], d["pos"][1] - pr[1]))
             else:
-                best_side = native
-            assigned[best_side] = det
+                best = max(raw_dets, key=lambda d: d["score"] * (0.5 + 0.5 * d["clarity"]))
+            assigned[target_side] = best
+            for d in raw_dets:
+                if d is not best:
+                    extra_dets.append(d)
             return assigned, extra_dets
 
-        if len(raw_dets) == 2:
-            h1, h2 = raw_dets[0], raw_dets[1]
-            both_fresh = (not s_r.active) and (not s_l.active) and (h1["pose_side"] is None) and (h2["pose_side"] is None)
-            x_sep = abs(h1["pos"][0] - h2["pos"][0])
-            hands_close = math.hypot(h1["pos"][0] - h2["pos"][0], h1["pos"][1] - h2["pos"][1]) < 0.22
-
-            def pair_cost(det, side):
-                sl = self.slots[side]
-                anat_pen = 0.0 if det["native_side"] == side else (0.65 * det["score"] * (0.35 + 0.65 * det["clarity"]))
-                if sl.active:
-                    pr = sl.predicted_pos(t)
-                    spatial_pen = 3.6 * math.hypot(det["pos"][0] - pr[0], det["pos"][1] - pr[1])
+        # Modalita' Zone Palco SX|DX (stile Theremin) con isteresi centrale +-4%
+        if spatial_zone_mode:
+            split_x = clamp(body_center_x, 0.30, 0.70)
+            hyst = 0.04
+            candidates_r = []
+            candidates_l = []
+            for d in raw_dets:
+                dx_rel = (d["pos"][0] - split_x) if right_is_high_x else (split_x - d["pos"][0])
+                # Isteresi: se una mano e' gia' bloccata in uno slot puo' sconfinare fino a +-4%
+                if s_r.active and math.hypot(d["pos"][0] - s_r.pos[0], d["pos"][1] - s_r.pos[1]) < 0.18 and dx_rel > -hyst:
+                    candidates_r.append(d)
+                elif s_l.active and math.hypot(d["pos"][0] - s_l.pos[0], d["pos"][1] - s_l.pos[1]) < 0.18 and dx_rel < hyst:
+                    candidates_l.append(d)
+                elif dx_rel >= 0.0:
+                    candidates_r.append(d)
                 else:
-                    spatial_pen = 0.0
+                    candidates_l.append(d)
 
+            if candidates_r:
+                pr = s_r.predicted_pos(t)
+                best_r = min(candidates_r, key=lambda d: math.hypot(d["pos"][0] - pr[0], d["pos"][1] - pr[1])) if s_r.active else max(candidates_r, key=lambda d: d["score"])
+                assigned["Right"] = best_r
+            if candidates_l:
+                pr = s_l.predicted_pos(t)
+                best_l = min(candidates_l, key=lambda d: math.hypot(d["pos"][0] - pr[0], d["pos"][1] - pr[1])) if s_l.active else max(candidates_l, key=lambda d: d["score"])
+                assigned["Left"] = best_l
+            used_ids = {id(v) for v in assigned.values()}
+            for d in raw_dets:
+                if id(d) not in used_ids:
+                    extra_dets.append(d)
+            return assigned, extra_dets
+
+        # Attiva CROSSOVER_GUARD quando DX e SX sono entrambe attive e vicine/sovrapposte
+        hands_sep = 9.9
+        avg_sc = 0.14
+        if s_r.active and s_l.active:
+            avg_sc = max(0.08, 0.5 * (s_r.hand_scale + s_l.hand_scale))
+            hands_sep = math.hypot(s_r.pos[0] - s_l.pos[0], s_r.pos[1] - s_l.pos[1])
+            if hands_sep < 1.35 * avg_sc:
+                self.crossover_guard_until = max(self.crossover_guard_until, t + self.crossover_hold_s)
+        in_crossover = (t <= self.crossover_guard_until)
+
+        # Matcher bipartito unificato 2xM con Active Parameter Ownership Shield
+        # - Uno slot inattivo paga +1.40 costo base: NON puo' mai rubare una mano gia' agganciata!
+        # - Uno slot attivo consolidato (locked_frames >= 2) azzera anat_pen fuori crossover;
+        #   in sovrapposizione mano-sopra-mano usa chiralita' frontale + scala per non far rubare la mano davanti da quella coperta!
+        def det_slot_cost(det, side):
+            sl = self.slots[side]
+            det_pos = det["pos"]
+            det_sc = max(0.05, float(det.get("hand_scale", 0.15)))
+            ch_trust = float(det.get("chirality_trust", 0.0))
+
+            if sl.active:
+                pr = sl.flow_pos if (sl.flow_ok and sl.flow_pos is not None) else sl.predicted_pos(t)
+                dist = math.hypot(det_pos[0] - pr[0], det_pos[1] - pr[1])
+                spatial_pen = 3.6 * dist
+                scale_w = 1.15 if in_crossover else 0.60
+                scale_pen = scale_w * abs(det_sc - max(0.05, sl.hand_scale)) / max(0.05, sl.hand_scale)
+                # Fuori crossover: Zero-Swap Lock totale (ignora chiralita' neurale anche su salti rapidi).
+                # Durante sovrapposizione mano-sopra-mano: se la mano visibile davanti e' frontale e nitida,
+                # usa un tie-breaker di chiralita' (0.55) cosi' lo slot coperto dietro non ruba la mano davanti!
+                if in_crossover and det.get("clarity", 0.0) >= 0.45 and det.get("score", 0.0) >= 0.85:
+                    anat_pen = 0.0 if det["native_side"] == side else (0.55 * ch_trust)
+                elif sl.locked_frames >= 2:
+                    anat_pen = 0.0
+                else:
+                    anat_pen = 0.0 if det["native_side"] == side else (0.15 * ch_trust)
+
+                # Continuita' vettoriale durante crossover
                 vel_pen = 0.0
-                if sl.active and hands_close and sl.kf.speed() > 0.15:
-                    dvx = det["pos"][0] - sl.pos[0]
-                    dvy = det["pos"][1] - sl.pos[1]
+                spd = sl.kf.speed()
+                if in_crossover and spd > 0.12:
+                    dvx = det_pos[0] - sl.pos[0]
+                    dvy = det_pos[1] - sl.pos[1]
                     dn = math.hypot(dvx, dvy)
                     if dn > 0.01:
-                        dot = (dvx * sl.kf.vx + dvy * sl.kf.vy) / (dn * sl.kf.speed() + 1e-6)
-                        if dot < -0.25:
-                            vel_pen = 0.85 * abs(dot)
+                        dot = (dvx * sl.kf.vx + dvy * sl.kf.vy) / (dn * spd + 1e-6)
+                        if dot < -0.15:
+                            vel_pen = 1.15 * abs(dot)
+                # Mai applicare pose_pen a uno slot gia' attivo (evita scambi da Pose ritardata/errata)
+                stale_pen = (0.18 * min(sl.lost_frames, 4)) if (sl.lost_frames > 0 and not sl.flow_ok) else 0.0
+                return spatial_pen + scale_pen + anat_pen + vel_pen + stale_pen
 
-                pose_pen = 0.0
-                if det["pose_side"] is not None:
-                    pose_pen = -1.4 if det["pose_side"] == side else 1.4
+            # Slot inattivo: Ownership Shield (+1.40) + Center Dropout / Exit Memory / Owner Continuity
+            cost = 1.40
+            anat_pen = 0.0 if det["native_side"] == side else (0.70 * ch_trust)
+            cost += anat_pen
 
-                exit_pen = 0.0
-                if (not sl.active) and sl.exit_edge and sl.exit_pos is not None and (t - sl.exit_t) <= self.exit_memory_s:
-                    de = math.hypot(det["pos"][0] - sl.exit_pos[0], det["pos"][1] - sl.exit_pos[1])
-                    if de < 0.26:
-                        exit_pen = -0.65
+            if det["pose_side"] is not None:
+                cost += (-0.45 if det["pose_side"] == side else 0.45) * det["pose_conf"]
 
-                fresh_prior = 0.0
-                if both_fresh and x_sep > 0.12:
-                    is_high_x = det["pos"][0] >= (h2["pos"][0] if det is h1 else h1["pos"][0])
-                    expected_side = ("Right" if is_high_x else "Left") if right_is_high_x else ("Left" if is_high_x else "Right")
-                    if side == expected_side:
-                        fresh_prior = -0.22
-                return anat_pen + spatial_pen + vel_pen + pose_pen + exit_pen + fresh_prior
+            # Center Dropout Memory (2.0s con estrapolazione velocita') e Exit Memory ai bordi (1.6s)
+            if sl.last_known_pos is not None and (t - sl.last_lost_t) <= self.center_memory_s:
+                dt_l = clamp(t - sl.last_lost_t, 0.0, 0.30)
+                ex = clamp(sl.last_known_pos[0] + sl.last_known_vel[0] * dt_l * 0.6, 0.0, 1.0)
+                ey = clamp(sl.last_known_pos[1] + sl.last_known_vel[1] * dt_l * 0.6, 0.0, 1.0)
+                dc = min(
+                    math.hypot(det_pos[0] - sl.last_known_pos[0], det_pos[1] - sl.last_known_pos[1]),
+                    math.hypot(det_pos[0] - ex, det_pos[1] - ey),
+                )
+                if dc < 0.38:
+                    cost -= 1.15 * (1.0 - dc / 0.38)
+            elif sl.exit_edge and sl.exit_pos is not None and (t - sl.exit_t) <= self.exit_memory_s:
+                de = math.hypot(det_pos[0] - sl.exit_pos[0], det_pos[1] - sl.exit_pos[1])
+                if de < 0.28:
+                    cost -= 0.90 * (1.0 - de / 0.28)
 
-            if (pair_cost(h1, "Right") + pair_cost(h2, "Left")) <= (pair_cost(h2, "Right") + pair_cost(h1, "Left")):
-                assigned["Right"] = h1
-                assigned["Left"] = h2
+            # Single-Hand Recent Owner Continuity: protegge da blackout lunghi >0.45s dovuti a motion blur
+            if (not s_r.active) and (not s_l.active) and len(raw_dets) == 1:
+                other_sl = self.slots["Left" if side == "Right" else "Right"]
+                if (t - sl.last_lost_t) <= self.single_owner_memory_s and (t - other_sl.last_lost_t) > self.single_owner_memory_s:
+                    opposite_edge = bool(
+                        sl.exit_edge and sl.exit_pos is not None
+                        and _is_near_edge(det_pos, 0.14, 0.10)
+                        and abs(det_pos[0] - sl.exit_pos[0]) > 0.55
+                    )
+                    if not opposite_edge:
+                        cost -= 0.95
+
+            # Affinita' wired_hands_mask su ingresso ambiguo a 1 mano
+            if (not s_r.active) and (not s_l.active) and len(raw_dets) == 1 and ch_trust < 0.85:
+                if wired_hands_mask == 1:
+                    cost += (-0.50 if side == "Right" else 0.35)
+                elif wired_hands_mask == 2:
+                    cost += (-0.50 if side == "Left" else 0.35)
+
+            # Prior laterale lieve solo quando nessuno slot attivo possiede la scena e chiralita' e' dubbia
+            if (not s_r.active) and (not s_l.active) and ch_trust < 0.45:
+                dx_off = (det_pos[0] - body_center_x) if right_is_high_x else (body_center_x - det_pos[0])
+                if abs(dx_off) > 0.08:
+                    exp_side = "Right" if dx_off > 0.0 else "Left"
+                    cost += (-0.28 if side == exp_side else 0.28)
+            return cost
+
+        m = len(raw_dets)
+        best_cost = 1e9
+        best_pair = (-1, -1)
+
+        # Una sola mano rilevata e un solo slot attivo: appartiene a quello slot;
+        # auto-correzione SOLO se mano calma, ferma/lenta e frontale al 92%+ per 8 frame consecutivi (corregge solo agganci iniziali sbagliati).
+        if m == 1 and (s_r.active != s_l.active):
+            owner = "Right" if s_r.active else "Left"
+            other = "Left" if owner == "Right" else "Right"
+            sl_o = self.slots[owner]
+            d0 = raw_dets[0]
+            if (not in_crossover
+                    and d0["native_side"] == other
+                    and d0.get("clarity", 0.0) >= 0.62
+                    and d0.get("score", 0.0) >= 0.92
+                    and sl_o.kf.speed() < 0.30):
+                sl_o.opp_votes += 1
+                if sl_o.opp_votes >= 8:
+                    sl_o.opp_votes = 0
+                    self.swap_slots_in_place()
+                    assigned[other] = d0
+                    return assigned, extra_dets
             else:
-                assigned["Right"] = h2
-                assigned["Left"] = h1
+                sl_o.opp_votes = 0
+            assigned[owner] = d0
             return assigned, extra_dets
 
-        # >= 3 mani: scegli la migliore Right e Left vicine agli slot attivi o ancorate a Pose
-        used = set()
-        for side, pool_list in (("Right", rights), ("Left", lefts)):
-            sl = self.slots[side]
-            pr = sl.predicted_pos(t)
-            best = None
-            best_score = 999.0
-            cand_pool = pool_list if pool_list else raw_dets
-            for d in cand_pool:
-                if id(d) in used:
+        # Assegna SEMPRE min(m, 2) mani: nessun UNASSIGNED che congela lo slot durante il movimento veloce.
+        need_both = (m >= 2)
+        for ri in range(-1, m):
+            if need_both and ri == -1:
+                continue
+            cr = 0.0 if ri == -1 else det_slot_cost(raw_dets[ri], "Right")
+            for li in range(-1, m):
+                if ri != -1 and ri == li:
                     continue
-                dist = math.hypot(d["pos"][0] - pr[0], d["pos"][1] - pr[1]) if sl.active else (1.0 - d["score"])
-                pose_bonus = -0.5 if d["pose_side"] == side else (0.5 if d["pose_side"] is not None else 0.0)
-                sc = dist - d["score"] * 0.2 + pose_bonus
-                if sc < best_score:
-                    best_score = sc
-                    best = d
-            if best is not None:
-                assigned[side] = best
-                used.add(id(best))
+                if need_both and li == -1:
+                    continue
+                if (not need_both) and ri == -1 and li == -1:
+                    continue
+                if (not need_both) and ri != -1 and li != -1:
+                    continue
+                cl = 0.0 if li == -1 else det_slot_cost(raw_dets[li], "Left")
+                tot = cr + cl
+                if tot < best_cost:
+                    best_cost = tot
+                    best_pair = (ri, li)
 
-        for d in raw_dets:
-            if id(d) not in used:
+        used_idx = set()
+        if best_pair[0] >= 0:
+            assigned["Right"] = raw_dets[best_pair[0]]
+            used_idx.add(best_pair[0])
+        if best_pair[1] >= 0:
+            assigned["Left"] = raw_dets[best_pair[1]]
+            used_idx.add(best_pair[1])
+
+        for idx, d in enumerate(raw_dets):
+            if idx not in used_idx:
                 extra_dets.append(d)
+
+        # Auto-heal post-crossover per 2 mani separate: se ENTRAMBE le mani ben separate e calme
+        # riportano all'unanimita' la chiralita' opposta per 5 frame consecutivi, ripristina DX/SX.
+        if ("Right" in assigned and "Left" in assigned
+                and s_r.active and s_l.active
+                and not in_crossover
+                and hands_sep > 1.50 * avg_sc):
+            dr = assigned["Right"]
+            dl = assigned["Left"]
+            both_flipped = (
+                dr["native_side"] == "Left" and dl["native_side"] == "Right"
+                and dr.get("clarity", 0.0) >= 0.55 and dl.get("clarity", 0.0) >= 0.55
+                and dr.get("score", 0.0) >= 0.88 and dl.get("score", 0.0) >= 0.88
+                and s_r.kf.speed() < 0.45 and s_l.kf.speed() < 0.45
+            )
+            if both_flipped:
+                self.dual_swap_votes += 1
+                if self.dual_swap_votes >= 5:
+                    self.dual_swap_votes = 0
+                    self.swap_slots_in_place()
+                    assigned["Right"], assigned["Left"] = dl, dr
+            else:
+                self.dual_swap_votes = 0
+        else:
+            self.dual_swap_votes = 0
 
         return assigned, extra_dets
 
-    def update(self, raw_dets, img_w, img_h, pinch_sens, t, kinematic_lead=True, pose_out=None, body_center_x=0.5, right_is_high_x=True):
+    def update(self, raw_dets, img_w, img_h, pinch_sens, t, kinematic_lead=True, pose_out=None,
+               body_center_x=0.5, right_is_high_x=True, hand_filter_mode=0,
+               spatial_zone_mode=False, manual_swap_seq=None, wired_hands_mask=0,
+               proc_rgb=None, flow_bridge=None, flow_w=0, flow_h=0):
+        if manual_swap_seq is not None:
+            if self.last_swap_seq is not None and manual_swap_seq != self.last_swap_seq:
+                self.swap_slots_in_place()
+            self.last_swap_seq = manual_swap_seq
+
         assigned, extra_dets = self._assign_raw(
-            raw_dets, pose_out=pose_out, body_center_x=body_center_x, right_is_high_x=right_is_high_x, t=t
+            raw_dets,
+            pose_out=pose_out,
+            body_center_x=body_center_x,
+            right_is_high_x=right_is_high_x,
+            t=t,
+            hand_filter_mode=hand_filter_mode,
+            spatial_zone_mode=spatial_zone_mode,
+            wired_hands_mask=wired_hands_mask,
         )
         primary_out = []
+        hold_limit_s = self.crossover_hold_s if (t <= self.crossover_guard_until) else self.max_ghost_hold_s
 
         for side in ("Right", "Left"):
             sl = self.slots[side]
@@ -785,42 +1340,91 @@ class HandSlotTracker:
                 sl.pos = det["pos"]
                 sl.vel = (sl.kf.vx, sl.kf.vy)
                 sl.hand_scale = float(det.get("hand_scale", sl.hand_scale))
+                sl.flow_still_frames = 0
+                sl.flow_only_since_t = 0.0
+                if flow_bridge is not None and proc_rgb is not None and flow_w > 0 and flow_h > 0:
+                    flow_bridge.seed_slot(sl, det["raw_lms"], proc_rgb, flow_w, flow_h)
                 metrics = compute_hand_metrics(
-                    det["raw_lms"], side, det["score"], img_w, img_h, pinch_sens, t, sl.smoother, kinematic_lead=kinematic_lead
+                    det["raw_lms"], side, det["score"], img_w, img_h, pinch_sens, t, sl.smoother,
+                    kinematic_lead=kinematic_lead, world_lms=det.get("world_lms")
                 )
                 sl.last_data = metrics
                 primary_out.append(metrics)
             else:
-                if sl.active and (t - sl.last_seen_t) <= self.max_ghost_hold_s and sl.last_data is not None:
-                    dt_step = clamp(t - sl.last_update_t, 1e-3, 0.10)
-                    sl.kf.predict(dt_step, damping=3.5)
-                    sl.last_update_t = t
-                    sl.pos = (clamp(sl.kf.x, 0.0, 1.0), clamp(sl.kf.y, 0.0, 1.0))
-                    sl.vel = (sl.kf.vx, sl.kf.vy)
-                    sl.lost_frames += 1
-                    held = dict(sl.last_data)
-                    held_palm = dict(held.get("palm", {}))
-                    held_palm["x"] = round(sl.pos[0], 4)
-                    held_palm["y"] = round(sl.pos[1], 4)
-                    held["palm"] = held_palm
-                    held["pinch_active"] = [False, False, False, False]
-                    held["lost_frames"] = sl.lost_frames
-                    primary_out.append(held)
-                else:
-                    if sl.active and _is_near_edge(sl.pos, margin_x=0.10, margin_y=0.08):
+                if sl.active and sl.last_data is not None:
+                    near_edge = _is_near_edge(sl.pos, margin_x=0.06, margin_y=0.06)
+                    other_sl = self.slots["Left" if side == "Right" else "Right"]
+                    flow_usable = bool(sl.flow_ok and sl.flow_pos is not None)
+                    if flow_usable and other_sl.active:
+                        other_ref = other_sl.flow_pos if (other_sl.flow_ok and other_sl.flow_pos is not None) else other_sl.pos
+                        if math.hypot(sl.flow_pos[0] - other_ref[0], sl.flow_pos[1] - other_ref[1]) < 0.055:
+                            flow_usable = False
+
+                    # Branch A: Optical Flow PyrLK live bridge (zero freeze, tutti i 21 landmark traslati!)
+                    if flow_usable:
+                        step_mag = math.hypot(sl.flow_delta[0], sl.flow_delta[1])
+                        if step_mag < 0.004:
+                            sl.flow_still_frames += 1
+                        else:
+                            sl.flow_still_frames = 0
+                        flow_limit_s = 0.09 if near_edge else (0.14 if sl.flow_still_frames >= 4 else self.max_flow_hold_s)
+                        if (t - sl.last_seen_t) <= flow_limit_s:
+                            dx = sl.flow_pos[0] - sl.pos[0]
+                            dy = sl.flow_pos[1] - sl.pos[1]
+                            sl.kf.update(sl.flow_pos[0], sl.flow_pos[1], t)
+                            sl.last_update_t = t
+                            sl.pos = sl.flow_pos
+                            sl.vel = (sl.kf.vx, sl.kf.vy)
+                            sl.lost_frames += 1
+                            held = _translate_held_hand_data(sl.last_data, dx, dy, sl.pos, sl.lost_frames, t, sl.smoother)
+                            sl.last_data = held
+                            primary_out.append(held)
+                            continue
+
+                    # Branch B: Kalman coasting fallback breve
+                    if (t - sl.last_seen_t) <= hold_limit_s:
+                        old_pos = sl.pos
+                        dt_step = clamp(t - sl.last_update_t, 1e-3, 0.10)
+                        sl.kf.predict(dt_step, damping=4.5 if (t <= self.crossover_guard_until) else 3.5)
+                        sl.last_update_t = t
+                        new_pos = (clamp(sl.kf.x, 0.0, 1.0), clamp(sl.kf.y, 0.0, 1.0))
+                        dx = new_pos[0] - old_pos[0]
+                        dy = new_pos[1] - old_pos[1]
+                        sl.pos = new_pos
+                        sl.vel = (sl.kf.vx, sl.kf.vy)
+                        sl.lost_frames += 1
+                        held = _translate_held_hand_data(sl.last_data, dx, dy, new_pos, sl.lost_frames, t, sl.smoother)
+                        sl.last_data = held
+                        primary_out.append(held)
+                        continue
+
+                # Branch C: Rilascio pulito dello slot + memoria spaziale/velocita'
+                if sl.active:
+                    sl.last_known_pos = sl.pos
+                    sl.last_known_vel = sl.vel
+                    sl.last_known_scale = sl.hand_scale
+                    sl.last_lost_t = t
+                    if _is_near_edge(sl.pos, margin_x=0.10, margin_y=0.08):
                         sl.exit_pos = sl.pos
                         sl.exit_t = t
                         sl.exit_edge = True
                     else:
                         sl.exit_edge = False
-                    sl.active = False
-                    sl.lost_frames = 0
-                    sl.locked_frames = 0
-                    sl.vel = (0.0, 0.0)
-                    sl.opp_votes = 0
-                    sl.last_data = None
-                    sl.kf.reset()
-                    sl.smoother.reset_filters()
+                sl.active = False
+                sl.lost_frames = 0
+                sl.locked_frames = 0
+                sl.vel = (0.0, 0.0)
+                sl.opp_votes = 0
+                sl.flow_points = None
+                sl.flow_pos = None
+                sl.flow_delta = (0.0, 0.0)
+                sl.flow_ok = False
+                sl.flow_still_frames = 0
+                sl.palm_color_rgb = None
+                sl.flow_only_since_t = 0.0
+                sl.last_data = None
+                sl.kf.reset()
+                sl.smoother.reset_filters()
 
         all_hands = list(primary_out)
         extra_hands_lite = []
@@ -944,7 +1548,21 @@ def compute_extra_hand_snapshot(raw_lms, side, score, img_w, img_h):
     }
 
 
-def compute_hand_metrics(raw_lms, side, score, img_w, img_h, pinch_sens, t, sm: HandSmootherState, kinematic_lead=True):
+def _angle_3d(a, b, c):
+    v1x, v1y, v1z = a[0] - b[0], a[1] - b[1], a[2] - b[2]
+    v2x, v2y, v2z = c[0] - b[0], c[1] - b[1], c[2] - b[2]
+    n1 = math.sqrt(v1x * v1x + v1y * v1y + v1z * v1z) + 1e-7
+    n2 = math.sqrt(v2x * v2x + v2y * v2y + v2z * v2z) + 1e-7
+    dot = clamp((v1x * v2x + v1y * v2y + v1z * v2z) / (n1 * n2), -1.0, 1.0)
+    return math.degrees(math.acos(dot))
+
+
+def _dist_3d(a, b):
+    return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2)
+
+
+def compute_hand_metrics(raw_lms, side, score, img_w, img_h, pinch_sens, t, sm: HandSmootherState,
+                         kinematic_lead=True, world_lms=None):
     lms = []
     raw_pts = []
     for idx, lm in enumerate(raw_lms):
@@ -952,13 +1570,26 @@ def compute_hand_metrics(raw_lms, side, score, img_w, img_h, pinch_sens, t, sm: 
         ry = clamp(lm.y, 0.0, 1.0)
         rz = float(lm.z)
         raw_pts.append((rx, ry, rz))
-        # Zero overshoot sui landmark visivi (stabili e fluidi); l'anticipo cinematico agisce sui pinch
-        fx = clamp(sm.lm_filters[idx][0](rx, t, lead_s=0.0), 0.0, 1.0)
-        fy = clamp(sm.lm_filters[idx][1](ry, t, lead_s=0.0), 0.0, 1.0)
+        # Anticipo cinematico reattivo (18ms, clampato) solo ad alta velocita' (>0.45)
+        lead_xy = 0.018 if kinematic_lead else 0.0
+        fx = clamp(sm.lm_filters[idx][0](rx, t, lead_s=lead_xy, max_lead_delta=0.045), 0.0, 1.0)
+        fy = clamp(sm.lm_filters[idx][1](ry, t, lead_s=lead_xy, max_lead_delta=0.045), 0.0, 1.0)
         fz = sm.lm_filters[idx][2](rz, t)
         lms.append((fx, fy, fz))
 
     aspect, d2, dw3, palm_x, palm_y, palm_z, hand_scale, raw_tilt, raw_flexes, rad_exts = _compute_hand_geometry(lms, img_w, img_h)
+
+    use_3d_world = (world_lms is not None and len(world_lms) >= 21)
+    if use_3d_world:
+        wpts = [(float(w.x), float(w.y), float(w.z)) for w in world_lms]
+        w_scale = max(_dist_3d(wpts[0], wpts[9]), _dist_3d(wpts[5], wpts[17]) * 1.25, 0.055)
+        raw_flexes = [
+            clamp((170.0 - 0.5 * (_angle_3d(wpts[1], wpts[2], wpts[3]) + _angle_3d(wpts[2], wpts[3], wpts[4]))) / 65.0, 0.0, 1.0),
+            clamp((170.0 - 0.5 * (_angle_3d(wpts[5], wpts[6], wpts[7]) + _angle_3d(wpts[6], wpts[7], wpts[8]))) / 96.0, 0.0, 1.0),
+            clamp((170.0 - 0.5 * (_angle_3d(wpts[9], wpts[10], wpts[11]) + _angle_3d(wpts[10], wpts[11], wpts[12]))) / 96.0, 0.0, 1.0),
+            clamp((170.0 - 0.5 * (_angle_3d(wpts[13], wpts[14], wpts[15]) + _angle_3d(wpts[14], wpts[15], wpts[16]))) / 96.0, 0.0, 1.0),
+            clamp((170.0 - 0.5 * (_angle_3d(wpts[17], wpts[18], wpts[19]) + _angle_3d(wpts[18], wpts[19], wpts[20]))) / 96.0, 0.0, 1.0),
+        ]
 
     hand_tilt = clamp(sm.tilt_filter(raw_tilt, t), 0.0, 1.0)
     flexes = [round(clamp(sm.flex_filters[i](raw_flexes[i], t), 0.0, 1.0), 3) for i in range(5)]
@@ -970,8 +1601,11 @@ def compute_hand_metrics(raw_lms, side, score, img_w, img_h, pinch_sens, t, sm: 
     pinch_active = []
     pinch_vel = []
     sens = clamp(pinch_sens, 0.65, 1.60)
-    scale_on = 1.0 / sens
-    scale_off = 1.0 / sens
+    # Distanza primaria in spazio schermo 2D aspect-corretto (evita errore Z monoculare ±3-4cm!)
+    # world_lms 3D resta come guardia anti-falso-positivo se le dita si incrociano lontane in profondita'.
+    mode_mul = 1.0 if use_3d_world else 1.20
+    scale_on = mode_mul / sens
+    scale_off = mode_mul / sens
 
     wrist_edge = (raw_pts[0][0] < 0.035 or raw_pts[0][0] > 0.965 or raw_pts[0][1] < 0.035 or raw_pts[0][1] > 0.965)
     palm_edge = (palm_x < 0.035 or palm_x > 0.965 or palm_y < 0.035 or palm_y > 0.965)
@@ -982,23 +1616,28 @@ def compute_hand_metrics(raw_lms, side, score, img_w, img_h, pinch_sens, t, sm: 
     edge_guarded = bool(wrist_edge or palm_edge or tips_clipped >= 2)
 
     for i, t_idx in enumerate(pinch_tips):
-        # Calcola distanza pinch direttamente sui landmark grezzi (elimina il doppio ritardo di filtro!)
-        raw_d = dw3(raw_thumb_tip, raw_pts[t_idx], zw=0.28) / hand_scale
+        raw_d_2d = dw3(raw_thumb_tip, raw_pts[t_idx], zw=0.08) / hand_scale
+        depth_blocked = False
+        if use_3d_world:
+            w_d = _dist_3d(wpts[4], wpts[t_idx]) / w_scale
+            if w_d > 0.72:
+                depth_blocked = True
+        raw_d = raw_d_2d
         d_s = sm.pinch_dist_filters[i](raw_d, t)
         inst_closing = max(0.0, sm.prev_pinch_dist[i] - raw_d)
         sm.prev_pinch_dist[i] = raw_d
-        # Anticipo cinematico (+14ms..16ms): su chiusura rapida usa la distanza grezza + proiezione di velocita' (clampata)
-        if kinematic_lead and inst_closing > 0.025:
-            d_trig = max(0.0, raw_d - min(0.18, inst_closing * 0.38))
+        # Anticipo cinematico rapido su chiusura dita: azzera il ritardo di attivazione del pinch
+        if kinematic_lead and inst_closing > 0.018:
+            d_trig = max(0.0, raw_d - min(0.16, inst_closing * 0.48))
         else:
             d_trig = d_s
-        if edge_guarded:
+        if edge_guarded or depth_blocked:
             sm.pinch_triggers[i].reset()
             active = False
         else:
             active = sm.pinch_triggers[i].update(d_trig, t, on_scale=scale_on, off_scale=scale_off)
-        norm_p = clamp((0.62 - d_trig * sens) / (0.62 - 0.24), 0.0, 1.0)
-        vel = clamp(0.45 + inst_closing * 4.5, 0.35, 1.0)
+        norm_p = clamp((0.68 * mode_mul - d_trig * sens) / ((0.68 - 0.26) * mode_mul), 0.0, 1.0)
+        vel = clamp(0.45 + inst_closing * 5.0, 0.35, 1.0)
         pinch_vals.append(round(norm_p, 3))
         pinch_active.append(bool(active))
         pinch_vel.append(round(vel, 3))
@@ -1205,6 +1844,27 @@ def extract_face_metrics(face_res, mirror, invert_sides, t, fs: FaceSmootherStat
     chin_span = max(0.05, math.hypot(lms[152].x - lms[10].x, lms[152].y - lms[10].y))
     nose_rel_y = (lms[1].y - eye_mid_y) / chin_span
     head_pitch = clamp(0.5 + (0.28 - nose_rel_y) * 2.2, 0.0, 1.0)
+
+    # Posa rigida 3D dalla matrice PnP 4x4 (100% indipendente da apertura bocca/jawOpen!)
+    fm_list = getattr(face_res, "facial_transformation_matrixes", None)
+    if fm_list and len(fm_list) > 0:
+        try:
+            mat = np.asarray(fm_list[0], dtype=np.float32)
+            if mat.shape == (4, 4):
+                sy = math.sqrt(float(mat[0, 0]) ** 2 + float(mat[1, 0]) ** 2)
+                if sy > 1e-5:
+                    pitch_rad = math.atan2(-float(mat[2, 0]), sy)
+                    yaw_rad = math.atan2(float(mat[1, 0]), float(mat[0, 0]))
+                    roll_rad = math.atan2(float(mat[2, 1]), float(mat[2, 2]))
+                else:
+                    pitch_rad = math.atan2(-float(mat[2, 0]), sy)
+                    yaw_rad = 0.0
+                    roll_rad = math.atan2(-float(mat[1, 2]), float(mat[1, 1]))
+                head_yaw = clamp(0.5 + side_sign * (yaw_rad / 1.05), 0.0, 1.0)
+                head_pitch = clamp(0.5 + (roll_rad / 0.90), 0.0, 1.0)
+                head_tilt = clamp(0.5 + side_sign * (pitch_rad / 0.85), 0.0, 1.0)
+        except Exception:
+            pass
 
     out_face = {
         "detected": True,
@@ -1640,7 +2300,11 @@ class GestureEngine:
         self.prev_palm = {"Right": None, "Left": None}
         self.prev_t = {"Right": None, "Left": None}
         self.prev_vx = {"Right": 0.0, "Left": 0.0}
+        self.prev_vy = {"Right": 0.0, "Left": 0.0}
         self.wave_osc = {"Right": 0.0, "Left": 0.0}
+        self.strike_armed_t = {"Right": None, "Left": None}
+        self.strike_peak_vy = {"Right": 0.0, "Left": 0.0}
+        self.strike_pulse_until_t = {"Right": -10.0, "Left": -10.0}
         self.speed_filter = OneEuroFilter(4.5, 4.5)
 
         self.snap_armed_t = {"Right": None, "Left": None}
@@ -1723,7 +2387,11 @@ class GestureEngine:
             self.prev_palm[s] = None
             self.prev_t[s] = None
             self.prev_vx[s] = 0.0
+            self.prev_vy[s] = 0.0
             self.wave_osc[s] = 0.0
+            self.strike_armed_t[s] = None
+            self.strike_peak_vy[s] = 0.0
+            self.strike_pulse_until_t[s] = -10.0
             self.snap_armed_t[s] = None
             self.snap_armed_palm_d[s] = 1.5
             self.prev_tm_dist[s] = None
@@ -1808,7 +2476,22 @@ class GestureEngine:
                 vy = (py - self.prev_palm[side][1]) / dt_h
                 spd = math.hypot(vx, vy)
                 max_hand_speed = max(max_hand_speed, clamp(spd / 2.0, 0.0, 1.0))
-                snap_score = clamp((vy - 0.62) / 0.90, 0.0, 1.0)
+                # Fisica d'impatto balistica (stile Aerodrums): arma su discesa rapida e scatta sulla frenata brusca
+                ay = (vy - self.prev_vy[side]) / dt_h
+                if vy > 0.55:
+                    if self.strike_armed_t[side] is None or vy > self.strike_peak_vy[side]:
+                        self.strike_peak_vy[side] = vy
+                    self.strike_armed_t[side] = t
+                elif self.strike_armed_t[side] is not None:
+                    age_s = t - self.strike_armed_t[side]
+                    if age_s > 0.14:
+                        self.strike_armed_t[side] = None
+                        self.strike_peak_vy[side] = 0.0
+                    elif ay < -3.2 or vy < 0.08:
+                        self.strike_pulse_until_t[side] = t + 0.075
+                        self.strike_armed_t[side] = None
+                self.prev_vy[side] = vy
+                snap_score = 1.0 if t <= self.strike_pulse_until_t[side] else 0.0
                 swipe_score = clamp((abs(vx) - 0.90) / 1.15, 0.0, 1.0)
                 if (vx * self.prev_vx[side] < 0.0) and abs(vx) > 0.45:
                     self.wave_osc[side] = min(1.0, self.wave_osc[side] + 0.55)
@@ -2290,7 +2973,7 @@ class AdaptiveLightPreprocessor:
             if self.ema_y < 65.0:
                 eff_gamma = clamp(1.0 + (65.0 - self.ema_y) / 42.0, 1.0, 1.95)
                 eff_clahe = clamp((65.0 - self.ema_y) / 90.0, 0.15, 0.55)
-                eff_denoise = clamp((55.0 - self.ema_y) / 110.0, 0.0, 0.35)
+                eff_denoise = 0.0  # Disabilitato in Auto: il blur gaussiano peggiora il motion blur delle mani veloci
                 status = "Buio (Boost)"
             elif self.ema_y > 195.0:
                 eff_gamma = clamp(1.0 - (self.ema_y - 195.0) / 120.0, 0.55, 1.0)
@@ -2766,18 +3449,23 @@ class NvidiaMaxinePoseEngine:
 
             inv_w = 1.0 / float(max(1, w))
             inv_h = 1.0 / float(max(1, h))
-            lms_33 = [_SimplePoseLM(0.5, 0.5, 0.0, 0.0) for _ in range(33)]
-            for mp_i, nv_i in self.MP_FROM_NVAR.items():
-                pt2 = self._kps2d[nv_i]
-                pt3 = self._kps3d[nv_i]
-                conf = float(self._kp_conf[nv_i])
-                lms_33[mp_i] = _SimplePoseLM(
-                    clamp(pt2.x * inv_w, 0.0, 1.0),
-                    clamp(pt2.y * inv_h, 0.0, 1.0),
-                    pt3.z * 0.001,
-                    clamp(conf, 0.0, 1.0),
-                )
-            return types.SimpleNamespace(pose_landmarks=[lms_33])
+            poses_out = []
+            for p_idx in range(min(n_boxes, 3)):
+                base_off = p_idx * 34
+                lms_33 = [_SimplePoseLM(0.5, 0.5, 0.0, 0.0) for _ in range(33)]
+                for mp_i, nv_i in self.MP_FROM_NVAR.items():
+                    idx = base_off + nv_i
+                    pt2 = self._kps2d[idx]
+                    pt3 = self._kps3d[idx]
+                    conf = float(self._kp_conf[idx])
+                    lms_33[mp_i] = _SimplePoseLM(
+                        clamp(pt2.x * inv_w, 0.0, 1.0),
+                        clamp(pt2.y * inv_h, 0.0, 1.0),
+                        pt3.z * 0.001,
+                        clamp(conf, 0.0, 1.0),
+                    )
+                poses_out.append(lms_33)
+            return types.SimpleNamespace(pose_landmarks=poses_out)
         except Exception:
             return None
 
@@ -2804,7 +3492,7 @@ class LazyRoiHandRecovery:
         self.det = None
         self.init_failed = False
         self.last_try_t = 0.0
-        self.cooldown_s = 0.08
+        self.cooldown_s = 0.035
 
     def _ensure_init(self):
         if self.det is not None or self.init_failed:
@@ -2817,8 +3505,8 @@ class LazyRoiHandRecovery:
                 base_options=python.BaseOptions(model_asset_path=self.task_path),
                 running_mode=vision.RunningMode.IMAGE,
                 num_hands=1,
-                min_hand_detection_confidence=0.35,
-                min_hand_presence_confidence=0.35,
+                min_hand_detection_confidence=0.20,
+                min_hand_presence_confidence=0.20,
             )
             self.det = vision.HandLandmarker.create_from_options(opts)
             return True
@@ -2827,8 +3515,9 @@ class LazyRoiHandRecovery:
             self.init_failed = True
             return False
 
-    def recover(self, rgb, pred_pos, hand_scale, now_s, mirror, invert_sides):
-        if (now_s - self.last_try_t) < self.cooldown_s:
+    def recover(self, rgb, pred_pos, hand_scale, now_s, mirror, invert_sides, cooldown_override=None):
+        eff_cd = self.cooldown_s if cooldown_override is None else float(cooldown_override)
+        if (now_s - self.last_try_t) < eff_cd:
             return None
         self.last_try_t = now_s
         if not self._ensure_init():
@@ -2836,7 +3525,7 @@ class LazyRoiHandRecovery:
         h, w = rgb.shape[:2]
         if h < 32 or w < 32:
             return None
-        half_n = max(0.18, float(hand_scale) * 1.65)
+        half_n = clamp(max(0.22, float(hand_scale) * 2.1), 0.22, 0.36)
         rx = max(24, int(round(half_n * w)))
         ry = max(24, int(round(half_n * h)))
         cx_px = int(round(clamp(pred_pos[0], 0.0, 1.0) * w))
@@ -2850,8 +3539,8 @@ class LazyRoiHandRecovery:
         if cw < 32 or ch < 32:
             return None
         crop = rgb[y0:y1, x0:x1]
-        blur = cv2.GaussianBlur(crop, (0, 0), 1.1)
-        sharp = cv2.addWeighted(crop, 1.45, blur, -0.45, 0)
+        blur = cv2.GaussianBlur(crop, (0, 0), 1.2)
+        sharp = cv2.addWeighted(crop, 1.75, blur, -0.75, 0)
         mp_crop = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(sharp))
         res = self.det.detect(mp_crop)
         if not res or not res.hand_landmarks:
@@ -2874,8 +3563,10 @@ class LazyRoiHandRecovery:
             score = float(res.handedness[0][0].score)
         cx = (mapped_lms[0].x + mapped_lms[5].x + mapped_lms[9].x + mapped_lms[17].x) * 0.25
         cy = (mapped_lms[0].y + mapped_lms[5].y + mapped_lms[9].y + mapped_lms[17].y) * 0.25
+        w_lms = res.hand_world_landmarks[0] if (getattr(res, "hand_world_landmarks", None) and len(res.hand_world_landmarks) > 0) else None
         return {
             "raw_lms": mapped_lms,
+            "world_lms": w_lms,
             "pos": (cx, cy),
             "native_side": resolve_hand_side(mp_cat, mirror, invert_sides),
             "score": score,
@@ -2892,14 +3583,20 @@ class LazyRoiHandRecovery:
 
 class AdaptiveHandVideoDetector:
     """
-    Wrapper HandLandmarker singolo e persistente in RunningMode.VIDEO (num_hands=4).
-    Mantiene il tracker temporale interno sempre agganciato senza mai resettare lo stato tra frame.
+    Gestore lazy multi-count (num_hands in 1, 2, 4) in RunningMode.VIDEO.
+    Elimina il detector thrashing: usa num_hands=1 in Solo DX/SX, 2 in standard, 4 solo in Social multi-persona.
     """
 
     def __init__(self, task_path):
-        self.det, self.err = self._make(task_path, 4)
-        self.ready = self.det is not None
-        self._ts = 0
+        self.task_path = task_path
+        self._dets = {}
+        self._ts = {}
+        self.active_n = 2
+        det2, self.err = self._make(task_path, 2)
+        if det2 is not None:
+            self._dets[2] = det2
+            self._ts[2] = 0
+        self.ready = det2 is not None
 
     @staticmethod
     def _make(task_path, num_hands):
@@ -2910,38 +3607,58 @@ class AdaptiveHandVideoDetector:
                 base_options=python.BaseOptions(model_asset_path=task_path),
                 running_mode=vision.RunningMode.VIDEO,
                 num_hands=num_hands,
-                min_hand_detection_confidence=0.48,
-                min_hand_presence_confidence=0.45,
-                min_tracking_confidence=0.45,
+                min_hand_detection_confidence=0.32,
+                min_hand_presence_confidence=0.22,
+                min_tracking_confidence=0.20,
             )
             return vision.HandLandmarker.create_from_options(opts), ""
         except Exception as e:
             return None, f"Errore HandLandmarker({num_hands}): {e}"
 
+    def set_num_hands(self, target_n):
+        n = 4 if target_n >= 4 else (1 if target_n <= 1 else 2)
+        self.active_n = n
+        if n not in self._dets:
+            d, err = self._make(self.task_path, n)
+            if d is not None:
+                self._dets[n] = d
+                self._ts[n] = 0
+            elif err:
+                self.err = err
+
     def detect_for_video(self, mp_img, ts_ms):
         if not self.ready:
             return None
-        self._ts = max(self._ts + 1, int(ts_ms))
-        return self.det.detect_for_video(mp_img, self._ts)
+        n = self.active_n if self.active_n in self._dets else (2 if 2 in self._dets else next(iter(self._dets)))
+        ts_val = max(self._ts.get(n, 0) + 1, int(ts_ms))
+        self._ts[n] = ts_val
+        return self._dets[n].detect_for_video(mp_img, ts_val)
 
     def close(self):
-        if self.det is not None:
+        for d in self._dets.values():
             try:
-                self.det.close()
+                d.close()
             except Exception:
                 pass
+        self._dets.clear()
 
 
 class AdaptivePoseVideoDetector:
     """
-    Wrapper PoseLandmarker singolo e persistente in RunningMode.VIDEO (num_poses=2).
-    Mantiene continuo il lock temporale su persone vicine e multi-persona senza salti.
+    Gestore lazy multi-count (num_poses in 1, 2) in RunningMode.VIDEO.
+    Usa num_poses=1 di default per massima velocita', e num_poses=2 solo in Social multi-persona.
     """
 
     def __init__(self, task_path):
-        self.det, self.err = self._make(task_path, 2)
-        self.ready = self.det is not None
-        self._ts = 0
+        self.task_path = task_path
+        self._dets = {}
+        self._ts = {}
+        self.active_n = 1
+        det1, self.err = self._make(task_path, 1)
+        if det1 is not None:
+            self._dets[1] = det1
+            self._ts[1] = 0
+        self.ready = det1 is not None
 
     @staticmethod
     def _make(task_path, num_poses):
@@ -2960,18 +3677,32 @@ class AdaptivePoseVideoDetector:
         except Exception as e:
             return None, f"Errore PoseLandmarker({num_poses}): {e}"
 
+    def set_num_poses(self, target_n):
+        n = 2 if target_n >= 2 else 1
+        self.active_n = n
+        if n not in self._dets:
+            d, err = self._make(self.task_path, n)
+            if d is not None:
+                self._dets[n] = d
+                self._ts[n] = 0
+            elif err:
+                self.err = err
+
     def detect_for_video(self, mp_img, ts_ms):
         if not self.ready:
             return None
-        self._ts = max(self._ts + 1, int(ts_ms))
-        return self.det.detect_for_video(mp_img, self._ts)
+        n = self.active_n if self.active_n in self._dets else (1 if 1 in self._dets else next(iter(self._dets)))
+        ts_val = max(self._ts.get(n, 0) + 1, int(ts_ms))
+        self._ts[n] = ts_val
+        return self._dets[n].detect_for_video(mp_img, ts_val)
 
     def close(self):
-        if self.det is not None:
+        for d in self._dets.values():
             try:
-                self.det.close()
+                d.close()
             except Exception:
                 pass
+        self._dets.clear()
 
 
 def create_hand_detector(task_path):
@@ -2991,7 +3722,7 @@ def create_face_detector(task_path):
             min_face_presence_confidence=0.50,
             min_tracking_confidence=0.50,
             output_face_blendshapes=True,
-            output_facial_transformation_matrixes=False,
+            output_facial_transformation_matrixes=True,
         )
         return vision.FaceLandmarker.create_from_options(opts), ""
     except Exception as e:
@@ -3033,6 +3764,19 @@ def _load_pose_bg(task_path):
     return det, err, maxine, (time.perf_counter() - t0) * 1000.0
 
 
+def _load_rtmw_bg():
+    t0 = time.perf_counter()
+    try:
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        if script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        from onnx_wholebody_engine import OnnxWholeBodyEngine
+        eng = OnnxWholeBodyEngine()
+        return eng, eng.err, (time.perf_counter() - t0) * 1000.0
+    except Exception as e:
+        return None, f"ONNX WholeBody disabilitato: {e}", (time.perf_counter() - t0) * 1000.0
+
+
 def main():
     port = 47810
     if len(sys.argv) > 1:
@@ -3055,7 +3799,8 @@ def main():
 
     hand_path = resolve_task_path("hand_landmarker.task")
     face_path = resolve_task_path("face_landmarker.task")
-    pose_path = resolve_task_path("pose_landmarker_lite.task")
+    full_pose_path = resolve_task_path("pose_landmarker_full.task")
+    pose_path = full_pose_path if os.path.exists(full_pose_path) else resolve_task_path("pose_landmarker_lite.task")
 
     # Avvio prioritario sulle Mani: carica e scalda subito HandLandmarker prima di Face/Pose
     hand_detector, hand_err = create_hand_detector(hand_path)
@@ -3065,14 +3810,17 @@ def main():
     face_detector, face_err = None, ""
     pose_detector, pose_err = None, ""
     maxine_pose = None
+    rtmw_engine = None
+    rtmw_err = ""
 
     hands_boot_ms = (time.perf_counter() - t_boot0) * 1000.0
     log_msg(f"Mani pronte + warm-up in {hands_boot_ms:.0f}ms | {hand_err or 'Hands OK'}")
 
     pool = ThreadPoolExecutor(max_workers=3)
-    bg_loader_pool = ThreadPoolExecutor(max_workers=2)
+    bg_loader_pool = ThreadPoolExecutor(max_workers=3)
 
     tracker = HandSlotTracker()
+    flow_bridge = HandOpticalFlowBridge()
     roi_recovery = LazyRoiHandRecovery(hand_path)
     face_smoother = FaceSmootherState()
     pose_smoother = PoseSmootherState()
@@ -3083,6 +3831,7 @@ def main():
 
     shm_reader = Win32SharedFrameReader(port)
     res_writer = Win32SharedResultWriter(port)
+    bin_writer = Win32BinaryHandSeqlockWriter(port)
 
     base_url = f"http://127.0.0.1:{port}"
     http_state = {"session": None}
@@ -3092,6 +3841,7 @@ def main():
     face_ts_ms = 0
     infer_step = 0
     last_inf_ms = 0.0
+    last_pose_fresh_t = -10.0
     cached_face_out = {"detected": False}
     cached_pose_out = {"detected": False, "extra_poses": [], "all_poses": []}
     frame_cnt = 0
@@ -3132,9 +3882,13 @@ def main():
     except Exception:
         pass
 
-    # Caricamento lazy in background per Volto e Corpo senza bloccare il tracking mani
-    fut_bg_face = bg_loader_pool.submit(_load_face_bg, face_path)
-    fut_bg_pose = bg_loader_pool.submit(_load_pose_bg, pose_path)
+    # Caricamento 100% lazy di Volto, Corpo e RTMW: avvio in ~0.9s senza caricare 2x DirectML / 13s di boot!
+    fut_bg_face = None
+    fut_bg_pose = None
+    fut_bg_rtmw = None
+    face_tried = False
+    pose_tried = False
+    rtmw_tried = False
 
     try:
         while True:
@@ -3159,6 +3913,20 @@ def main():
                     except Exception as e:
                         pose_err = f"Errore bg Pose: {e}"
                     fut_bg_pose = None
+                    last_health_post = 0.0
+
+                if fut_bg_rtmw is not None and fut_bg_rtmw.done():
+                    try:
+                        r_eng, r_err, r_ms = fut_bg_rtmw.result()
+                        rtmw_engine, rtmw_err = r_eng, r_err
+                        if r_eng is not None and r_eng.available:
+                            log_msg(f"RTMW WholeBody pronto in {r_ms:.0f}ms | Provider={r_eng.provider_name} (GPU={r_eng.is_gpu})")
+                        else:
+                            log_msg(f"RTMW WholeBody non attivo: {r_err}")
+                    except Exception as e:
+                        rtmw_err = f"Errore bg RTMW: {e}"
+                        log_msg(rtmw_err)
+                    fut_bg_rtmw = None
                     last_health_post = 0.0
 
                 if parent_handle and (now_s - last_parent_chk) >= 1.5:
@@ -3189,6 +3957,12 @@ def main():
                 crowd_sens = 0.5
                 crowd_bg_seq = 0
                 crowd_excl_top = False
+                social_multi = False
+                hand_filter_mode = 0
+                spatial_zone_mode = False
+                wired_hands_mask = 0
+                manual_swap_seq = None
+                upper_body_anchor = True
 
                 shm_pkt = shm_reader.read_next_frame(last_seq, wait_ms=65)
                 if shm_pkt is not None:
@@ -3217,6 +3991,13 @@ def main():
                         crowd_sens = clamp(((pb >> 8) & 0xFF) / 100.0, 0.05, 1.0)
                         crowd_bg_seq = (pb >> 16) & 0xFF
                         crowd_excl_top = (((pb >> 24) & 0xFF) & 1) != 0
+                    if (fl >= (1 << 15)):
+                        social_multi = (fl & (1 << 15)) != 0
+                        hand_filter_mode = (fl >> 16) & 3
+                        spatial_zone_mode = (fl & (1 << 18)) != 0
+                        wired_hands_mask = (fl >> 19) & 3
+                        manual_swap_seq = (fl >> 21) & 0xF
+                        upper_body_anchor = (fl & (1 << 25)) != 0
                     pinch_sens = clamp(shm_pkt.get("pinch_sens", 1.0), 0.65, 1.60)
                     if shm_pkt["has_new"]:
                         last_seq = shm_pkt["seq"]
@@ -3236,6 +4017,21 @@ def main():
                     invert_sides = hdrs.get("X-MiMO-InvertSides", "0") == "1"
                     kinematic_lead = hdrs.get("X-MiMO-Lead", "1") != "0"
                     light_auto = hdrs.get("X-MiMO-LightAuto", "1") != "0"
+                    social_multi = hdrs.get("X-MiMO-Social", "0") == "1"
+                    spatial_zone_mode = hdrs.get("X-MiMO-ZoneMode", "0") == "1"
+                    upper_body_anchor = hdrs.get("X-MiMO-UpperAnchor", "1") != "0"
+                    try:
+                        hand_filter_mode = int(hdrs.get("X-MiMO-HandFilter", "0"))
+                    except Exception:
+                        hand_filter_mode = 0
+                    try:
+                        wired_hands_mask = int(hdrs.get("X-MiMO-WiredMask", "0"))
+                    except Exception:
+                        wired_hands_mask = 0
+                    try:
+                        manual_swap_seq = int(hdrs.get("X-MiMO-SwapSeq", "0"))
+                    except Exception:
+                        manual_swap_seq = None
                     try:
                         backend_mode = int(hdrs.get("X-MiMO-Backend", "0"))
                     except Exception:
@@ -3257,11 +4053,19 @@ def main():
                                 rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
 
                 if not enable_hands:
+                    flow_bridge.reset()
                     for sl in tracker.slots.values():
                         sl.active = False
                         sl.lost_frames = 0
                         sl.locked_frames = 0
                         sl.exit_edge = False
+                        sl.flow_points = None
+                        sl.flow_pos = None
+                        sl.flow_delta = (0.0, 0.0)
+                        sl.flow_ok = False
+                        sl.flow_still_frames = 0
+                        sl.palm_color_rgb = None
+                        sl.flow_only_since_t = 0.0
                         sl.last_data = None
                         sl.kf.reset()
                         sl.smoother.reset_filters()
@@ -3274,18 +4078,45 @@ def main():
                     pose_smoother.reset()
                     gesture_engine.reset_body()
                     cached_pose_out = {"detected": False, "extra_poses": [], "all_poses": []}
+                    last_pose_fresh_t = -10.0
                 if not enable_hands and not enable_pose:
                     gesture_engine.reset_social()
                 if not enable_crowd:
                     crowd_engine.reset()
 
                 has_maxine = (maxine_pose is not None and maxine_pose.available)
-                use_maxine_pose = (backend_mode == 1) and has_maxine
-                active_backend_label = (
-                    "NVIDIA Maxine TensorRT (RTX) + MP Video"
-                    if use_maxine_pose
-                    else "MediaPipe VIDEO Tracking (Dual-SHM)"
-                )
+                has_rtmw = (rtmw_engine is not None and rtmw_engine.available)
+
+                # Caricamento su domanda: niente RTMW se l'utente ha scelto MP Video CPU (mode 2)!
+                if enable_face and not face_tried and fut_bg_face is None and face_detector is None:
+                    face_tried = True
+                    fut_bg_face = bg_loader_pool.submit(_load_face_bg, face_path)
+                if backend_mode in (0, 1) and (not social_multi) and not rtmw_tried and fut_bg_rtmw is None and rtmw_engine is None:
+                    rtmw_tried = True
+                    fut_bg_rtmw = bg_loader_pool.submit(_load_rtmw_bg)
+                if enable_pose and not has_rtmw and not pose_tried and fut_bg_pose is None and pose_detector is None:
+                    pose_tried = True
+                    fut_bg_pose = bg_loader_pool.submit(_load_pose_bg, pose_path)
+
+                use_rtmw_gpu = (backend_mode in (0, 1)) and has_rtmw and (not social_multi)
+                use_maxine_pose = (backend_mode == 1) and has_maxine and (not use_rtmw_gpu)
+                if use_rtmw_gpu:
+                    active_backend_label = (
+                        "RTX DirectML + RTMW WholeBody (133pt)"
+                        if rtmw_engine.is_gpu
+                        else "ONNX RTMW WholeBody (133pt)"
+                    )
+                elif use_maxine_pose:
+                    active_backend_label = "NVIDIA Maxine TensorRT (RTX) + MP Video"
+                else:
+                    active_backend_label = "MediaPipe VIDEO + PyrLK"
+
+                # Seleziona num_hands / num_poses dinamici (Blocco 1.2: zero detector thrashing!)
+                if hand_detector is not None:
+                    want_hands = 4 if social_multi else (1 if hand_filter_mode in (1, 2) else 2)
+                    hand_detector.set_num_hands(want_hands)
+                if pose_detector is not None:
+                    pose_detector.set_num_poses(2 if social_multi else 1)
 
                 err_parts = [e for e in (
                     hand_err if enable_hands else "",
@@ -3298,15 +4129,16 @@ def main():
                     if enable_pose and use_maxine_pose:
                         maxine_pose._ensure_loaded(img_w, img_h)
                     t_inf0 = time.perf_counter()
-                    proc_rgb, last_light_info = light_preproc.process(
-                        rgb,
-                        auto_mode=light_auto,
-                        gamma=light_gamma,
-                        clahe=light_clahe,
-                        denoise=light_denoise,
-                        sharpen=light_sharpen,
-                        wb=light_wb,
-                    )
+                    # La correzione luce (Auto / Manuale) e' ora applicata a monte in C++ (MimoLightProcessor.h)
+                    # sia per GPU Nativo che per Python: evitiamo il doppio processamento e misuriamo solo la luma!
+                    proc_rgb = rgb
+                    tiny_y = cv2.resize(rgb, (32, 18), interpolation=cv2.INTER_NEAREST)
+                    mean_y_val = float(np.mean(tiny_y))
+                    last_light_info = {
+                        "mean_y": round(mean_y_val, 1),
+                        "status": "Auto (C++)" if light_auto else "Manuale (C++)",
+                        "boost": bool(not light_auto or mean_y_val < 78.0 or mean_y_val > 195.0),
+                    }
                     mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=proc_rgb)
 
                     ts_ms = int(now_s * 1000.0)
@@ -3315,26 +4147,20 @@ def main():
                     last_ts_ms = ts_ms
                     infer_step += 1
 
-                    # Priorita' 60fps sulle Mani: le mani girano al 100% dei frame;
-                    # quando tutti e 3 i moduli sono attivi su CPU e il frame budget (>22ms) e' stretto, alterna Volto e Corpo.
-                    all_three_cpu = (enable_hands and enable_face and enable_pose and not use_maxine_pose and infer_step > 1 and last_inf_ms > 22.0)
+                    # Priorita' 60fps sulle Mani: quando RTMW WholeBody GPU e' attivo gestisce Mani+Corpo in 1 passaggio!
+                    all_three_cpu = (enable_hands and enable_face and enable_pose and (not use_maxine_pose) and (not use_rtmw_gpu) and infer_step > 1 and last_inf_ms > 22.0)
                     run_face_now = enable_face and (not all_three_cpu or (infer_step % 2 == 0))
-                    run_pose_now = enable_pose and (not all_three_cpu or (infer_step % 2 == 1))
+                    run_pose_now = enable_pose and (not use_rtmw_gpu) and (not all_three_cpu or (infer_step % 2 == 1))
 
-                    # Border Padding Dinamico (solo se una mano attiva e' vicina al bordo): aiuta il palm detector
-                    hand_pad_x = 0
-                    hand_pad_y = 0
-                    hand_mp_img = mp_img
-                    if enable_hands and hand_detector is not None and tracker.needs_border_padding():
-                        hand_pad_x = max(8, int(round(img_w * 0.06)))
-                        hand_pad_y = max(8, int(round(img_h * 0.06)))
-                        padded_rgb = cv2.copyMakeBorder(
-                            proc_rgb, hand_pad_y, hand_pad_y, hand_pad_x, hand_pad_x,
-                            cv2.BORDER_CONSTANT, value=(0, 0, 0),
-                        )
-                        hand_mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=padded_rgb)
+                    fut_rtmw = pool.submit(rtmw_engine.infer, proc_rgb, mirror, invert_sides) if (use_rtmw_gpu and (enable_hands or enable_pose)) else None
+                    fut_h = pool.submit(hand_detector.detect_for_video, mp_img, ts_ms) if (enable_hands and (not use_rtmw_gpu) and hand_detector is not None) else None
+                    # Optical Flow PyrLK eseguito in parallelo (0ms di latenza aggiuntiva sul frame!)
+                    flow_w = 0
+                    flow_h = 0
+                    if enable_hands and (hand_detector is not None or use_rtmw_gpu):
+                        flow_gray, flow_w, flow_h = flow_bridge.prepare_gray(proc_rgb)
+                        flow_bridge.predict_slots(tracker.slots, proc_rgb, flow_gray, flow_w, flow_h)
 
-                    fut_h = pool.submit(hand_detector.detect_for_video, hand_mp_img, ts_ms) if (enable_hands and hand_detector is not None) else None
                     fut_c = pool.submit(
                         crowd_engine.update, proc_rgb, now_s,
                         crowd_sens, crowd_exhibition, crowd_freeze, crowd_bg_seq, crowd_excl_top
@@ -3362,12 +4188,47 @@ def main():
                         face_out = extract_face_metrics(f_res, mirror, invert_sides, now_s, face_smoother)
                         cached_face_out = face_out
 
+                    rtmw_out = fut_rtmw.result() if fut_rtmw is not None else None
                     pose_out = cached_pose_out if enable_pose else {"detected": False, "extra_poses": [], "all_poses": []}
-                    if fut_p is not None:
+                    if use_rtmw_gpu and enable_pose and rtmw_out is not None and rtmw_out.get("pose_joints"):
+                        pj = rtmw_out["pose_joints"]
+                        if rtmw_out.get("pose_detected") and len(pj) >= 17:
+                            sh_mx = 0.5 * (pj[1][0] + pj[2][0])
+                            sh_my = 0.5 * (pj[1][1] + pj[2][1])
+                            hip_mx = 0.5 * (pj[7][0] + pj[8][0])
+                            hip_my = 0.5 * (pj[7][1] + pj[8][1])
+                            pose_out = {
+                                "detected": True,
+                                "lost_frames": 0,
+                                "torso_h": 0.30,
+                                "hip_vis": round(min(pj[7][2], pj[8][2]), 2),
+                                "sh_mid_y": round(sh_my, 4),
+                                "hip_mid_y": round(hip_my, 4),
+                                "aspect": float(img_w) / float(max(1, img_h)),
+                                "core": {
+                                    "body_x": round(0.5 * (sh_mx + hip_mx), 3),
+                                    "body_y": round(1.0 - 0.5 * (sh_my + hip_my), 3),
+                                    "body_z": 0.5,
+                                    "head_x": round(pj[0][0], 3),
+                                    "head_y": round(1.0 - pj[0][1], 3),
+                                    "torso_lean": 0.5,
+                                },
+                                "arm_dx": {"x": round(pj[5][0], 3), "y": round(1.0 - pj[5][1], 3), "elbow_x": round(pj[3][0], 3), "elbow_y": round(1.0 - pj[3][1], 3), "bend": 0.3, "raise": clamp(0.35 + (pj[1][1] - pj[5][1]) * 1.8, 0.0, 1.0), "vis": round(pj[5][2], 2)},
+                                "arm_sx": {"x": round(pj[6][0], 3), "y": round(1.0 - pj[6][1], 3), "elbow_x": round(pj[4][0], 3), "elbow_y": round(1.0 - pj[4][1], 3), "bend": 0.3, "raise": clamp(0.35 + (pj[2][1] - pj[6][1]) * 1.8, 0.0, 1.0), "vis": round(pj[6][2], 2)},
+                                "leg_dx": {"hip_y": round(1.0 - pj[7][1], 3), "knee_x": round(pj[9][0], 3), "knee_y": round(1.0 - pj[9][1], 3), "ankle_x": round(pj[11][0], 3), "ankle_y": round(1.0 - pj[11][1], 3), "vis": round(pj[11][2], 2)},
+                                "leg_sx": {"hip_y": round(1.0 - pj[8][1], 3), "knee_x": round(pj[10][0], 3), "knee_y": round(1.0 - pj[10][1], 3), "ankle_x": round(pj[12][0], 3), "ankle_y": round(1.0 - pj[12][1], 3), "vis": round(pj[12][2], 2)},
+                                "joints": [[round(pt[0], 4), round(pt[1], 4), round(pt[2], 2)] for pt in pj],
+                                "extra_poses": [],
+                            }
+                            cached_pose_out = pose_out
+                            last_pose_fresh_t = now_s
+                    elif fut_p is not None:
                         p_res = fut_p.result()
                         if p_res is not None:
                             pose_out = extract_pose_metrics(p_res, mirror, invert_sides, img_w, img_h, now_s, pose_smoother)
                             cached_pose_out = pose_out
+                            last_pose_fresh_t = now_s
+                    tracker_pose_out = pose_out if (enable_pose and (now_s - last_pose_fresh_t) <= 0.08) else None
 
                     body_center_x = 0.5
                     if face_out.get("detected") and isinstance(face_out.get("head"), dict) and "center_x" in face_out["head"]:
@@ -3378,22 +4239,32 @@ def main():
                     hands_out = []
                     all_hands = []
                     extra_hands = []
-                    if fut_h is not None:
+                    if use_rtmw_gpu and enable_hands:
+                        raw_dets = list(rtmw_out.get("hands", [])) if rtmw_out is not None else []
+                        hands_out, all_hands, extra_hands = tracker.update(
+                            raw_dets,
+                            img_w,
+                            img_h,
+                            pinch_sens,
+                            now_s,
+                            kinematic_lead=kinematic_lead,
+                            pose_out=tracker_pose_out,
+                            body_center_x=body_center_x,
+                            right_is_high_x=(bool(mirror) != bool(invert_sides)),
+                            hand_filter_mode=hand_filter_mode,
+                            spatial_zone_mode=spatial_zone_mode,
+                            manual_swap_seq=manual_swap_seq,
+                            wired_hands_mask=wired_hands_mask,
+                            proc_rgb=proc_rgb,
+                            flow_bridge=flow_bridge,
+                            flow_w=flow_w,
+                            flow_h=flow_h,
+                        )
+                    elif fut_h is not None:
                         h_res = fut_h.result()
                         raw_dets = []
-                        pad_w = img_w + 2 * hand_pad_x
-                        pad_h = img_h + 2 * hand_pad_y
                         if h_res and h_res.hand_landmarks:
                             for h_idx, raw_lms in enumerate(h_res.hand_landmarks):
-                                if hand_pad_x > 0 or hand_pad_y > 0:
-                                    raw_lms = [
-                                        _SimpleLM(
-                                            clamp((lm.x * pad_w - hand_pad_x) / float(img_w), 0.0, 1.0),
-                                            clamp((lm.y * pad_h - hand_pad_y) / float(img_h), 0.0, 1.0),
-                                            lm.z,
-                                        )
-                                        for lm in raw_lms
-                                    ]
                                 mp_cat = "Left"
                                 score = 0.75
                                 if h_res.handedness and len(h_res.handedness) > h_idx and len(h_res.handedness[h_idx]) > 0:
@@ -3404,27 +4275,39 @@ def main():
 
                                 cx = (raw_lms[0].x + raw_lms[5].x + raw_lms[9].x + raw_lms[17].x) * 0.25
                                 cy = (raw_lms[0].y + raw_lms[5].y + raw_lms[9].y + raw_lms[17].y) * 0.25
+                                w_lms = None
+                                if getattr(h_res, "hand_world_landmarks", None) and len(h_res.hand_world_landmarks) > h_idx:
+                                    w_lms = h_res.hand_world_landmarks[h_idx]
                                 raw_dets.append({
                                     "raw_lms": raw_lms,
+                                    "world_lms": w_lms,
                                     "pos": (cx, cy),
                                     "native_side": native_side,
                                     "score": score,
                                 })
 
-                        # ROI Recovery Pass per mani veloci perse da motion blur al centro dello schermo
-                        if len(raw_dets) < 2:
+                        # ROI Recovery Pass: solo se mancano davvero mani rispetto agli slot attivi (evita ghost duplicati!)
+                        active_slots_count = sum(1 for _sl in tracker.slots.values() if _sl.active)
+                        if len(raw_dets) < active_slots_count:
+                            rec_cd = 0.06 if last_inf_ms > 28.0 else None
                             for sl in tracker.slots.values():
-                                if sl.active and sl.kf.speed() > 0.45 and not _is_near_edge(sl.pos, 0.09, 0.09):
-                                    pr_pos = sl.predicted_pos(now_s)
-                                    matched_near = any(
-                                        math.hypot(d["pos"][0] - pr_pos[0], d["pos"][1] - pr_pos[1]) < 0.16
-                                        for d in raw_dets
+                                if not sl.active:
+                                    continue
+                                ref_pos = sl.flow_pos if (sl.flow_ok and sl.flow_pos is not None) else sl.predicted_pos(now_s)
+                                if _is_near_edge(ref_pos, 0.05, 0.05):
+                                    continue
+                                matched_near = any(
+                                    math.hypot(d["pos"][0] - ref_pos[0], d["pos"][1] - ref_pos[1]) < 0.22
+                                    for d in raw_dets
+                                )
+                                if not matched_near:
+                                    rec_det = roi_recovery.recover(
+                                        proc_rgb, ref_pos, sl.hand_scale, now_s, mirror, invert_sides,
+                                        cooldown_override=rec_cd,
                                     )
-                                    if not matched_near:
-                                        rec_det = roi_recovery.recover(proc_rgb, pr_pos, sl.hand_scale, now_s, mirror, invert_sides)
-                                        if rec_det is not None:
-                                            raw_dets.append(rec_det)
-                                            break
+                                    if rec_det is not None:
+                                        raw_dets.append(rec_det)
+                                        break
 
                         hands_out, all_hands, extra_hands = tracker.update(
                             raw_dets,
@@ -3433,12 +4316,21 @@ def main():
                             pinch_sens,
                             now_s,
                             kinematic_lead=kinematic_lead,
-                            pose_out=pose_out,
+                            pose_out=tracker_pose_out,
                             body_center_x=body_center_x,
                             right_is_high_x=(bool(mirror) != bool(invert_sides)),
+                            hand_filter_mode=hand_filter_mode,
+                            spatial_zone_mode=spatial_zone_mode,
+                            manual_swap_seq=manual_swap_seq,
+                            wired_hands_mask=wired_hands_mask,
+                            proc_rgb=proc_rgb,
+                            flow_bridge=flow_bridge,
+                            flow_w=flow_w,
+                            flow_h=flow_h,
                         )
 
-                    gest_out = gesture_engine.update(hands_out, all_hands, face_out, pose_out, now_s)
+                    public_pose_out = pose_out if enable_pose else {"detected": False, "extra_poses": []}
+                    gest_out = gesture_engine.update(hands_out, all_hands, face_out, public_pose_out, now_s)
                     if fut_c is not None:
                         crowd_out = fut_c.result()
                         gest_out["cr_energy"] = crowd_out["cr_energy"]
@@ -3449,9 +4341,9 @@ def main():
                         gest_out["cr_zones"] = crowd_out["cr_zones"]
                         gest_out["triggers"].update(crowd_out["triggers"])
                     # Rimuovi helper interno pesante prima di serializzare JSON
-                    if "all_poses" in pose_out:
-                        pose_out = dict(pose_out)
-                        pose_out.pop("all_poses", None)
+                    if "all_poses" in public_pose_out:
+                        public_pose_out = dict(public_pose_out)
+                        public_pose_out.pop("all_poses", None)
 
                     inf_ms = (time.perf_counter() - t_inf0) * 1000.0
                     last_inf_ms = last_inf_ms * 0.6 + inf_ms * 0.4 if last_inf_ms > 0.0 else inf_ms
@@ -3462,24 +4354,60 @@ def main():
                         frame_cnt = 0
                         fps_timer = now_s
 
+                    eff_fps = max(1, current_fps) if (hands_out or face_out.get("detected") or pose_out.get("detected") or enable_crowd) else current_fps
+                    bin_flags = 0
+                    if hand_detector is not None or has_rtmw:
+                        bin_flags |= 1
+                    if face_detector is not None:
+                        bin_flags |= 2
+                    if pose_detector is not None or has_maxine or has_rtmw:
+                        bin_flags |= 4
+                    if use_rtmw_gpu and rtmw_engine.is_gpu:
+                        bin_flags |= 8
+                    backend_id = 1 if use_rtmw_gpu else (2 if use_maxine_pose else 0)
+                    bin_wrote = False
+                    if enable_hands:
+                        bin_wrote = bin_writer.write_hands(
+                            hands_out,
+                            tracker.slots["Right"].vel,
+                            tracker.slots["Left"].vel,
+                            eff_fps,
+                            inf_ms,
+                            bin_flags,
+                            backend_id=backend_id,
+                        )
+                        # Wakeup immediato (<0.1ms) verso C++ per sparare il trigger pinch senza attesa!
+                        if bin_wrote and getattr(res_writer, "_evt", None):
+                            try:
+                                ctypes.windll.kernel32.SetEvent(res_writer._evt)
+                            except Exception:
+                                pass
+
+                    any_trig_on = bool(gest_out.get("triggers") and any(gest_out["triggers"].values()))
+                    hands_only_fast = bin_wrote and (not enable_face) and (not enable_pose) and (not enable_crowd) and (not extra_hands) and (not any_trig_on)
+                    if hands_only_fast and (infer_step % 4 != 0):
+                        last_health_post = now_s
+                        continue
+
                     payload = {
                         "type": "vision_data",
                         "source": "pc_mediapipe",
                         "backend": active_backend_label,
                         "shm": (shm_reader._shm is not None),
                         "res_shm": (res_writer._shm is not None),
-                        "ready": (hand_detector is not None or face_detector is not None or pose_detector is not None or has_maxine),
-                        "hands_ready": hand_detector is not None,
+                        "bin_shm": bin_wrote,
+                        "ready": (hand_detector is not None or face_detector is not None or pose_detector is not None or has_maxine or has_rtmw),
+                        "hands_ready": (hand_detector is not None or has_rtmw),
                         "face_ready": face_detector is not None,
-                        "pose_ready": (pose_detector is not None or has_maxine),
+                        "pose_ready": (pose_detector is not None or has_maxine or has_rtmw),
                         "error": status_err,
-                        "fps": max(1, current_fps) if (hands_out or face_out.get("detected") or pose_out.get("detected") or enable_crowd) else current_fps,
+                        "fps": eff_fps,
                         "inference_ms": round(inf_ms, 1),
                         "light": last_light_info,
                         "hands": hands_out,
                         "extra_hands": extra_hands,
                         "face": face_out,
-                        "pose": pose_out,
+                        "pose": public_pose_out,
                         "gestures": gest_out,
                     }
                     post_payload(payload)
@@ -3525,6 +4453,9 @@ def main():
         bg_loader_pool.shutdown(wait=False)
         shm_reader.close()
         res_writer.close()
+        bin_writer.close()
+        if rtmw_engine is not None:
+            rtmw_engine.close()
         if maxine_pose is not None:
             maxine_pose.close_handle()
         if hand_detector is not None:

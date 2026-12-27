@@ -155,6 +155,15 @@ if exist "%~dp0Resources\Mascot" (
         exit /b 1
     )
 )
+set "ORT_CAPI=!DST_DIR!\eye_env\Lib\site-packages\onnxruntime\capi"
+if exist "!ORT_CAPI!\onnxruntime.dll" (
+    if not exist "!DST_DIR!\onnxruntime.dll" copy /y "!ORT_CAPI!\onnxruntime.dll" "!DST_DIR!\onnxruntime.dll" >nul
+    if not exist "%~dp0..\onnxruntime.dll" copy /y "!ORT_CAPI!\onnxruntime.dll" "%~dp0..\onnxruntime.dll" >nul
+)
+if exist "!ORT_CAPI!\DirectML.dll" (
+    if not exist "!DST_DIR!\DirectML.dll" copy /y "!ORT_CAPI!\DirectML.dll" "!DST_DIR!\DirectML.dll" >nul
+    if not exist "%~dp0..\DirectML.dll" copy /y "!ORT_CAPI!\DirectML.dll" "%~dp0..\DirectML.dll" >nul
+)
 echo [OK] Copie aggiornate in "!ROOT_EXE!", "!DST_EXE!", Resources\mediapipe e Resources\Mascot
 echo.
 

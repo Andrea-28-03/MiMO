@@ -523,7 +523,7 @@ void MainComponent::timerCallback()
     }
 
     bool needsRepaint = false;
-    if ((frameCounter % 3) == 0)
+    if ((frameCounter % 3) == 0 || ((frameCounter & 1) == 0 && (latestEyeState.hasHand || latestEyeState.hasSecondaryHand)))
     {
         for (const auto& n : nodes)
         {
@@ -1296,6 +1296,8 @@ void MainComponent::saveSettings()
         << "visionFastRes=" << juce::String(visionFastRes ? 1 : 0) << "\n"
         << "eyeHandFilter=" << juce::String(eyeHandFilter) << "\n"
         << "eyeInvertSides=" << juce::String(eyeInvertSides ? 1 : 0) << "\n"
+        << "eyeSpatialZoneMode=" << juce::String(eyeSpatialZoneMode ? 1 : 0) << "\n"
+        << "cameraFastShutter=" << juce::String(cameraFastShutter ? 1 : 0) << "\n"
         << "eyePinchSensitivity=" << juce::String(eyePinchSensitivity, 2) << "\n"
         << "themeName=" << ThemeManager::instance().getActiveThemeId() << "\n"
         << "visualStyleChosen=" << juce::String(userChoseVisualStyle ? 1 : 0) << "\n"
@@ -1356,6 +1358,14 @@ void MainComponent::loadSettings()
             else if (l.startsWithIgnoreCase("eyeInvertSides="))
             {
                 eyeInvertSides = (l.fromFirstOccurrenceOf("eyeInvertSides=", false, false).getIntValue() != 0);
+            }
+            else if (l.startsWithIgnoreCase("eyeSpatialZoneMode="))
+            {
+                eyeSpatialZoneMode = (l.fromFirstOccurrenceOf("eyeSpatialZoneMode=", false, false).getIntValue() != 0);
+            }
+            else if (l.startsWithIgnoreCase("cameraFastShutter="))
+            {
+                cameraFastShutter = (l.fromFirstOccurrenceOf("cameraFastShutter=", false, false).getIntValue() != 0);
             }
             else if (l.startsWithIgnoreCase("eyePinchSensitivity="))
             {
@@ -1458,6 +1468,8 @@ void MainComponent::resetSettingsToDefaults()
     visionFastRes = false;
     eyeHandFilter = 0;
     eyeInvertSides = false;
+    eyeSpatialZoneMode = false;
+    cameraFastShutter = false;
     eyePinchSensitivity = 1.0f;
     setUiTargetFps(60);
     setOpenGlEnabled(true, false);
