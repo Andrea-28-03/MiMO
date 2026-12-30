@@ -11,8 +11,27 @@
 namespace mimo
 {
 
+namespace audio { class AudioEngine; }
 class MimoNativeOnnxVisionEngine;
 struct NativeVisionOutput;
+
+struct DirectVisionModRoute
+{
+    enum class SourceKind : uint8_t
+    {
+        DxPalmX, DxPalmY, DxPalmZ, DxFist, DxTilt,
+        DxFlex0, DxFlex1, DxFlex2, DxFlex3, DxFlex4,
+        DxPinch0, DxPinch1, DxPinch2, DxPinch3,
+        SxPalmX, SxPalmY, SxPalmZ, SxFist, SxTilt,
+        SxFlex0, SxFlex1, SxFlex2, SxFlex3, SxFlex4,
+        SxPinch0, SxPinch1, SxPinch2, SxPinch3
+    };
+    SourceKind source = SourceKind::DxPalmX;
+    bool isDirectToneCutoff = false;
+    juce::String targetNodeId;
+    juce::String targetParamKey;
+    float smoothedVal = -1.0f;
+};
 
 struct HandLandmark
 {
@@ -369,8 +388,27 @@ public:
     };
     std::vector<VisionTriggerEvent> consumeVisionTriggers();
 
-    // Invio fotogramma video dalla videocamera nativa/virtuale (Camo, Phone Link, Webcam) al worker MediaPipe
-    void pushVideoFrameForAnalysis(const juce::Image& frame);
+    // Invio fotogramma video dalla videocamera nativa/virtuale (Camo, Phone Link, Webcam) al worker AI
+    void pushVideoFrameForAnalysis(const juce::Image& frame, uint64_t captureTimestampUs = 0);
+
+    // Percorso Single-Pass fuso (downscale + specchio + BGRA->RGB + LUT luce) direttamente in Ping-Pong SHM "MIM3"
+    void pushRawBgraFrameFused(const uint8_t* bgraBytes, int srcW, int srcH, int srcStride,
+                               int dstW, int dstH, bool mirror,
+                               const std::array<uint8_t, 256>* lutR,
+                               const std::array<uint8_t, 256>* lutG,
+                               const std::array<uint8_t, 256>* lutB,
+                               uint64_t captureTimestampUs);
+
+    // Self-Healing & Musical Value Hold durante riconnessione USB/Wi-Fi
+    void setCameraReconnecting(bool reconnecting);
+    bool isCameraReconnecting() const noexcept { return cameraReconnecting.load(std::memory_order_acquire); }
+
+    // Direct Audio Modulation Thread (250 Hz / 4 ms, MMCSS "Pro Audio") indipendente dalla GUI
+    void configureDirectAudioModHost(audio::AudioEngine* engine, std::atomic<float>* synthCutoffHz);
+    void updateDirectAudioModRoutes(const std::vector<DirectVisionModRoute>& routes,
+                                    bool allowHand3D,
+                                    bool dxPalmEnabled, bool dxFingersEnabled,
+                                    bool sxPalmEnabled, bool sxFingersEnabled);
 
     // Configurazione dinamica inviata live via SharedMemory + header /frame.jpg
     void setVisionConfig(bool enableHands, bool enableFace, bool enablePose,
@@ -483,6 +521,22 @@ private:
     std::atomic<juce::int64> lastHttpFramePullMs { 0 };
     std::atomic<int> lastFrameW { 0 };
     std::atomic<int> lastFrameH { 0 };
+    std::atomic<uint64_t> lastCaptureTsUs { 0 };
+    std::atomic<uint32_t> activeShmSlot { 0 };
+    std::atomic<bool> cameraReconnecting { false };
+    std::atomic<juce::int64> cameraReconnectStartMs { 0 };
+
+    // Stato Direct Audio Modulation Thread (250 Hz, indipendente dal thread GUI)
+    audio::AudioEngine* directAudioEngine = nullptr;
+    std::atomic<float>* directSynthCutoffHz = nullptr;
+    juce::CriticalSection directModLock;
+    std::vector<DirectVisionModRoute> directModRoutes;
+    std::atomic<bool> directAllowHand3D { false };
+    std::atomic<bool> directDxPalmOn { true };
+    std::atomic<bool> directDxFingersOn { true };
+    std::atomic<bool> directSxPalmOn { true };
+    std::atomic<bool> directSxFingersOn { true };
+    bool directHandWasActive = false;
 
     void* shmHandle = nullptr;
     void* shmPtr = nullptr;
@@ -564,7 +618,9 @@ private:
     juce::String activeBackendName { "Auto GPU/VIDEO" };
 
     class LocalMediaPipeWorker;
+    class DirectAudioModThread;
     std::unique_ptr<LocalMediaPipeWorker> mpWorker;
+    std::unique_ptr<DirectAudioModThread> directModThread;
     std::unique_ptr<MimoNativeOnnxVisionEngine> nativeOnnx;
     juce::CriticalSection workerLifecycleLock;
 

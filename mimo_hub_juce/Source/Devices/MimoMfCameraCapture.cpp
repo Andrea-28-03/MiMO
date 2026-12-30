@@ -1,5 +1,6 @@
 #include "MimoMfCameraCapture.h"
 #include "HardwareWorkers.h"
+#include "Win32MmcssGuard.h"
 
 #if JUCE_WINDOWS
 
@@ -227,6 +228,32 @@ public:
         fastShutterRequested.store(fastShutterInit, std::memory_order_release);
         lastAppliedFastShutter = fastShutterInit;
         callback = std::move(cb);
+        rawCallback = nullptr;
+        reconnectNeeded.store(false, std::memory_order_release);
+        openDoneEvent.reset();
+        openSucceeded.store(false, std::memory_order_release);
+
+        startThread(juce::Thread::Priority::high);
+        openDoneEvent.wait(1500);
+        return openSucceeded.load(std::memory_order_acquire);
+    }
+
+    bool openRaw(const juce::String& preferredDeviceName,
+                 int deviceIdxFallback,
+                 int fovMode,
+                 bool fastShutterInit,
+                 RawFrameCallback cb)
+    {
+        close();
+
+        requestedName = preferredDeviceName;
+        requestedIdx = deviceIdxFallback;
+        requestedFov = fovMode;
+        fastShutterRequested.store(fastShutterInit, std::memory_order_release);
+        lastAppliedFastShutter = fastShutterInit;
+        callback = nullptr;
+        rawCallback = std::move(cb);
+        reconnectNeeded.store(false, std::memory_order_release);
         openDoneEvent.reset();
         openSucceeded.store(false, std::memory_order_release);
 
@@ -240,6 +267,7 @@ public:
         signalThreadShouldExit();
         stopThread(3000);
         opened.store(false, std::memory_order_release);
+        reconnectNeeded.store(false, std::memory_order_release);
     }
 
     void setFastShutter(bool enabled)
@@ -248,6 +276,7 @@ public:
     }
 
     bool isOpen() const noexcept { return opened.load(std::memory_order_acquire); }
+    bool needsReconnect() const noexcept { return reconnectNeeded.load(std::memory_order_acquire); }
     int getNegotiatedFps() const noexcept { return negotiatedFps.load(std::memory_order_relaxed); }
 
     juce::String getDeviceName() const
@@ -265,6 +294,7 @@ public:
 private:
     void run() override
     {
+        ScopedMmcssTask mmcss(L"Capture");
         MfScopedSession session;
         if (!session.mfStarted)
         {
@@ -457,28 +487,35 @@ private:
         openSucceeded.store(true, std::memory_order_release);
         openDoneEvent.signal();
 
+        int consecutiveErrors = 0;
         while (!threadShouldExit())
         {
-            const bool wantFast = fastShutterRequested.load(std::memory_order_relaxed);
-            if (wantFast != lastAppliedFastShutter)
-            {
-                lastAppliedFastShutter = wantFast;
-                applyUvcFastShutter(source.get(), wantFast);
-            }
-
             DWORD streamIdx = 0;
             DWORD flags = 0;
             LONGLONG llTimestamp = 0;
             ComRef<IMFSample> sample;
             const HRESULT hr = reader->ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0,
                                                   &streamIdx, &flags, &llTimestamp, sample.put());
-            if (FAILED(hr) || (flags & MF_SOURCE_READERF_ERROR) != 0 || (flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0)
+            if (hr == MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED
+                || (flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM)) != 0)
+            {
+                if (!threadShouldExit())
+                    reconnectNeeded.store(true, std::memory_order_release);
+                break;
+            }
+            if (FAILED(hr))
             {
                 if (threadShouldExit())
                     break;
+                if (++consecutiveErrors >= 8)
+                {
+                    reconnectNeeded.store(true, std::memory_order_release);
+                    break;
+                }
                 juce::Thread::sleep(5);
                 continue;
             }
+            consecutiveErrors = 0;
             if ((flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) != 0)
             {
                 ComRef<IMFMediaType> newMt;
@@ -518,32 +555,56 @@ private:
 
             if (rawBytes != nullptr && outW > 0 && outH > 0)
             {
-                juce::Image frame(juce::Image::RGB, static_cast<int>(outW), static_cast<int>(outH), false);
+                const uint64_t capTsUs = (llTimestamp > 0)
+                    ? static_cast<uint64_t>(llTimestamp / 10LL)
+                    : static_cast<uint64_t>(juce::Time::getMillisecondCounterHiRes() * 1000.0);
+
+                if (rawCallback)
                 {
-                    juce::Image::BitmapData bd(frame, juce::Image::BitmapData::writeOnly);
-                    const int absStride = std::abs(static_cast<int>(actualStride));
-                    for (UINT32 y = 0; y < outH; ++y)
+                    // Zero-copy raw BGRA callback (con gestione sicura top-down / bottom-up stride)
+                    const uint8_t* topPtr = rawBytes;
+                    int signedStride = static_cast<int>(actualStride);
+                    if (!locked2D && actualStride < 0)
                     {
-                        const BYTE* srcLine = nullptr;
-                        if (locked2D)
-                            srcLine = rawBytes + static_cast<ptrdiff_t>(y) * static_cast<ptrdiff_t>(actualStride);
-                        else if (actualStride < 0)
-                            srcLine = rawBytes + static_cast<ptrdiff_t>(outH - 1 - y) * static_cast<ptrdiff_t>(absStride);
-                        else
-                            srcLine = rawBytes + static_cast<ptrdiff_t>(y) * static_cast<ptrdiff_t>(absStride);
-                        auto* dstLine = reinterpret_cast<juce::PixelRGB*>(bd.getLinePointer(static_cast<int>(y)));
-                        for (UINT32 x = 0; x < outW; ++x)
+                        const int absStride = std::abs(static_cast<int>(actualStride));
+                        topPtr = rawBytes + static_cast<ptrdiff_t>(outH - 1) * static_cast<ptrdiff_t>(absStride);
+                        signedStride = -absStride;
+                    }
+                    RawCameraFrame raw;
+                    raw.bgraBytes = topPtr;
+                    raw.width = static_cast<int>(outW);
+                    raw.height = static_cast<int>(outH);
+                    raw.strideBytes = signedStride;
+                    raw.captureTimestampUs = capTsUs;
+                    rawCallback(raw);
+                }
+                else if (callback)
+                {
+                    juce::Image frame(juce::Image::RGB, static_cast<int>(outW), static_cast<int>(outH), false);
+                    {
+                        juce::Image::BitmapData bd(frame, juce::Image::BitmapData::writeOnly);
+                        const int absStride = std::abs(static_cast<int>(actualStride));
+                        for (UINT32 y = 0; y < outH; ++y)
                         {
-                            const BYTE b = srcLine[x * 4 + 0];
-                            const BYTE g = srcLine[x * 4 + 1];
-                            const BYTE r = srcLine[x * 4 + 2];
-                            dstLine[x].setARGB(255, r, g, b);
+                            const BYTE* srcLine = nullptr;
+                            if (locked2D)
+                                srcLine = rawBytes + static_cast<ptrdiff_t>(y) * static_cast<ptrdiff_t>(actualStride);
+                            else if (actualStride < 0)
+                                srcLine = rawBytes + static_cast<ptrdiff_t>(outH - 1 - y) * static_cast<ptrdiff_t>(absStride);
+                            else
+                                srcLine = rawBytes + static_cast<ptrdiff_t>(y) * static_cast<ptrdiff_t>(absStride);
+                            auto* dstLine = reinterpret_cast<juce::PixelRGB*>(bd.getLinePointer(static_cast<int>(y)));
+                            for (UINT32 x = 0; x < outW; ++x)
+                            {
+                                const BYTE b = srcLine[x * 4 + 0];
+                                const BYTE g = srcLine[x * 4 + 1];
+                                const BYTE r = srcLine[x * 4 + 2];
+                                dstLine[x].setARGB(255, r, g, b);
+                            }
                         }
                     }
-                }
-
-                if (callback)
                     callback(frame);
+                }
             }
 
             if (locked2D && buf2D)
@@ -565,10 +626,12 @@ private:
     std::atomic<bool> fastShutterRequested { false };
     bool lastAppliedFastShutter = false;
     FrameCallback callback;
+    RawFrameCallback rawCallback;
 
     juce::WaitableEvent openDoneEvent;
     std::atomic<bool> openSucceeded { false };
     std::atomic<bool> opened { false };
+    std::atomic<bool> reconnectNeeded { false };
     std::atomic<int> negotiatedFps { 0 };
 
     mutable juce::CriticalSection infoLock;
@@ -588,9 +651,19 @@ bool MimoMfCameraCapture::open(const juce::String& preferredDeviceName,
     return impl->open(preferredDeviceName, deviceIdxFallback, fovMode, fastShutter, std::move(onFrame));
 }
 
+bool MimoMfCameraCapture::open(const juce::String& preferredDeviceName,
+                               int deviceIdxFallback,
+                               int fovMode,
+                               bool fastShutter,
+                               RawFrameCallback onRawFrame)
+{
+    return impl->openRaw(preferredDeviceName, deviceIdxFallback, fovMode, fastShutter, std::move(onRawFrame));
+}
+
 void MimoMfCameraCapture::close() { impl->close(); }
 void MimoMfCameraCapture::setFastShutter(bool enabled) { impl->setFastShutter(enabled); }
 bool MimoMfCameraCapture::isOpen() const noexcept { return impl->isOpen(); }
+bool MimoMfCameraCapture::needsReconnect() const noexcept { return impl->needsReconnect(); }
 juce::String MimoMfCameraCapture::getDeviceName() const { return impl->getDeviceName(); }
 juce::String MimoMfCameraCapture::getFormatDescription() const { return impl->getFormatDescription(); }
 int MimoMfCameraCapture::getNegotiatedFps() const noexcept { return impl->getNegotiatedFps(); }
@@ -633,9 +706,11 @@ class MimoMfCameraCapture::Impl {};
 MimoMfCameraCapture::MimoMfCameraCapture() = default;
 MimoMfCameraCapture::~MimoMfCameraCapture() = default;
 bool MimoMfCameraCapture::open(const juce::String&, int, int, bool, FrameCallback) { return false; }
+bool MimoMfCameraCapture::open(const juce::String&, int, int, bool, RawFrameCallback) { return false; }
 void MimoMfCameraCapture::close() {}
 void MimoMfCameraCapture::setFastShutter(bool) {}
 bool MimoMfCameraCapture::isOpen() const noexcept { return false; }
+bool MimoMfCameraCapture::needsReconnect() const noexcept { return false; }
 juce::String MimoMfCameraCapture::getDeviceName() const { return {}; }
 juce::String MimoMfCameraCapture::getFormatDescription() const { return {}; }
 int MimoMfCameraCapture::getNegotiatedFps() const noexcept { return 0; }

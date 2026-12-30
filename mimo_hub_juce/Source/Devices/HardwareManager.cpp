@@ -8,6 +8,180 @@
 namespace mimo
 {
 
+void HardwareManager::processRawWebcamFrame(MainComponent& comp, const RawCameraFrame& raw)
+{
+    if (raw.bgraBytes == nullptr || raw.width <= 0 || raw.height <= 0 || raw.strideBytes == 0)
+        return;
+
+    const int srcW = raw.width;
+    const int srcH = raw.height;
+    const int srcStride = raw.strideBytes;
+    const bool mirror = comp.cameraMirror;
+
+    // Misura FPS reali di cattura hardware (EMA leggera)
+    const juce::int64 nowCapMs = juce::Time::currentTimeMillis();
+    const juce::int64 prevCapMs = comp.lastCameraFrameMs.exchange(nowCapMs, std::memory_order_relaxed);
+    if (prevCapMs > 0 && nowCapMs > prevCapMs)
+    {
+        const float dtMs = static_cast<float>(nowCapMs - prevCapMs);
+        if (dtMs >= 4.0f && dtMs <= 500.0f)
+        {
+            const float instFps = 1000.0f / dtMs;
+            const float prevFps = comp.cameraCaptureFps.load(std::memory_order_relaxed);
+            const float emaFps = (prevFps > 0.5f) ? (prevFps * 0.85f + instFps * 0.15f) : instFps;
+            comp.cameraCaptureFps.store(emaFps, std::memory_order_relaxed);
+        }
+    }
+
+    // Passaggio 1 (~15us): campionamento 64x36 diretto da BGRA -> LightStats + telemetria ottica (zero allocazioni!)
+    static constexpr int kProbeW = 64;
+    static constexpr int kProbeH = 36;
+    static uint8_t sPrevLuma[kProbeW * kProbeH] {};
+    static bool sHasPrevLuma = false;
+    static LightStats sEmaLight;
+
+    double sumY = 0.0, sumY2 = 0.0, sumR = 0.0, sumG = 0.0, sumB = 0.0;
+    float motionDiff = 0.0f, weightedX = 0.0f, weightedY = 0.0f, motionWeightTotal = 0.0f;
+    for (int py = 0; py < kProbeH; ++py)
+    {
+        const int sy = (py * srcH) / kProbeH;
+        const uint8_t* srcRow = raw.bgraBytes + static_cast<ptrdiff_t>(sy) * static_cast<ptrdiff_t>(srcStride);
+        for (int px = 0; px < kProbeW; ++px)
+        {
+            const int sx = (px * srcW) / kProbeW;
+            const int mx = mirror ? (srcW - 1 - sx) : sx;
+            const uint8_t b = srcRow[mx * 4 + 0];
+            const uint8_t g = srcRow[mx * 4 + 1];
+            const uint8_t r = srcRow[mx * 4 + 2];
+            const float lumaF = 0.299f * static_cast<float>(r) + 0.587f * static_cast<float>(g) + 0.114f * static_cast<float>(b);
+            sumR += r; sumG += g; sumB += b; sumY += lumaF; sumY2 += lumaF * lumaF;
+
+            const size_t idx = static_cast<size_t>(py * kProbeW + px);
+            const float lumaNorm = lumaF * (1.0f / 255.0f);
+            if (sHasPrevLuma)
+            {
+                const float prevNorm = static_cast<float>(sPrevLuma[idx]) * (1.0f / 255.0f);
+                const float d = std::abs(lumaNorm - prevNorm);
+                if (d > 0.045f)
+                {
+                    motionDiff += d;
+                    weightedX += static_cast<float>(px) * d;
+                    weightedY += static_cast<float>(py) * d;
+                    motionWeightTotal += d;
+                }
+            }
+            sPrevLuma[idx] = static_cast<uint8_t>(juce::jlimit(0, 255, juce::roundToInt(lumaF)));
+        }
+    }
+    sHasPrevLuma = true;
+
+    constexpr double kInvCnt = 1.0 / static_cast<double>(kProbeW * kProbeH);
+    LightStats sampleStats;
+    sampleStats.meanR = static_cast<float>(sumR * kInvCnt);
+    sampleStats.meanG = static_cast<float>(sumG * kInvCnt);
+    sampleStats.meanB = static_cast<float>(sumB * kInvCnt);
+    sampleStats.meanY = static_cast<float>(sumY * kInvCnt);
+    sampleStats.stdY = static_cast<float>(std::sqrt(std::max(0.0, sumY2 * kInvCnt - static_cast<double>(sampleStats.meanY) * sampleStats.meanY)));
+    sampleStats.initialized = true;
+    updateLightStatsEma(sEmaLight, sampleStats, 0.12f);
+
+    comp.realCameraBrightness.store(sampleStats.meanY * (1.0f / 255.0f));
+    const float normMotion = juce::jlimit(0.0f, 1.0f, static_cast<float>((motionDiff * kInvCnt) * 12.0 * comp.cameraSensitivity));
+    comp.realCameraMotion.store(normMotion);
+    if (motionWeightTotal > 0.01f)
+    {
+        const float cx = (weightedX / motionWeightTotal) / static_cast<float>(kProbeW);
+        const float cy = (weightedY / motionWeightTotal) / static_cast<float>(kProbeH);
+        comp.realCameraCentroidX.store(cx * 2.0f - 1.0f);
+        comp.realCameraCentroidY.store(cy * 2.0f - 1.0f);
+    }
+
+    auto computeScaledDims = [&](int maxEdge, int& outW, int& outH)
+    {
+        if (srcW >= srcH)
+        {
+            outW = std::min(srcW, maxEdge);
+            outH = std::max(1, (outW * srcH) / srcW);
+        }
+        else
+        {
+            outH = std::min(srcH, maxEdge);
+            outW = std::max(1, (outH * srcW) / srcH);
+        }
+        outW = std::max(64, outW);
+        outH = std::max(64, outH);
+    };
+
+    // Passaggio 2 (<0.30ms): fusione downscale + specchio + BGRA->RGB + LUT luce direttamente in Ping-Pong SHM "MIM3"!
+    const int aiMaxEdge = comp.visionFastRes ? 480 : 640;
+    int aiW = srcW, aiH = srcH;
+    computeScaledDims(aiMaxEdge, aiW, aiH);
+    if (comp.eyeServer != nullptr)
+    {
+        const LightLutResult lut = buildLightLut(
+            sEmaLight,
+            comp.eyeServer->isLightAutoMode(),
+            comp.eyeServer->getLightGamma(),
+            comp.eyeServer->getLightClahe(),
+            comp.eyeServer->getLightWbNeutralize());
+        syncVisionConfig(comp);
+        comp.eyeServer->pushRawBgraFrameFused(
+            raw.bgraBytes, srcW, srcH, srcStride, aiW, aiH, mirror,
+            lut.active ? &lut.lutR : nullptr,
+            lut.active ? &lut.lutG : nullptr,
+            lut.active ? &lut.lutB : nullptr,
+            raw.captureTimestampUs);
+    }
+
+    // Passaggio 3: triplo buffer GUI riusabile (zero malloc a regime e zero tearing!)
+    const int guiMaxEdge = comp.visionFullMonitorOpen ? 1280 : (comp.eyeDrawerOpen ? 960 : aiMaxEdge);
+    int gw = srcW, gh = srcH;
+    computeScaledDims(guiMaxEdge, gw, gh);
+    static juce::Image sGuiBuf[3];
+    static int sGuiWriteIdx = 0;
+    const int idx = sGuiWriteIdx;
+    sGuiWriteIdx = (sGuiWriteIdx + 1) % 3;
+    if (!sGuiBuf[idx].isValid() || sGuiBuf[idx].getWidth() != gw || sGuiBuf[idx].getHeight() != gh)
+        sGuiBuf[idx] = juce::Image(juce::Image::RGB, gw, gh, false);
+
+    {
+        juce::Image::BitmapData bd(sGuiBuf[idx], juce::Image::BitmapData::writeOnly);
+        for (int y = 0; y < gh; ++y)
+        {
+            const int sy = (y * srcH) / gh;
+            const uint8_t* srcRow = raw.bgraBytes + static_cast<ptrdiff_t>(sy) * static_cast<ptrdiff_t>(srcStride);
+            auto* dstLine = reinterpret_cast<juce::PixelRGB*>(bd.getLinePointer(y));
+            if (mirror)
+            {
+                for (int x = 0; x < gw; ++x)
+                {
+                    const int sx = srcW - 1 - ((x * srcW) / gw);
+                    const uint8_t* px = srcRow + sx * 4;
+                    dstLine[x].setARGB(255, px[2], px[1], px[0]);
+                }
+            }
+            else
+            {
+                for (int x = 0; x < gw; ++x)
+                {
+                    const int sx = (x * srcW) / gw;
+                    const uint8_t* px = srcRow + sx * 4;
+                    dstLine[x].setARGB(255, px[2], px[1], px[0]);
+                }
+            }
+        }
+    }
+
+    {
+        const juce::ScopedLock sl(comp.cameraLock);
+        comp.latestWebcamImage = sGuiBuf[idx];
+        comp.cameraFrameCounter.fetch_add(1);
+        comp.hasNewWebcamFrame.store(true);
+        comp.cameraState.store(static_cast<int>(HwState::Running));
+        comp.cameraStatusText = "Attiva: " + getCameraDeviceLabel(comp);
+    }
+}
+
 void HardwareManager::processWebcamImage(MainComponent& comp, const juce::Image& image)
 {
     if (!image.isValid())

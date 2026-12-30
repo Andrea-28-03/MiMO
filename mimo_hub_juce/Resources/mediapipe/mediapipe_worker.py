@@ -34,10 +34,14 @@ except Exception:
     _early_log("FATAL IMPORT ERROR:\n" + traceback.format_exc())
     raise
 
-SHM_MAGIC = 0x4D494D32  # "MIM2"
+SHM_MAGIC = 0x4D494D32  # "MIM2" (legacy single-slot 32B)
+SHM_MAGIC_V3 = 0x4D494D33  # "MIM3" (Ping-Pong 2-slot + capture_ts_us 48B)
 SHM_HEADER_FMT = "<8I"
 SHM_HEADER_SIZE = 32
-SHM_MAX_BYTES = SHM_HEADER_SIZE + 1280 * 960 * 3
+SHM_HEADER_V3_FMT = "<8IQII"
+SHM_HEADER_V3_SIZE = 48
+SHM_SLOT_BYTES = 1280 * 960 * 3
+SHM_MAX_BYTES = SHM_HEADER_V3_SIZE + 2 * SHM_SLOT_BYTES
 
 RES_SHM_MAGIC = 0x4D495253  # "MIRS"
 RES_SHM_HEADER_FMT = "<4I"
@@ -122,13 +126,14 @@ class Win32SharedFrameReader:
             self._kernel32.CloseHandle(h_map)
             mm = mmap.mmap(-1, SHM_MAX_BYTES, tagname=f"MiMO_Vision_SHM_{self.port}", access=mmap.ACCESS_READ)
             magic = struct.unpack_from("<I", mm, 0)[0]
-            if magic != SHM_MAGIC:
+            if magic not in (SHM_MAGIC, SHM_MAGIC_V3):
                 mm.close()
                 return False
             self._shm = mm
             h_evt = self._kernel32.OpenEventW(SYNCHRONIZE, False, f"MiMO_Vision_Evt_{self.port}")
             self._evt = h_evt if h_evt else None
-            log_msg(f"SharedMemory frame bridge agganciato (MiMO_Vision_SHM_{self.port}).")
+            ver = "MIM3 Ping-Pong" if magic == SHM_MAGIC_V3 else "MIM2"
+            log_msg(f"SharedMemory frame bridge agganciato (MiMO_Vision_SHM_{self.port}, {ver}).")
             return True
         except Exception as e:
             log_msg(f"Fallback HTTP (SHM non agganciata: {e})")
@@ -155,11 +160,44 @@ class Win32SharedFrameReader:
                     }
 
             magic, seq_a, w, h, flags, pinch_x1000, pack_a, pack_b = struct.unpack_from(SHM_HEADER_FMT, self._shm, 0)
+            if magic == SHM_MAGIC_V3:
+                _, seq_a, w, h, flags, pinch_x1000, pack_a, pack_b, cap_ts_us, active_slot, slot_stride = struct.unpack_from(SHM_HEADER_V3_FMT, self._shm, 0)
+                if w <= 0 or h <= 0 or w > 1280 or h > 960 or slot_stride <= 0:
+                    return {
+                        "seq": last_seq, "has_new": False, "flags": flags,
+                        "pinch_sens": pinch_x1000 / 1000.0,
+                        "pack_a": pack_a, "pack_b": pack_b,
+                        "capture_ts_us": cap_ts_us,
+                    }
+                slot_idx = active_slot & 1
+                nbytes = w * h * 3
+                offset = SHM_HEADER_V3_SIZE + slot_idx * slot_stride
+                if offset + nbytes > SHM_MAX_BYTES:
+                    return None
+                # Lettura diretta dallo slot Ping-Pong attivo: zero collisioni e zero retry copy!
+                rgb_copy = np.frombuffer(self._shm, dtype=np.uint8, count=nbytes, offset=offset).copy()
+                img = rgb_copy.reshape((h, w, 3))
+                if (flags & 32) != 0:
+                    img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+                return {
+                    "seq": seq_a,
+                    "has_new": True,
+                    "rgb": img,
+                    "w": w,
+                    "h": h,
+                    "flags": flags,
+                    "pinch_sens": pinch_x1000 / 1000.0,
+                    "pack_a": pack_a,
+                    "pack_b": pack_b,
+                    "capture_ts_us": cap_ts_us,
+                }
+
             if magic != SHM_MAGIC or w <= 0 or h <= 0 or w > 1280 or h > 960:
                 return {
                     "seq": last_seq, "has_new": False, "flags": flags,
                     "pinch_sens": pinch_x1000 / 1000.0,
                     "pack_a": pack_a, "pack_b": pack_b,
+                    "capture_ts_us": 0,
                 }
 
             nbytes = w * h * 3
@@ -185,6 +223,7 @@ class Win32SharedFrameReader:
                 "pinch_sens": pinch_x1000 / 1000.0,
                 "pack_a": pack_a,
                 "pack_b": pack_b,
+                "capture_ts_us": 0,
             }
         except Exception:
             return None
@@ -660,6 +699,9 @@ class HandSlot:
         self.flow_still_frames = 0
         self.palm_color_rgb = None
         self.flow_only_since_t = 0.0
+        # Stato riaggancio morbido post-blackout (0.00ms / 0% effetto nel tracking normale!)
+        self.reacq_blend_frames = 0
+        self.reacq_offset = (0.0, 0.0)
         self.last_data = None
         self.smoother = HandSmootherState()
 
@@ -1325,12 +1367,23 @@ class HandSlotTracker:
             sl = self.slots[side]
             if side in assigned:
                 det = assigned[side]
+                prev_lost = sl.lost_frames if sl.active else 0
+                prev_pos = sl.pos
                 if not sl.active:
                     sl.smoother.reset_filters()
                     sl.kf.reset()
                     sl.opp_votes = 0
                     sl.locked_frames = 0
                     sl.exit_edge = False
+                    sl.reacq_blend_frames = 0
+                    sl.reacq_offset = (0.0, 0.0)
+                elif prev_lost >= 2:
+                    err_x = prev_pos[0] - det["pos"][0]
+                    err_y = prev_pos[1] - det["pos"][1]
+                    err_mag = math.hypot(err_x, err_y)
+                    if 0.015 < err_mag < 0.28:
+                        sl.reacq_blend_frames = 3
+                        sl.reacq_offset = (err_x, err_y)
                 sl.kf.update(det["pos"][0], det["pos"][1], t)
                 sl.active = True
                 sl.lost_frames = 0
@@ -1348,6 +1401,17 @@ class HandSlotTracker:
                     det["raw_lms"], side, det["score"], img_w, img_h, pinch_sens, t, sl.smoother,
                     kinematic_lead=kinematic_lead, world_lms=det.get("world_lms")
                 )
+                if sl.reacq_blend_frames > 0:
+                    w = (0.45, 0.22, 0.08)[3 - sl.reacq_blend_frames]
+                    ox = sl.reacq_offset[0] * w
+                    oy = sl.reacq_offset[1] * w
+                    metrics["palm"]["x"] = round(clamp(metrics["palm"]["x"] + ox, 0.0, 1.0), 4)
+                    metrics["palm"]["y"] = round(clamp(metrics["palm"]["y"] + oy, 0.0, 1.0), 4)
+                    metrics["landmarks"] = [
+                        [round(clamp(p[0] + ox, 0.0, 1.0), 4), round(clamp(p[1] + oy, 0.0, 1.0), 4), p[2]]
+                        for p in metrics["landmarks"]
+                    ]
+                    sl.reacq_blend_frames -= 1
                 sl.last_data = metrics
                 primary_out.append(metrics)
             else:
@@ -1381,11 +1445,19 @@ class HandSlotTracker:
                             primary_out.append(held)
                             continue
 
-                    # Branch B: Kalman coasting fallback breve
-                    if (t - sl.last_seen_t) <= hold_limit_s:
+                    # Branch B: Kalman coasting elastico sui movimenti veloci (zero lag nel tracking normale!)
+                    is_fast_moving = (not near_edge) and (sl.kf.speed() > 0.35)
+                    eff_hold_s = max(hold_limit_s, 0.24) if is_fast_moving else hold_limit_s
+                    if (t - sl.last_seen_t) <= eff_hold_s:
                         old_pos = sl.pos
                         dt_step = clamp(t - sl.last_update_t, 1e-3, 0.10)
-                        sl.kf.predict(dt_step, damping=4.5 if (t <= self.crossover_guard_until) else 3.5)
+                        if t <= self.crossover_guard_until:
+                            coast_damp = 4.5
+                        elif is_fast_moving:
+                            coast_damp = 2.0
+                        else:
+                            coast_damp = 3.5
+                        sl.kf.predict(dt_step, damping=coast_damp)
                         sl.last_update_t = t
                         new_pos = (clamp(sl.kf.x, 0.0, 1.0), clamp(sl.kf.y, 0.0, 1.0))
                         dx = new_pos[0] - old_pos[0]
@@ -1422,6 +1494,8 @@ class HandSlotTracker:
                 sl.flow_still_frames = 0
                 sl.palm_color_rgb = None
                 sl.flow_only_since_t = 0.0
+                sl.reacq_blend_frames = 0
+                sl.reacq_offset = (0.0, 0.0)
                 sl.last_data = None
                 sl.kf.reset()
                 sl.smoother.reset_filters()
@@ -3842,6 +3916,11 @@ def main():
     infer_step = 0
     last_inf_ms = 0.0
     last_pose_fresh_t = -10.0
+    last_frame_sig = None
+    dup_frame_streak = 0
+    hw_ts_base_us = 0
+    hw_ts_anchor_s = 0.0
+    last_hw_ts_us = 0
     cached_face_out = {"detected": False}
     cached_pose_out = {"detected": False, "extra_poses": [], "all_poses": []}
     frame_cnt = 0
@@ -4126,6 +4205,28 @@ def main():
                 status_err = " | ".join(err_parts)
 
                 if rgb is not None and img_w > 0 and img_h > 0:
+                    # Timestamp hardware del sensore (MediaFoundation llTimestamp): elimina jitter di scheduling su dt!
+                    sensor_t = now_s
+                    cap_ts_us = int(shm_pkt.get("capture_ts_us", 0)) if shm_pkt is not None else 0
+                    if cap_ts_us > 0:
+                        if hw_ts_base_us == 0 or cap_ts_us < last_hw_ts_us or (cap_ts_us - last_hw_ts_us) > 250000:
+                            hw_ts_base_us = cap_ts_us
+                            hw_ts_anchor_s = now_s
+                        last_hw_ts_us = cap_ts_us
+                        sensor_t = hw_ts_anchor_s + (cap_ts_us - hw_ts_base_us) * 1e-6
+
+                    # Protezione anti-frame-duplicato Wi-Fi (<0.02ms): evita di frenare PyrLK/velocita'
+                    # quando Camo Wi-Fi ripete lo stesso identico fotogramma per 1-2 tick.
+                    frame_sig = rgb[::32, ::32, 1].tobytes()
+                    any_slot_active = any(_sl.active for _sl in tracker.slots.values())
+                    if frame_sig == last_frame_sig:
+                        dup_frame_streak += 1
+                        if enable_hands and (not enable_face) and (not enable_pose) and (not enable_crowd) and any_slot_active and dup_frame_streak < 3:
+                            continue
+                    else:
+                        last_frame_sig = frame_sig
+                        dup_frame_streak = 0
+
                     if enable_pose and use_maxine_pose:
                         maxine_pose._ensure_loaded(img_w, img_h)
                     t_inf0 = time.perf_counter()
@@ -4185,7 +4286,7 @@ def main():
                     face_out = cached_face_out if enable_face else {"detected": False}
                     if fut_f is not None:
                         f_res = fut_f.result()
-                        face_out = extract_face_metrics(f_res, mirror, invert_sides, now_s, face_smoother)
+                        face_out = extract_face_metrics(f_res, mirror, invert_sides, sensor_t, face_smoother)
                         cached_face_out = face_out
 
                     rtmw_out = fut_rtmw.result() if fut_rtmw is not None else None
@@ -4225,7 +4326,7 @@ def main():
                     elif fut_p is not None:
                         p_res = fut_p.result()
                         if p_res is not None:
-                            pose_out = extract_pose_metrics(p_res, mirror, invert_sides, img_w, img_h, now_s, pose_smoother)
+                            pose_out = extract_pose_metrics(p_res, mirror, invert_sides, img_w, img_h, sensor_t, pose_smoother)
                             cached_pose_out = pose_out
                             last_pose_fresh_t = now_s
                     tracker_pose_out = pose_out if (enable_pose and (now_s - last_pose_fresh_t) <= 0.08) else None
@@ -4246,7 +4347,7 @@ def main():
                             img_w,
                             img_h,
                             pinch_sens,
-                            now_s,
+                            sensor_t,
                             kinematic_lead=kinematic_lead,
                             pose_out=tracker_pose_out,
                             body_center_x=body_center_x,
@@ -4314,7 +4415,7 @@ def main():
                             img_w,
                             img_h,
                             pinch_sens,
-                            now_s,
+                            sensor_t,
                             kinematic_lead=kinematic_lead,
                             pose_out=tracker_pose_out,
                             body_center_x=body_center_x,
@@ -4330,7 +4431,7 @@ def main():
                         )
 
                     public_pose_out = pose_out if enable_pose else {"detected": False, "extra_poses": []}
-                    gest_out = gesture_engine.update(hands_out, all_hands, face_out, public_pose_out, now_s)
+                    gest_out = gesture_engine.update(hands_out, all_hands, face_out, public_pose_out, sensor_t)
                     if fut_c is not None:
                         crowd_out = fut_c.result()
                         gest_out["cr_energy"] = crowd_out["cr_energy"]

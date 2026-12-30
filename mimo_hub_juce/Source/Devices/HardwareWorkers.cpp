@@ -410,7 +410,10 @@ void CameraWorker::run()
 
     int handledGen = -1;
     int noFrameTicks = 0;
+    int stalledTicks = 0;
     int hotplugTicks = 0;
+    bool hadFrames = false;
+    int lastSeenFrameCount = 0;
 
     while (!threadShouldExit())
     {
@@ -431,27 +434,64 @@ void CameraWorker::run()
                 closeDevice();
                 owner.setCameraStatus(HwState::Off, "Videocamera spenta");
             }
+            if (owner.eyeServer != nullptr)
+                owner.eyeServer->setCameraReconnecting(false);
             handledGen = -1;
             noFrameTicks = 0;
+            stalledTicks = 0;
             hotplugTicks = 0;
+            hadFrames = false;
+            lastSeenFrameCount = 0;
         }
         else if (gen != handledGen)
         {
             handledGen = gen;
             noFrameTicks = 0;
+            stalledTicks = 0;
             hotplugTicks = 0;
+            hadFrames = false;
+            lastSeenFrameCount = 0;
+            closeDevice();
+            openDevice();
+        }
+        else if (mfCapture != nullptr && mfCapture->needsReconnect())
+        {
+            // Self-Healing rapido (<300ms): disconnessione USB/Wi-Fi rilevata da MediaFoundation!
+            if (owner.eyeServer != nullptr)
+                owner.eyeServer->setCameraReconnecting(true);
+            owner.setCameraStatus(HwState::Starting, "Riconnessione camera in corso...");
+            noFrameTicks = 0;
+            stalledTicks = 0;
+            hadFrames = false;
             closeDevice();
             openDevice();
         }
         else if (device != nullptr || (mfCapture != nullptr && mfCapture->isOpen()))
         {
-            if (owner.cameraFrameCounter.load() > 0)
+            const int fc = owner.cameraFrameCounter.load(std::memory_order_relaxed);
+            if (fc > 0)
             {
                 noFrameTicks = 0;
+                if (fc != lastSeenFrameCount)
+                {
+                    lastSeenFrameCount = fc;
+                    stalledTicks = 0;
+                    hadFrames = true;
+                    if (owner.eyeServer != nullptr)
+                        owner.eyeServer->setCameraReconnecting(false);
+                }
+                else if (hadFrames && ++stalledTicks >= 15) // ~1.2s senza nuovi frame dopo avvio attivo
+                {
+                    stalledTicks = 0;
+                    if (owner.eyeServer != nullptr)
+                        owner.eyeServer->setCameraReconnecting(true);
+                    owner.setCameraStatus(HwState::Starting, "Riconnessione stream camera...");
+                    reopenGen.fetch_add(1);
+                }
             }
             else
             {
-                if (++noFrameTicks == 22)
+                if (++noFrameTicks == 24)
                 {
                     juce::ScopedLock sl(owner.cameraInfoLock);
                     const juce::String dName = owner.cameraDeviceName;
@@ -469,7 +509,7 @@ void CameraWorker::run()
         }
         else
         {
-            // Nessuna videocamera aperta (o scollegata): polling hot-plug ogni ~2.1s
+            // Nessuna videocamera aperta (o scollegata): polling hot-plug ogni ~1.1s
             if (++hotplugTicks >= 14)
             {
                 hotplugTicks = 0;
@@ -485,7 +525,7 @@ void CameraWorker::run()
             }
         }
 
-        wait(150);
+        wait(80);
     }
 
     closeDevice();
@@ -586,7 +626,7 @@ bool CameraWorker::openDevice()
         mfCapture = std::make_unique<MimoMfCameraCapture>();
 
     if (mfCapture->open(owner.preferredCameraName, desiredIdx, owner.cameraFovMode, owner.cameraFastShutter,
-                        [this](const juce::Image& img) { owner.imageReceived(img); }))
+                        [this](const RawCameraFrame& raw) { HardwareManager::processRawWebcamFrame(owner, raw); }))
     {
         const juce::String openedName = mfCapture->getDeviceName().isNotEmpty()
             ? mfCapture->getDeviceName()

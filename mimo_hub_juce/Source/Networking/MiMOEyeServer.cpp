@@ -1,31 +1,19 @@
 #include "MiMOEyeServer.h"
+#include "../Audio/AudioEngine.h"
+#include "../Devices/Win32MmcssGuard.h"
 #include "../Vision/MimoNativeOnnxVisionEngine.h"
 #include <cmath>
 #include <cstring>
-
-#if JUCE_WINDOWS
-extern "C"
-{
-    __declspec(dllimport) void* __stdcall CreateFileMappingW(void* hFile, void* lpAttributes, unsigned long flProtect,
-                                                               unsigned long dwMaximumSizeHigh, unsigned long dwMaximumSizeLow, const wchar_t* lpName);
-    __declspec(dllimport) void* __stdcall MapViewOfFile(void* hFileMappingObject, unsigned long dwDesiredAccess,
-                                                        unsigned long dwFileOffsetHigh, unsigned long dwFileOffsetLow, size_t dwNumberOfBytesToMap);
-    __declspec(dllimport) int __stdcall UnmapViewOfFile(const void* lpBaseAddress);
-    __declspec(dllimport) void* __stdcall CreateEventW(void* lpEventAttributes, int bManualReset, int bInitialState, const wchar_t* lpName);
-    __declspec(dllimport) int __stdcall SetEvent(void* hEvent);
-    __declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void* hHandle, unsigned long dwMilliseconds);
-    __declspec(dllimport) int __stdcall CloseHandle(void* hObject);
-}
-#endif
 
 namespace mimo
 {
 
 namespace
 {
-constexpr uint32_t kShmMagic = 0x4D494D32u; // "MIM2"
-constexpr size_t kShmHeaderSize = 32u;
-constexpr size_t kShmMaxBytes = kShmHeaderSize + 1280u * 960u * 3u;
+constexpr uint32_t kShmMagic = 0x4D494D33u; // "MIM3" (Ping-Pong 2-slot + capture_ts_us)
+constexpr size_t kShmHeaderSize = 48u;
+constexpr size_t kShmSlotBytes = 1280u * 960u * 3u;
+constexpr size_t kShmMaxBytes = kShmHeaderSize + 2u * kShmSlotBytes;
 
 constexpr uint32_t kResShmMagic = 0x4D495253u; // "MIRS"
 constexpr size_t kResShmHeaderSize = 16u;
@@ -216,6 +204,7 @@ public:
 private:
     void run() override
     {
+        ScopedMmcssTask mmcss(L"Capture");
         int crashRestarts = 0;
 
         while (!threadShouldExit())
@@ -315,6 +304,141 @@ private:
 };
 
 // =============================================================================
+// Direct Audio Modulation Thread (250 Hz / 4 ms, MMCSS "Pro Audio")
+// Indipendente dal thread GUI: nessuna scattosita' audio anche sotto carico UI!
+// =============================================================================
+class MiMOEyeServer::DirectAudioModThread : public juce::Thread
+{
+public:
+    explicit DirectAudioModThread(MiMOEyeServer& ownerServer)
+        : juce::Thread("MiMODirectVisionMod"), owner(ownerServer)
+    {
+        startThread(juce::Thread::Priority::high);
+    }
+
+    ~DirectAudioModThread() override
+    {
+        signalThreadShouldExit();
+        stopThread(1000);
+    }
+
+private:
+    static float extractSourceValue(const HandTrackingState& st,
+                                    DirectVisionModRoute::SourceKind kind,
+                                    bool dxPalmOn, bool dxFingOn,
+                                    bool sxPalmOn, bool sxFingOn) noexcept
+    {
+        using K = DirectVisionModRoute::SourceKind;
+        switch (kind)
+        {
+            case K::DxPalmX:  return (st.hasHand && dxPalmOn) ? st.palmX : -1.0f;
+            case K::DxPalmY:  return (st.hasHand && dxPalmOn) ? st.palmY : -1.0f;
+            case K::DxPalmZ:  return (st.hasHand && dxPalmOn) ? st.palmZ : -1.0f;
+            case K::DxFist:   return (st.hasHand && dxPalmOn) ? st.fist : -1.0f;
+            case K::DxTilt:   return (st.hasHand && dxPalmOn) ? st.handTilt : -1.0f;
+            case K::DxFlex0:  return (st.hasHand && dxFingOn) ? st.fingerFlex[0] : -1.0f;
+            case K::DxFlex1:  return (st.hasHand && dxFingOn) ? st.fingerFlex[1] : -1.0f;
+            case K::DxFlex2:  return (st.hasHand && dxFingOn) ? st.fingerFlex[2] : -1.0f;
+            case K::DxFlex3:  return (st.hasHand && dxFingOn) ? st.fingerFlex[3] : -1.0f;
+            case K::DxFlex4:  return (st.hasHand && dxFingOn) ? st.fingerFlex[4] : -1.0f;
+            case K::DxPinch0: return (st.hasHand && dxFingOn) ? st.pinches[0] : -1.0f;
+            case K::DxPinch1: return (st.hasHand && dxFingOn) ? st.pinches[1] : -1.0f;
+            case K::DxPinch2: return (st.hasHand && dxFingOn) ? st.pinches[2] : -1.0f;
+            case K::DxPinch3: return (st.hasHand && dxFingOn) ? st.pinches[3] : -1.0f;
+            case K::SxPalmX:  return (st.hasSecondaryHand && sxPalmOn) ? st.secondaryPalmX : -1.0f;
+            case K::SxPalmY:  return (st.hasSecondaryHand && sxPalmOn) ? st.secondaryPalmY : -1.0f;
+            case K::SxPalmZ:  return (st.hasSecondaryHand && sxPalmOn) ? st.secondaryPalmZ : -1.0f;
+            case K::SxFist:   return (st.hasSecondaryHand && sxPalmOn) ? st.secondaryFist : -1.0f;
+            case K::SxTilt:   return (st.hasSecondaryHand && sxPalmOn) ? st.secondaryHandTilt : -1.0f;
+            case K::SxFlex0:  return (st.hasSecondaryHand && sxFingOn) ? st.secondaryFingerFlex[0] : -1.0f;
+            case K::SxFlex1:  return (st.hasSecondaryHand && sxFingOn) ? st.secondaryFingerFlex[1] : -1.0f;
+            case K::SxFlex2:  return (st.hasSecondaryHand && sxFingOn) ? st.secondaryFingerFlex[2] : -1.0f;
+            case K::SxFlex3:  return (st.hasSecondaryHand && sxFingOn) ? st.secondaryFingerFlex[3] : -1.0f;
+            case K::SxFlex4:  return (st.hasSecondaryHand && sxFingOn) ? st.secondaryFingerFlex[4] : -1.0f;
+            case K::SxPinch0: return (st.hasSecondaryHand && sxFingOn) ? st.secondaryPinches[0] : -1.0f;
+            case K::SxPinch1: return (st.hasSecondaryHand && sxFingOn) ? st.secondaryPinches[1] : -1.0f;
+            case K::SxPinch2: return (st.hasSecondaryHand && sxFingOn) ? st.secondaryPinches[2] : -1.0f;
+            case K::SxPinch3: return (st.hasSecondaryHand && sxFingOn) ? st.secondaryPinches[3] : -1.0f;
+        }
+        return -1.0f;
+    }
+
+    void run() override
+    {
+        ScopedMmcssTask mmcss(L"Pro Audio");
+        std::vector<DirectVisionModRoute> localRoutes;
+        while (!threadShouldExit())
+        {
+            audio::AudioEngine* eng = owner.directAudioEngine;
+            std::atomic<float>* cutoffPtr = owner.directSynthCutoffHz;
+            const bool allow3D = owner.directAllowHand3D.load(std::memory_order_relaxed);
+            bool hasWork = allow3D;
+            {
+                const juce::ScopedLock sl(owner.directModLock);
+                localRoutes = owner.directModRoutes;
+                hasWork = hasWork || !localRoutes.empty();
+            }
+
+            if (eng == nullptr || !hasWork)
+            {
+                wait(12);
+                continue;
+            }
+
+            const HandTrackingState st = owner.getLatestState();
+            const bool dxPalmOn = owner.directDxPalmOn.load(std::memory_order_relaxed);
+            const bool dxFingOn = owner.directDxFingersOn.load(std::memory_order_relaxed);
+            const bool sxPalmOn = owner.directSxPalmOn.load(std::memory_order_relaxed);
+            const bool sxFingOn = owner.directSxFingersOn.load(std::memory_order_relaxed);
+
+            if (allow3D && st.hasHand)
+            {
+                eng->setHand3D(st.palmX, st.palmY, st.palmZ, true);
+                eng->setHandFingers(st.fingerFlex, st.fist, st.handTilt, true);
+                owner.directHandWasActive = true;
+            }
+            else if (owner.directHandWasActive && !owner.cameraReconnecting.load(std::memory_order_acquire))
+            {
+                eng->setHand3D(0.5f, 0.5f, 0.5f, false);
+                eng->setHandFingers({ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f }, 0.0f, 0.5f, false);
+                owner.directHandWasActive = false;
+            }
+
+            for (size_t i = 0; i < localRoutes.size(); ++i)
+            {
+                auto& r = localRoutes[i];
+                const float rawVal = extractSourceValue(st, r.source, dxPalmOn, dxFingOn, sxPalmOn, sxFingOn);
+                if (rawVal < 0.0f)
+                    continue;
+                const float clamped = juce::jlimit(0.0f, 1.0f, rawVal);
+                float nextVal = clamped;
+                if (r.smoothedVal >= 0.0f && std::abs(clamped - r.smoothedVal) < 0.35f)
+                    nextVal = r.smoothedVal + 0.78f * (clamped - r.smoothedVal);
+                r.smoothedVal = nextVal;
+
+                if (r.isDirectToneCutoff && cutoffPtr != nullptr)
+                    cutoffPtr->store(120.0f + nextVal * 6800.0f, std::memory_order_relaxed);
+                else if (r.targetNodeId.isNotEmpty() && r.targetParamKey.isNotEmpty())
+                    eng->setModulation(r.targetNodeId, r.targetParamKey, nextVal);
+            }
+
+            {
+                const juce::ScopedLock sl(owner.directModLock);
+                if (owner.directModRoutes.size() == localRoutes.size())
+                {
+                    for (size_t i = 0; i < localRoutes.size(); ++i)
+                        owner.directModRoutes[i].smoothedVal = localRoutes[i].smoothedVal;
+                }
+            }
+
+            wait(4); // 250 Hz real-time modulation tick!
+        }
+    }
+
+    MiMOEyeServer& owner;
+};
+
+// =============================================================================
 // MiMOEyeServer Implementazione
 // =============================================================================
 MiMOEyeServer::MiMOEyeServer(int httpPortToUse, int oscPortToUse)
@@ -339,6 +463,9 @@ void MiMOEyeServer::startServer()
     initSharedMemory();
     connect(oscPort);
 
+    if (directModThread == nullptr)
+        directModThread = std::make_unique<DirectAudioModThread>(*this);
+
     // DirectML GPU (nativeOnnx) viene avviato solo su scelta esplicita dell'utente per non saturare OpenGL!
     startThread();
 }
@@ -347,6 +474,8 @@ void MiMOEyeServer::stopServer()
 {
     signalThreadShouldExit();
     disconnect();
+
+    directModThread.reset();
 
     if (nativeOnnx != nullptr)
     {
@@ -792,7 +921,7 @@ void MiMOEyeServer::writeSharedMemoryHeaderOnly()
 #if JUCE_WINDOWS
     if (shmPtr == nullptr)
         return;
-    uint32_t hdr[8] {};
+    uint32_t hdr[12] {};
     hdr[0] = kShmMagic;
     hdr[1] = latestFrameSeq.load();
     hdr[2] = static_cast<uint32_t>(lastFrameW.load());
@@ -830,6 +959,12 @@ void MiMOEyeServer::writeSharedMemoryHeaderOnly()
     const uint32_t bgU8  = crowdBgCaptureSeq.load() & 0xFFu;
     const uint32_t exU8  = crowdExcludeTopStrip.load() ? 1u : 0u;
     hdr[7] = wbU8 | (csU8 << 8) | (bgU8 << 16) | (exU8 << 24);
+
+    const uint64_t tsUs = lastCaptureTsUs.load(std::memory_order_relaxed);
+    hdr[8] = static_cast<uint32_t>(tsUs & 0xFFFFFFFFull);
+    hdr[9] = static_cast<uint32_t>((tsUs >> 32) & 0xFFFFFFFFull);
+    hdr[10] = activeShmSlot.load(std::memory_order_relaxed) & 1u;
+    hdr[11] = static_cast<uint32_t>(kShmSlotBytes);
 
     std::memcpy(shmPtr, hdr, sizeof(hdr));
 #endif
@@ -1128,7 +1263,12 @@ HandTrackingState MiMOEyeServer::getLatestState()
         return frozenHandState;
 
     // Se il worker AI non risponde da oltre 1.2s, non esporre mani congelate/fantasma
+    // Eccezione Musical Value Hold: durante una riconnessione USB/Wi-Fi breve (<1.5s), mantieni gli ultimi valori!
     const juce::int64 now = juce::Time::currentTimeMillis();
+    const bool inHoldGrace = cameraReconnecting.load(std::memory_order_acquire)
+        && ((now - cameraReconnectStartMs.load(std::memory_order_relaxed)) < 1500);
+    if (inHoldGrace && (currentState.hasHand || currentState.hasSecondaryHand))
+        return currentState;
     if (currentState.lastTimestamp > 0 && (now - currentState.lastTimestamp) > 1200)
     {
         currentState.hasHand = false;
@@ -1342,7 +1482,197 @@ void MiMOEyeServer::triggerCrowdCaptureBg()
     writeSharedMemoryHeaderOnly();
 }
 
-void MiMOEyeServer::pushVideoFrameForAnalysis(const juce::Image& frame)
+void MiMOEyeServer::setCameraReconnecting(bool reconnecting)
+{
+    if (reconnecting)
+    {
+        if (!cameraReconnecting.exchange(true, std::memory_order_acq_rel))
+            cameraReconnectStartMs.store(juce::Time::currentTimeMillis(), std::memory_order_relaxed);
+    }
+    else
+    {
+        cameraReconnecting.store(false, std::memory_order_release);
+    }
+}
+
+void MiMOEyeServer::configureDirectAudioModHost(audio::AudioEngine* engine, std::atomic<float>* synthCutoffHz)
+{
+    directAudioEngine = engine;
+    directSynthCutoffHz = synthCutoffHz;
+}
+
+void MiMOEyeServer::updateDirectAudioModRoutes(const std::vector<DirectVisionModRoute>& routes,
+                                               bool allowHand3D,
+                                               bool dxPalmEnabled, bool dxFingersEnabled,
+                                               bool sxPalmEnabled, bool sxFingersEnabled)
+{
+    directAllowHand3D.store(allowHand3D, std::memory_order_relaxed);
+    directDxPalmOn.store(dxPalmEnabled, std::memory_order_relaxed);
+    directDxFingersOn.store(dxFingersEnabled, std::memory_order_relaxed);
+    directSxPalmOn.store(sxPalmEnabled, std::memory_order_relaxed);
+    directSxFingersOn.store(sxFingersEnabled, std::memory_order_relaxed);
+
+    const juce::ScopedLock sl(directModLock);
+    bool same = (routes.size() == directModRoutes.size());
+    if (same)
+    {
+        for (size_t i = 0; i < routes.size(); ++i)
+        {
+            if (routes[i].source != directModRoutes[i].source
+                || routes[i].isDirectToneCutoff != directModRoutes[i].isDirectToneCutoff
+                || routes[i].targetNodeId != directModRoutes[i].targetNodeId
+                || routes[i].targetParamKey != directModRoutes[i].targetParamKey)
+            {
+                same = false;
+                break;
+            }
+        }
+    }
+    if (!same)
+        directModRoutes = routes;
+}
+
+void MiMOEyeServer::pushRawBgraFrameFused(const uint8_t* bgraBytes, int srcW, int srcH, int srcStride,
+                                          int dstW, int dstH, bool mirror,
+                                          const std::array<uint8_t, 256>* lutR,
+                                          const std::array<uint8_t, 256>* lutG,
+                                          const std::array<uint8_t, 256>* lutB,
+                                          uint64_t captureTimestampUs)
+{
+    if (bgraBytes == nullptr || srcW <= 0 || srcH <= 0 || srcStride == 0 || dstW <= 0 || dstH <= 0
+        || dstW > 1280 || dstH > 960)
+        return;
+
+    // Se il motore C++ nativo ONNX e' attivo, usa un buffer temporaneo RGB compatto
+    if (shouldUseNativeOnnx())
+    {
+        juce::Image tmp(juce::Image::RGB, dstW, dstH, false);
+        {
+            juce::Image::BitmapData bd(tmp, juce::Image::BitmapData::writeOnly);
+            for (int y = 0; y < dstH; ++y)
+            {
+                const int sy = (y * srcH) / dstH;
+                const uint8_t* srcRow = bgraBytes + static_cast<ptrdiff_t>(sy) * static_cast<ptrdiff_t>(srcStride);
+                auto* dstLine = reinterpret_cast<juce::PixelRGB*>(bd.getLinePointer(y));
+                for (int x = 0; x < dstW; ++x)
+                {
+                    const int sx = mirror ? (srcW - 1 - ((x * srcW) / dstW)) : ((x * srcW) / dstW);
+                    const uint8_t* px = srcRow + sx * 4;
+                    const uint8_t r = (lutR != nullptr) ? (*lutR)[px[2]] : px[2];
+                    const uint8_t g = (lutG != nullptr) ? (*lutG)[px[1]] : px[1];
+                    const uint8_t b = (lutB != nullptr) ? (*lutB)[px[0]] : px[0];
+                    dstLine[x].setARGB(255, r, g, b);
+                }
+            }
+        }
+        nativeOnnx->submitFrame(tmp, visionMirror.load(), visionInvertSides.load(),
+                                visionPinchSensitivity.load(), visionPoseEnabled.load());
+        return;
+    }
+
+    if (nativeOnnx != nullptr && nativeOnnx->isInitializing()
+        && visionBackendMode.load() != 2
+        && !visionFaceEnabled.load()
+        && !visionCrowdEnabled.load()
+        && !visionSocialMultiPerson.load()
+        && !visionSpatialZoneMode.load())
+    {
+        return;
+    }
+
+    ensurePythonWorkerRunning();
+
+#if JUCE_WINDOWS
+    if (shmPtr != nullptr)
+    {
+        const size_t nBytes = static_cast<size_t>(dstW) * static_cast<size_t>(dstH) * 3u;
+        if (nBytes <= kShmSlotBytes)
+        {
+            uint32_t nextSeq = latestFrameSeq.load(std::memory_order_relaxed) + 1u;
+            if (nextSeq == 0u) nextSeq = 1u;
+            const uint32_t slotIdx = nextSeq & 1u;
+            uint8_t* dstPixels = static_cast<uint8_t*>(shmPtr) + kShmHeaderSize + static_cast<size_t>(slotIdx) * kShmSlotBytes;
+            const size_t rowBytes = static_cast<size_t>(dstW) * 3u;
+            const bool hasLut = (lutR != nullptr && lutG != nullptr && lutB != nullptr);
+
+            // Singolo passaggio fuso: downscale + mirror + BGRA->RGB + LUT luce direttamente in Ping-Pong SHM (zero lock!)
+            for (int y = 0; y < dstH; ++y)
+            {
+                const int sy = (y * srcH) / dstH;
+                const uint8_t* srcRow = bgraBytes + static_cast<ptrdiff_t>(sy) * static_cast<ptrdiff_t>(srcStride);
+                uint8_t* dstRow = dstPixels + static_cast<size_t>(y) * rowBytes;
+                if (mirror)
+                {
+                    if (hasLut)
+                    {
+                        for (int x = 0; x < dstW; ++x)
+                        {
+                            const int sx = srcW - 1 - ((x * srcW) / dstW);
+                            const uint8_t* px = srcRow + sx * 4;
+                            dstRow[0] = (*lutR)[px[2]];
+                            dstRow[1] = (*lutG)[px[1]];
+                            dstRow[2] = (*lutB)[px[0]];
+                            dstRow += 3;
+                        }
+                    }
+                    else
+                    {
+                        for (int x = 0; x < dstW; ++x)
+                        {
+                            const int sx = srcW - 1 - ((x * srcW) / dstW);
+                            const uint8_t* px = srcRow + sx * 4;
+                            dstRow[0] = px[2];
+                            dstRow[1] = px[1];
+                            dstRow[2] = px[0];
+                            dstRow += 3;
+                        }
+                    }
+                }
+                else
+                {
+                    if (hasLut)
+                    {
+                        for (int x = 0; x < dstW; ++x)
+                        {
+                            const int sx = (x * srcW) / dstW;
+                            const uint8_t* px = srcRow + sx * 4;
+                            dstRow[0] = (*lutR)[px[2]];
+                            dstRow[1] = (*lutG)[px[1]];
+                            dstRow[2] = (*lutB)[px[0]];
+                            dstRow += 3;
+                        }
+                    }
+                    else
+                    {
+                        for (int x = 0; x < dstW; ++x)
+                        {
+                            const int sx = (x * srcW) / dstW;
+                            const uint8_t* px = srcRow + sx * 4;
+                            dstRow[0] = px[2];
+                            dstRow[1] = px[1];
+                            dstRow[2] = px[0];
+                            dstRow += 3;
+                        }
+                    }
+                }
+            }
+
+            std::atomic_thread_fence(std::memory_order_release);
+            lastFrameW.store(dstW, std::memory_order_relaxed);
+            lastFrameH.store(dstH, std::memory_order_relaxed);
+            lastCaptureTsUs.store(captureTimestampUs, std::memory_order_relaxed);
+            activeShmSlot.store(slotIdx, std::memory_order_relaxed);
+            latestFrameSeq.store(nextSeq, std::memory_order_release);
+            writeSharedMemoryHeaderOnly();
+            if (shmEvent != nullptr)
+                SetEvent(shmEvent);
+            return;
+        }
+    }
+#endif
+}
+
+void MiMOEyeServer::pushVideoFrameForAnalysis(const juce::Image& frame, uint64_t captureTimestampUs)
 {
     if (!frame.isValid())
         return;
@@ -1382,10 +1712,10 @@ void MiMOEyeServer::pushVideoFrameForAnalysis(const juce::Image& frame)
     if (shmPtr != nullptr)
     {
         const size_t nBytes = static_cast<size_t>(fw) * static_cast<size_t>(fh) * 3u;
-        if (kShmHeaderSize + nBytes <= kShmMaxBytes)
+        if (nBytes <= kShmSlotBytes)
         {
-            const juce::ScopedLock sl(frameLock);
-            uint8_t* dstPixels = static_cast<uint8_t*>(shmPtr) + kShmHeaderSize;
+            const uint32_t slotIdx = nextSeq & 1u;
+            uint8_t* dstPixels = static_cast<uint8_t*>(shmPtr) + kShmHeaderSize + static_cast<size_t>(slotIdx) * kShmSlotBytes;
             juce::Image::BitmapData bd(frame, juce::Image::BitmapData::readOnly);
             const size_t rowBytes = static_cast<size_t>(fw) * 3u;
             const int pixelStride = bd.pixelStride;
@@ -1416,10 +1746,15 @@ void MiMOEyeServer::pushVideoFrameForAnalysis(const juce::Image& frame)
                     }
                 }
             }
+            const uint64_t tsUs = (captureTimestampUs > 0)
+                ? captureTimestampUs
+                : static_cast<uint64_t>(juce::Time::getMillisecondCounterHiRes() * 1000.0);
             std::atomic_thread_fence(std::memory_order_release);
-            lastFrameW.store(fw);
-            lastFrameH.store(fh);
-            latestFrameSeq.store(nextSeq);
+            lastFrameW.store(fw, std::memory_order_relaxed);
+            lastFrameH.store(fh, std::memory_order_relaxed);
+            lastCaptureTsUs.store(tsUs, std::memory_order_relaxed);
+            activeShmSlot.store(slotIdx, std::memory_order_relaxed);
+            latestFrameSeq.store(nextSeq, std::memory_order_release);
             writeSharedMemoryHeaderOnly();
             if (shmEvent != nullptr)
                 SetEvent(shmEvent);

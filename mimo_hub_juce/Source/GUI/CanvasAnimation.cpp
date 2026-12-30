@@ -56,11 +56,63 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
         }
     }
     if (!anyModCable)
+    {
+        if (comp.eyeServer != nullptr)
+        {
+            const bool allowDirect3D = !(comp.activeTab == MainComponent::ActiveTab::Timeline
+                                         && !comp.audioEngine.getGlobalTransport().getSnapshot().recording);
+            comp.eyeServer->configureDirectAudioModHost(&comp.audioEngine, &comp.synthFilterCutoffHz);
+            comp.eyeServer->updateDirectAudioModRoutes(
+                {}, allowDirect3D && comp.isHandEnabled(false),
+                comp.isGroupEnabled("eye_dx_palm"), comp.isGroupEnabled("eye_dx_fingers"),
+                comp.isGroupEnabled("eye_sx_palm"), comp.isGroupEnabled("eye_sx_fingers"));
+        }
         return;
+    }
+
+    std::vector<DirectVisionModRoute> directModRoutes;
+    const auto trDirectSnap = comp.audioEngine.getGlobalTransport().getSnapshot();
+    const bool timelineGhostActive = (comp.activeTab == MainComponent::ActiveTab::Timeline || comp.timeline.ghostHandsEnabled)
+                                     && trDirectSnap.playing && !trDirectSnap.recording;
+
+    auto mapHandModPin = [](const juce::String& pin, DirectVisionModRoute::SourceKind& outKind) -> bool
+    {
+        using K = DirectVisionModRoute::SourceKind;
+        if      (pin == "mod:dx_x" || pin == "mod:x")                          { outKind = K::DxPalmX;  return true; }
+        else if (pin == "mod:dx_y" || pin == "mod:y")                          { outKind = K::DxPalmY;  return true; }
+        else if (pin == "mod:dx_z" || pin == "mod:z" || pin == "mod:mot")      { outKind = K::DxPalmZ;  return true; }
+        else if (pin == "mod:dx_fist" || pin == "mod:fist")                    { outKind = K::DxFist;   return true; }
+        else if (pin == "mod:dx_tilt" || pin == "mod:tilt")                    { outKind = K::DxTilt;   return true; }
+        else if (pin == "mod:dx_thumb" || pin == "mod:thumb")                  { outKind = K::DxFlex0;  return true; }
+        else if (pin == "mod:dx_idx" || pin == "mod:idx")                      { outKind = K::DxFlex1;  return true; }
+        else if (pin == "mod:dx_mid" || pin == "mod:mid")                      { outKind = K::DxFlex2;  return true; }
+        else if (pin == "mod:dx_rng" || pin == "mod:rng")                      { outKind = K::DxFlex3;  return true; }
+        else if (pin == "mod:dx_pky" || pin == "mod:pky")                      { outKind = K::DxFlex4;  return true; }
+        else if (pin == "mod:pinch_idx" || pin == "mod:dx_pinch_idx")          { outKind = K::DxPinch0; return true; }
+        else if (pin == "mod:pinch_mid" || pin == "mod:dx_pinch_mid")          { outKind = K::DxPinch1; return true; }
+        else if (pin == "mod:pinch_rng" || pin == "mod:dx_pinch_rng")          { outKind = K::DxPinch2; return true; }
+        else if (pin == "mod:pinch_pky" || pin == "mod:dx_pinch_pky")          { outKind = K::DxPinch3; return true; }
+        else if (pin == "mod:sx_x")                                            { outKind = K::SxPalmX;  return true; }
+        else if (pin == "mod:sx_y")                                            { outKind = K::SxPalmY;  return true; }
+        else if (pin == "mod:sx_z")                                            { outKind = K::SxPalmZ;  return true; }
+        else if (pin == "mod:sx_fist")                                         { outKind = K::SxFist;   return true; }
+        else if (pin == "mod:sx_tilt")                                         { outKind = K::SxTilt;   return true; }
+        else if (pin == "mod:sx_thumb")                                        { outKind = K::SxFlex0;  return true; }
+        else if (pin == "mod:sx_idx")                                          { outKind = K::SxFlex1;  return true; }
+        else if (pin == "mod:sx_mid")                                          { outKind = K::SxFlex2;  return true; }
+        else if (pin == "mod:sx_rng")                                          { outKind = K::SxFlex3;  return true; }
+        else if (pin == "mod:sx_pky")                                          { outKind = K::SxFlex4;  return true; }
+        else if (pin == "mod:sx_pinch_idx")                                    { outKind = K::SxPinch0; return true; }
+        else if (pin == "mod:sx_pinch_mid")                                    { outKind = K::SxPinch1; return true; }
+        else if (pin == "mod:sx_pinch_rng")                                    { outKind = K::SxPinch2; return true; }
+        else if (pin == "mod:sx_pinch_pky")                                    { outKind = K::SxPinch3; return true; }
+        return false;
+    };
 
     // 3 quick passes so chained CV nodes (e.g. Eye -> Buddy Math -> Buddy Invert -> Synth) propagate with zero lag
     for (int pass = 0; pass < 3; ++pass)
     {
+
     for (const auto& c : comp.cables)
     {
         const bool isValidModTarget = c.targetPinId.startsWith("param:") ||
@@ -80,6 +132,61 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
             {
                 srcNode = &n;
                 break;
+            }
+        }
+
+        // Registra la rotta continua mani sul thread real-time 250 Hz (zero blocco da carico GUI!)
+        if (pass == 0 && srcNode != nullptr && srcNode->isHandVisionNode() && comp.isPinEnabled(srcNode->id, c.sourcePinId))
+        {
+            DirectVisionModRoute::SourceKind kind {};
+            if (mapHandModPin(c.sourcePinId, kind))
+            {
+                const bool isSxPin = (static_cast<uint8_t>(kind) >= static_cast<uint8_t>(DirectVisionModRoute::SourceKind::SxPalmX));
+                if (comp.isHandEnabled(isSxPin))
+                {
+                    DirectVisionModRoute route;
+                    route.source = kind;
+                    route.targetNodeId = c.targetNodeId;
+                    if (c.targetPinId == "inst:tone")
+                    {
+                        const bool ghosted = timelineGhostActive && comp.timeline.ghostVisualStates.count(
+                            mimo::data::TimelineProject::makeGhostKey(c.targetNodeId, "tone")) > 0;
+                        if (!ghosted)
+                        {
+                            route.isDirectToneCutoff = true;
+                            directModRoutes.push_back(std::move(route));
+                        }
+                    }
+                    else if (c.targetPinId == "mod:in" || c.targetPinId == "mod:var" || c.targetPinId == "mod:swing" || c.targetPinId == "mod:style")
+                    {
+                        route.targetParamKey = c.targetPinId;
+                        directModRoutes.push_back(std::move(route));
+                    }
+                    else if (c.targetPinId == "mod:a" || c.targetPinId == "mod:b" || c.targetPinId == "mod:c"
+                             || c.targetPinId == "mod:hand1" || c.targetPinId == "mod:hand2")
+                    {
+                        route.targetParamKey = c.targetPinId.fromFirstOccurrenceOf("mod:", false, false);
+                        directModRoutes.push_back(std::move(route));
+                    }
+                    else if (c.targetPinId == "midi:in" || c.targetPinId == "cv:pitch")
+                    {
+                        route.targetParamKey = "pitch";
+                        directModRoutes.push_back(std::move(route));
+                    }
+                    else if (c.targetPinId.startsWith("param:"))
+                    {
+                        const auto pSpec = c.targetPinId.fromFirstOccurrenceOf("param:", false, false);
+                        const juce::String pKey = pSpec.contains(".") ? pSpec.fromFirstOccurrenceOf(".", false, false) : pSpec;
+                        const bool isDiscreteUi = (pKey == "steps" || pKey == "bpm" || pKey == "root" || pKey == "type" || pKey == "program" || pKey == "bank");
+                        const bool ghosted = timelineGhostActive && comp.timeline.ghostVisualStates.count(
+                            mimo::data::TimelineProject::makeGhostKey(c.targetNodeId, pKey)) > 0;
+                        if (!isDiscreteUi && !ghosted && pKey.isNotEmpty())
+                        {
+                            route.targetParamKey = pKey;
+                            directModRoutes.push_back(std::move(route));
+                        }
+                    }
+                }
             }
         }
 
@@ -592,6 +699,19 @@ void CanvasAnimation::updateModulations(MainComponent& comp, bool& needsRepaint)
         }
     }
     } // end 2-pass CV propagation
+
+    if (comp.eyeServer != nullptr)
+    {
+        const bool allowDirectHand3D = !(comp.activeTab == MainComponent::ActiveTab::Timeline && !trDirectSnap.recording);
+        comp.eyeServer->configureDirectAudioModHost(&comp.audioEngine, &comp.synthFilterCutoffHz);
+        comp.eyeServer->updateDirectAudioModRoutes(
+            directModRoutes,
+            allowDirectHand3D && comp.isHandEnabled(false),
+            comp.isGroupEnabled("eye_dx_palm"),
+            comp.isGroupEnabled("eye_dx_fingers"),
+            comp.isGroupEnabled("eye_sx_palm"),
+            comp.isGroupEnabled("eye_sx_fingers"));
+    }
 }
 
 void CanvasAnimation::updateTimerTick(MainComponent& comp, bool& needsRepaint)

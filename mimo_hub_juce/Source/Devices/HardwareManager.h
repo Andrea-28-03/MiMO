@@ -13,6 +13,7 @@ class HardwareManager
 {
 public:
     static void processWebcamImage(MainComponent& comp, const juce::Image& image);
+    static void processRawWebcamFrame(MainComponent& comp, const RawCameraFrame& raw);
     static void updateHardwareDeviceStates(MainComponent& comp);
     static void startRealMicrophone(MainComponent& comp);
     static void stopRealMicrophone(MainComponent& comp);
