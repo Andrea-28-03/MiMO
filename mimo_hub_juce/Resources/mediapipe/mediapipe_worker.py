@@ -698,10 +698,12 @@ class HandSlot:
         self.flow_ok = False
         self.flow_still_frames = 0
         self.palm_color_rgb = None
-        self.flow_only_since_t = 0.0
         # Stato riaggancio morbido post-blackout (0.00ms / 0% effetto nel tracking normale!)
         self.reacq_blend_frames = 0
         self.reacq_offset = (0.0, 0.0)
+        # OC-SORT Observation-Centric anchors (aggiornati SOLO su detection reali, mai su coasting)
+        self.last_obs_pos = None
+        self.last_obs_t = -10.0
         self.last_data = None
         self.smoother = HandSmootherState()
 
@@ -713,10 +715,32 @@ class HandSlot:
             clamp(self.pos[1] + self.vel[1] * 0.04, 0.0, 1.0),
         )
 
-    def adaptive_gate_radius(self, t):
-        dt = clamp(float(t) - self.last_seen_t, 0.0, 0.45) if self.last_seen_t > 0.0 else 0.03
-        spd = self.kf.speed()
-        return clamp(0.16 + spd * dt * 1.45 + self.hand_scale * 0.72, 0.16, 0.40)
+    def reset_state(self, clear_memory=False):
+        self.active = False
+        self.lost_frames = 0
+        self.locked_frames = 0
+        self.vel = (0.0, 0.0)
+        self.opp_votes = 0
+        self.flow_points = None
+        self.flow_pos = None
+        self.flow_delta = (0.0, 0.0)
+        self.flow_ok = False
+        self.flow_still_frames = 0
+        self.palm_color_rgb = None
+        self.reacq_blend_frames = 0
+        self.reacq_offset = (0.0, 0.0)
+        self.last_obs_pos = None
+        self.last_obs_t = -10.0
+        self.last_data = None
+        self.kf.reset()
+        self.smoother.reset_filters()
+        if clear_memory:
+            self.exit_pos = None
+            self.exit_t = 0.0
+            self.exit_edge = False
+            self.last_known_pos = None
+            self.last_known_vel = (0.0, 0.0)
+            self.last_lost_t = -10.0
 
 
 def _pose_wrist_anchor(raw_lms, pose_out):
@@ -865,7 +889,6 @@ class HandOpticalFlowBridge:
         sl.flow_points = np.array(pts, dtype=np.float32).reshape(-1, 1, 2)
         sl.palm_color_rgb = self._sample_palm_color(proc_rgb, sl.pos)
         sl.flow_still_frames = 0
-        sl.flow_only_since_t = 0.0
 
     def predict_slots(self, slots, proc_rgb, curr_gray, fw, fh):
         for sl in slots.values():
@@ -1014,7 +1037,7 @@ class HandSlotTracker:
         self.crossover_hold_s = 0.35
         self.crossover_guard_until = -10.0
         self.exit_memory_s = 1.60
-        self.center_memory_s = 1.40
+        self.center_memory_s = 1.80
         self.single_owner_memory_s = 0.55
         self.dual_swap_votes = 0
         self.last_swap_seq = None
@@ -1028,7 +1051,8 @@ class HandSlotTracker:
             "last_seen_t", "last_update_t", "hand_scale", "exit_pos", "exit_t", "exit_edge",
             "last_known_pos", "last_known_vel", "last_known_scale", "last_lost_t",
             "flow_points", "flow_pos", "flow_delta", "flow_ok", "flow_still_frames",
-            "palm_color_rgb", "flow_only_since_t",
+            "palm_color_rgb", "reacq_blend_frames", "reacq_offset",
+            "last_obs_pos", "last_obs_t",
             "last_data", "smoother",
         )
         for fn in fields:
@@ -1036,23 +1060,6 @@ class HandSlotTracker:
             vb = getattr(sl, fn)
             setattr(sr, fn, vb)
             setattr(sl, fn, va)
-
-    def needs_border_padding(self):
-        for sl in self.slots.values():
-            if sl.active and _is_near_edge(sl.pos, margin_x=0.08, margin_y=0.08):
-                return True
-        return False
-
-    def fast_lost_slot(self, t):
-        best = None
-        best_spd = 0.45
-        for sl in self.slots.values():
-            if sl.active and sl.lost_frames == 1 and not _is_near_edge(sl.pos, 0.09, 0.09):
-                spd = sl.kf.speed()
-                if spd > best_spd:
-                    best_spd = spd
-                    best = sl
-        return best
 
     def _enrich_dets(self, raw_dets, pose_out):
         for d in raw_dets:
@@ -1158,14 +1165,15 @@ class HandSlotTracker:
         if s_r.active and s_l.active:
             avg_sc = max(0.08, 0.5 * (s_r.hand_scale + s_l.hand_scale))
             hands_sep = math.hypot(s_r.pos[0] - s_l.pos[0], s_r.pos[1] - s_l.pos[1])
-            if hands_sep < 1.35 * avg_sc:
+            if hands_sep < 1.65 * avg_sc:
                 self.crossover_guard_until = max(self.crossover_guard_until, t + self.crossover_hold_s)
         in_crossover = (t <= self.crossover_guard_until)
+        m = len(raw_dets)
 
         # Matcher bipartito unificato 2xM con Active Parameter Ownership Shield
         # - Uno slot inattivo paga +1.40 costo base: NON puo' mai rubare una mano gia' agganciata!
         # - Uno slot attivo consolidato (locked_frames >= 2) azzera anat_pen fuori crossover;
-        #   in sovrapposizione mano-sopra-mano usa chiralita' frontale + scala per non far rubare la mano davanti da quella coperta!
+        #   in sovrapposizione mano-sopra-mano (m==1) usa chiralita' frontale + scala per non far rubare la mano davanti da quella coperta!
         def det_slot_cost(det, side):
             sl = self.slots[side]
             det_pos = det["pos"]
@@ -1178,11 +1186,13 @@ class HandSlotTracker:
                 spatial_pen = 3.6 * dist
                 scale_w = 1.15 if in_crossover else 0.60
                 scale_pen = scale_w * abs(det_sc - max(0.05, sl.hand_scale)) / max(0.05, sl.hand_scale)
-                # Fuori crossover: Zero-Swap Lock totale (ignora chiralita' neurale anche su salti rapidi).
-                # Durante sovrapposizione mano-sopra-mano: se la mano visibile davanti e' frontale e nitida,
-                # usa un tie-breaker di chiralita' (0.55) cosi' lo slot coperto dietro non ruba la mano davanti!
-                if in_crossover and det.get("clarity", 0.0) >= 0.45 and det.get("score", 0.0) >= 0.85:
-                    anat_pen = 0.0 if det["native_side"] == side else (0.55 * ch_trust)
+                # Fuori crossover (o quando entrambe le mani sono visibili m>=2): Zero-Swap Lock totale
+                # cosi' il flip di chiralita' MediaPipe nei crossover rapidi non puo' mai scambiare gli slot!
+                # In occlusione mano-sopra-mano (in_crossover + 2 slot attivi + m==1 mano visibile davanti):
+                # la mano visibile davanti fa tie-break di chiralita' + scala cosi' lo slot coperto dietro non la ruba!
+                is_hand_over_hand_occl = (in_crossover and m == 1 and s_r.active and s_l.active)
+                if is_hand_over_hand_occl and det.get("clarity", 0.0) >= 0.28 and det.get("score", 0.0) >= 0.65:
+                    anat_pen = 0.0 if det["native_side"] == side else (0.75 * ch_trust)
                 elif sl.locked_frames >= 2:
                     anat_pen = 0.0
                 else:
@@ -1254,7 +1264,6 @@ class HandSlotTracker:
                     cost += (-0.28 if side == exp_side else 0.28)
             return cost
 
-        m = len(raw_dets)
         best_cost = 1e9
         best_pair = (-1, -1)
 
@@ -1362,6 +1371,7 @@ class HandSlotTracker:
         )
         primary_out = []
         hold_limit_s = self.crossover_hold_s if (t <= self.crossover_guard_until) else self.max_ghost_hold_s
+        prev_slot_pos = {s: self.slots[s].pos for s in ("Right", "Left")}
 
         for side in ("Right", "Left"):
             sl = self.slots[side]
@@ -1369,6 +1379,7 @@ class HandSlotTracker:
                 det = assigned[side]
                 prev_lost = sl.lost_frames if sl.active else 0
                 prev_pos = sl.pos
+                did_oru = False
                 if not sl.active:
                     sl.smoother.reset_filters()
                     sl.kf.reset()
@@ -1377,6 +1388,8 @@ class HandSlotTracker:
                     sl.exit_edge = False
                     sl.reacq_blend_frames = 0
                     sl.reacq_offset = (0.0, 0.0)
+                    sl.last_obs_pos = None
+                    sl.last_obs_t = -10.0
                 elif prev_lost >= 2:
                     err_x = prev_pos[0] - det["pos"][0]
                     err_y = prev_pos[1] - det["pos"][1]
@@ -1384,17 +1397,36 @@ class HandSlotTracker:
                     if 0.015 < err_mag < 0.28:
                         sl.reacq_blend_frames = 3
                         sl.reacq_offset = (err_x, err_y)
-                sl.kf.update(det["pos"][0], det["pos"][1], t)
+                    # OC-SORT Observation-Centric Re-Update (ORU, Cao et al. CVPR 2023):
+                    # ri-inizializza la velocita' dalla traiettoria reale osservata invece che dal Kalman in drift.
+                    if sl.last_obs_pos is not None:
+                        dt_obs = t - sl.last_obs_t
+                        if 0.015 <= dt_obs <= 0.65:
+                            damp_v = 0.75 if dt_obs > 0.25 else 1.0
+                            vx_oru = clamp(((det["pos"][0] - sl.last_obs_pos[0]) / dt_obs) * damp_v, -3.5, 3.5)
+                            vy_oru = clamp(((det["pos"][1] - sl.last_obs_pos[1]) / dt_obs) * damp_v, -3.5, 3.5)
+                            sl.kf.initialized = True
+                            sl.kf.x = clamp(float(det["pos"][0]), 0.0, 1.0)
+                            sl.kf.y = clamp(float(det["pos"][1]), 0.0, 1.0)
+                            sl.kf.vx = vx_oru
+                            sl.kf.vy = vy_oru
+                            sl.kf.t_last = float(t)
+                            sl.kf.px = [0.008, 0.0, 0.4]
+                            sl.kf.py = [0.008, 0.0, 0.4]
+                            did_oru = True
+                if not did_oru:
+                    sl.kf.update(det["pos"][0], det["pos"][1], t)
                 sl.active = True
                 sl.lost_frames = 0
                 sl.locked_frames += 1
                 sl.last_seen_t = t
                 sl.last_update_t = t
+                sl.last_obs_pos = det["pos"]
+                sl.last_obs_t = t
                 sl.pos = det["pos"]
                 sl.vel = (sl.kf.vx, sl.kf.vy)
                 sl.hand_scale = float(det.get("hand_scale", sl.hand_scale))
                 sl.flow_still_frames = 0
-                sl.flow_only_since_t = 0.0
                 if flow_bridge is not None and proc_rgb is not None and flow_w > 0 and flow_h > 0:
                     flow_bridge.seed_slot(sl, det["raw_lms"], proc_rgb, flow_w, flow_h)
                 metrics = compute_hand_metrics(
@@ -1417,12 +1449,30 @@ class HandSlotTracker:
             else:
                 if sl.active and sl.last_data is not None:
                     near_edge = _is_near_edge(sl.pos, margin_x=0.06, margin_y=0.06)
-                    other_sl = self.slots["Left" if side == "Right" else "Right"]
+                    other_side = "Left" if side == "Right" else "Right"
+                    other_sl = self.slots[other_side]
+                    front_live_pos = assigned[other_side]["pos"] if other_side in assigned else None
+                    front_live_sc = float(assigned[other_side].get("hand_scale", other_sl.hand_scale)) if other_side in assigned else other_sl.hand_scale
                     flow_usable = bool(sl.flow_ok and sl.flow_pos is not None)
-                    if flow_usable and other_sl.active:
-                        other_ref = other_sl.flow_pos if (other_sl.flow_ok and other_sl.flow_pos is not None) else other_sl.pos
-                        if math.hypot(sl.flow_pos[0] - other_ref[0], sl.flow_pos[1] - other_ref[1]) < 0.055:
+                    if flow_usable and (front_live_pos is not None or other_sl.active):
+                        other_ref = front_live_pos if front_live_pos is not None else (
+                            other_sl.flow_pos if (other_sl.flow_ok and other_sl.flow_pos is not None) else other_sl.pos
+                        )
+                        d_flow_front = math.hypot(sl.flow_pos[0] - other_ref[0], sl.flow_pos[1] - other_ref[1])
+                        max_sc_pair = max(sl.hand_scale, front_live_sc)
+                        min_flow_sep = max(0.085, 0.85 * max_sc_pair) if (t <= self.crossover_guard_until) else max(0.065, 0.65 * min(sl.hand_scale, front_live_sc))
+                        if d_flow_front < min_flow_sep:
                             flow_usable = False
+                        elif t <= self.crossover_guard_until and front_live_pos is not None:
+                            # Anti-pixel-drag PyrLK: se la finestra LK della mano coperta dietro viene trascinata
+                            # esattamente allo stesso vettore della mano davanti che passa sopra, scarta PyrLK!
+                            fdx = front_live_pos[0] - prev_slot_pos[other_side][0]
+                            fdy = front_live_pos[1] - prev_slot_pos[other_side][1]
+                            front_moved = math.hypot(fdx, fdy)
+                            if front_moved > 0.008 and d_flow_front < max(0.20, 1.50 * max_sc_pair):
+                                delta_match = math.hypot(sl.flow_delta[0] - fdx, sl.flow_delta[1] - fdy)
+                                if delta_match < 0.012:
+                                    flow_usable = False
 
                     # Branch A: Optical Flow PyrLK live bridge (zero freeze, tutti i 21 landmark traslati!)
                     if flow_usable:
@@ -1460,6 +1510,17 @@ class HandSlotTracker:
                         sl.kf.predict(dt_step, damping=coast_damp)
                         sl.last_update_t = t
                         new_pos = (clamp(sl.kf.x, 0.0, 1.0), clamp(sl.kf.y, 0.0, 1.0))
+                        # Occluded-Slot Separation Brake: impedisce allo slot coperto dietro
+                        # di scivolare sopra il centro della mano visibile davanti durante il crossover!
+                        if t <= self.crossover_guard_until and front_live_pos is not None:
+                            min_clear = max(0.06, 0.70 * max(sl.hand_scale, front_live_sc))
+                            d_old = math.hypot(old_pos[0] - front_live_pos[0], old_pos[1] - front_live_pos[1])
+                            d_new = math.hypot(new_pos[0] - front_live_pos[0], new_pos[1] - front_live_pos[1])
+                            if d_new < min_clear and d_new < d_old:
+                                new_pos = old_pos
+                                sl.kf.x, sl.kf.y = old_pos[0], old_pos[1]
+                                sl.kf.vx *= 0.35
+                                sl.kf.vy *= 0.35
                         dx = new_pos[0] - old_pos[0]
                         dy = new_pos[1] - old_pos[1]
                         sl.pos = new_pos
@@ -1482,23 +1543,7 @@ class HandSlotTracker:
                         sl.exit_edge = True
                     else:
                         sl.exit_edge = False
-                sl.active = False
-                sl.lost_frames = 0
-                sl.locked_frames = 0
-                sl.vel = (0.0, 0.0)
-                sl.opp_votes = 0
-                sl.flow_points = None
-                sl.flow_pos = None
-                sl.flow_delta = (0.0, 0.0)
-                sl.flow_ok = False
-                sl.flow_still_frames = 0
-                sl.palm_color_rgb = None
-                sl.flow_only_since_t = 0.0
-                sl.reacq_blend_frames = 0
-                sl.reacq_offset = (0.0, 0.0)
-                sl.last_data = None
-                sl.kf.reset()
-                sl.smoother.reset_filters()
+                sl.reset_state(clear_memory=False)
 
         all_hands = list(primary_out)
         extra_hands_lite = []
@@ -3899,7 +3944,6 @@ def main():
     face_smoother = FaceSmootherState()
     pose_smoother = PoseSmootherState()
     gesture_engine = GestureEngine()
-    light_preproc = AdaptiveLightPreprocessor()
     crowd_engine = CrowdSpaceEngine()
     last_light_info = {"mean_y": 120.0, "status": "OK", "boost": False}
 
@@ -4134,20 +4178,7 @@ def main():
                 if not enable_hands:
                     flow_bridge.reset()
                     for sl in tracker.slots.values():
-                        sl.active = False
-                        sl.lost_frames = 0
-                        sl.locked_frames = 0
-                        sl.exit_edge = False
-                        sl.flow_points = None
-                        sl.flow_pos = None
-                        sl.flow_delta = (0.0, 0.0)
-                        sl.flow_ok = False
-                        sl.flow_still_frames = 0
-                        sl.palm_color_rgb = None
-                        sl.flow_only_since_t = 0.0
-                        sl.last_data = None
-                        sl.kf.reset()
-                        sl.smoother.reset_filters()
+                        sl.reset_state(clear_memory=True)
                     gesture_engine.reset_hands()
                 if not enable_face:
                     face_smoother.reset()
@@ -4394,7 +4425,7 @@ def main():
                             for sl in tracker.slots.values():
                                 if not sl.active:
                                     continue
-                                ref_pos = sl.flow_pos if (sl.flow_ok and sl.flow_pos is not None) else sl.predicted_pos(now_s)
+                                ref_pos = sl.flow_pos if (sl.flow_ok and sl.flow_pos is not None) else sl.predicted_pos(sensor_t)
                                 if _is_near_edge(ref_pos, 0.05, 0.05):
                                     continue
                                 matched_near = any(
